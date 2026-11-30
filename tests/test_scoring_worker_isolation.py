@@ -767,11 +767,15 @@ def test_scoring_worker_cli_once_and_render_preview_delegation(tmp_path: Path) -
         run_id="run_cli",
         scoring_worker_mode="external",
     )
+    cli_cfg = tmp_path / "cli_config.yaml"
+    cli_cfg.write_text("judge:\n  backend: internal\n", encoding="utf-8")
     cli_proc = subprocess.run(
         [
             sys.executable,
             "-m",
             "backend.workers.scoring_worker",
+            "--config",
+            str(cli_cfg),
             "--data-path",
             str(data_path),
             "--envs-path",
@@ -877,4 +881,145 @@ def test_subprocess_mode_schedule_scoring_job_completes(tmp_path: Path) -> None:
         ).fetchone()[0]
     assert job_status == "completed"
     assert score_total == 95
+
+
+def test_scoring_worker_initializes_missing_db_and_survives_transient_claim_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Worker booting before API creates octagon.db initializes schema cleanly,
+    and transient SQLite OperationalError during claim backs off instead of crashing.
+    """
+    # 1) Empty data dir (octagon.db does not exist yet)
+    fresh_data = tmp_path / "fresh_data"
+    fresh_db = resolve_db_path(fresh_data)
+    assert not fresh_db.exists()
+    empty_worker = ScoringWorker(
+        db_path=fresh_db,
+        data_path=fresh_data,
+        envs_path=tmp_path / "empty_envs",
+        concurrency=1,
+        poll_interval=0.05,
+    )
+    assert asyncio.run(empty_worker.run(once=True)) == 0
+    assert fresh_db.exists()
+    with sqlite3.connect(fresh_db) as conn:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+    assert "scoring_jobs" in tables
+
+    # 2) Transient OperationalError on first claim -> backs off and completes job
+    data_path = tmp_path / "retry_data"
+    envs_path = tmp_path / "retry_envs"
+    _create_env(
+        envs_path,
+        "retry_env",
+        """
+        def score(*, attempt_id, task, env_db, trace, final_state):
+            return [{"dimension": "quality", "value": 91, "detail": "recovered"}]
+        """,
+    )
+    db_path, job_id = _seed_attempt_and_job(
+        data_path,
+        envs_path,
+        "retry_env",
+        attempt_id="att_retry",
+        run_id="run_retry",
+        scoring_worker_mode="external",
+    )
+
+    import backend.workers.scoring_worker as sw_mod
+
+    real_claim = sw_mod.claim_next_scoring_job
+    attempts = {"n": 0}
+
+    def flaky_claim(*args: Any, **kwargs: Any):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real_claim(*args, **kwargs)
+
+    monkeypatch.setattr(sw_mod, "claim_next_scoring_job", flaky_claim)
+
+    worker = ScoringWorker(
+        db_path=db_path,
+        data_path=data_path,
+        envs_path=envs_path,
+        concurrency=1,
+        lease_seconds=30,
+        deadline_seconds=30,
+        poll_interval=0.05,
+    )
+    processed = asyncio.run(worker.run(once=True))
+    assert processed == 1
+    assert attempts["n"] >= 2
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT status FROM scoring_jobs WHERE id=?", (job_id,)
+        ).fetchone()
+        score_total = conn.execute(
+            "SELECT score_total FROM attempts WHERE id='att_retry'"
+        ).fetchone()[0]
+    assert row == ("completed",)
+    assert score_total == 91
+
+
+def test_subprocess_inherits_parent_judge_backend_over_cwd_octagon_yaml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even when cwd contains an octagon.yaml with judge.backend=evals pointing
+    to an unreachable URL, a subprocess spawned from a parent with
+    settings.judge.backend='internal' must honor the parent's resolved setting.
+    """
+    fake_cwd = tmp_path / "host_cwd"
+    fake_cwd.mkdir()
+    (fake_cwd / "octagon.yaml").write_text(
+        "judge:\n  backend: evals\n  evals_base_url: http://127.0.0.1:1\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(fake_cwd)
+
+    data_path = tmp_path / "data"
+    envs_path = tmp_path / "envs"
+    _create_env(
+        envs_path,
+        "cfg_env",
+        """
+        def score(*, attempt_id, task, env_db, trace, final_state):
+            return [{"dimension": "quality", "value": 84, "detail": "internal ok"}]
+        """,
+    )
+    db_path, job_id = _seed_attempt_and_job(
+        data_path,
+        envs_path,
+        "cfg_env",
+        attempt_id="att_cfg",
+        run_id="run_cfg",
+        scoring_worker_mode="subprocess",
+    )
+    rc = asyncio.run(
+        run_job_in_subprocess(
+            job_id,
+            db_path=db_path,
+            data_path=data_path,
+            envs_path=envs_path,
+            lease_owner="test-cfg",
+            lease_seconds=30,
+            deadline_seconds=30,
+        )
+    )
+    assert rc == 0
+    with sqlite3.connect(db_path) as conn:
+        job_status = conn.execute(
+            "SELECT status FROM scoring_jobs WHERE id=?", (job_id,)
+        ).fetchone()[0]
+        score_total = conn.execute(
+            "SELECT score_total FROM attempts WHERE id='att_cfg'"
+        ).fetchone()[0]
+    assert job_status == "completed"
+    assert score_total == 84
+
 

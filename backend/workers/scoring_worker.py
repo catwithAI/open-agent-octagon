@@ -34,7 +34,7 @@ from backend.cost.credential import (
     judge_credential_env,
     set_credential,
 )
-from backend.db import _open_sync, resolve_db_path
+from backend.db import _init_db_sync, _open_sync, resolve_db_path
 from backend.env_loader import EnvLoader
 from backend.scoring_queue import (
     _claim_job,
@@ -83,6 +83,26 @@ def _build_scoring_subprocess_env(
             strip_keys.add(str(insights_cfg.api_key_env))
     for key in strip_keys:
         env.pop(key, None)
+
+    # Propagate the parent's resolved judge & isolation settings so the child
+    # never drifts onto an unrelated cwd/octagon.yaml when spawned without --config.
+    if settings is not None:
+        judge_cfg = getattr(settings, "judge", None)
+        if judge_cfg is not None:
+            backend_name = getattr(judge_cfg, "backend", None)
+            if backend_name:
+                env["OCTAGON_JUDGE_BACKEND"] = str(backend_name)
+            evals_url = getattr(judge_cfg, "evals_base_url", None)
+            if evals_url:
+                env["OCTAGON_EVALS_BASE_URL"] = str(evals_url)
+            evals_timeout = getattr(judge_cfg, "evals_timeout", None)
+            if evals_timeout is not None:
+                env["OCTAGON_EVALS_TIMEOUT"] = str(evals_timeout)
+        octagon_cfg = getattr(settings, "octagon", None)
+        if octagon_cfg is not None:
+            iso_mode = getattr(octagon_cfg, "env_isolation_mode", None)
+            if iso_mode:
+                env["OCTAGON_ENV_ISOLATION_MODE"] = str(iso_mode)
 
     run_id = _run_id_of_attempt(db_path, attempt_id)
     if run_id:
@@ -194,6 +214,7 @@ async def run_job_in_subprocess(
     data_path: Path | None = None,
     envs_path: Path | None = None,
     config_path: Path | None = None,
+    settings: Any = None,
     lease_owner: str | None = None,
     lease_seconds: int | None = None,
     deadline_seconds: int | None = None,
@@ -211,7 +232,8 @@ async def run_job_in_subprocess(
     except RuntimeError:
         state = None
 
-    settings = getattr(state, "settings", None)
+    resolved_settings = settings if settings is not None else getattr(state, "settings", None)
+    settings = resolved_settings
     resolved_data_path = (
         Path(data_path)
         if data_path is not None
@@ -550,6 +572,7 @@ class ScoringWorker:
         data_path: Path,
         envs_path: Path,
         config_path: Path | None = None,
+        settings: Any = None,
         concurrency: int = 2,
         lease_seconds: int = 60,
         deadline_seconds: int = 300,
@@ -560,6 +583,7 @@ class ScoringWorker:
         self.data_path = Path(data_path)
         self.envs_path = Path(envs_path)
         self.config_path = Path(config_path) if config_path is not None else None
+        self.settings = settings
         self.concurrency = max(1, int(concurrency))
         self.lease_seconds = max(1, int(lease_seconds))
         self.deadline_seconds = max(0, int(deadline_seconds))
@@ -596,20 +620,50 @@ class ScoringWorker:
 
     async def run(self, *, once: bool = False) -> int:
         processed = 0
+        # Ensure schema exists even if the standalone worker boots before the
+        # API process creates octagon.db (idempotent once-latched init).
+        try:
+            await asyncio.to_thread(_init_db_sync, self.db_path)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "scoring worker DB init failed (will retry in poll loop) db=%s",
+                self.db_path,
+            )
+
+        consecutive_claim_errors = 0
         try:
             while True:
                 self._reap_finished()
+                claim_errored = False
                 while (
                     not self.stop_event.is_set()
                     and len(self._active_tasks) < self.concurrency
                 ):
-                    job = await asyncio.to_thread(
-                        claim_next_scoring_job,
-                        self.db_path,
-                        lease_owner=self.lease_owner,
-                        lease_seconds=self.lease_seconds,
-                        deadline_seconds=self.deadline_seconds,
-                    )
+                    try:
+                        job = await asyncio.to_thread(
+                            claim_next_scoring_job,
+                            self.db_path,
+                            lease_owner=self.lease_owner,
+                            lease_seconds=self.lease_seconds,
+                            deadline_seconds=self.deadline_seconds,
+                        )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        consecutive_claim_errors += 1
+                        claim_errored = True
+                        logger.exception(
+                            "scoring worker claim failed (attempt=%d, backing off)",
+                            consecutive_claim_errors,
+                        )
+                        try:
+                            await asyncio.to_thread(_init_db_sync, self.db_path)
+                        except Exception:
+                            pass
+                        break
+                    consecutive_claim_errors = 0
                     if job is None:
                         break
                     job_id = str(job["id"])
@@ -620,6 +674,7 @@ class ScoringWorker:
                             data_path=self.data_path,
                             envs_path=self.envs_path,
                             config_path=self.config_path,
+                            settings=self.settings,
                             lease_owner=self.lease_owner,
                             lease_seconds=self.lease_seconds,
                             deadline_seconds=self.deadline_seconds,
@@ -631,6 +686,9 @@ class ScoringWorker:
                     processed += 1
 
                 if once:
+                    if claim_errored and consecutive_claim_errors <= 3 and not self.stop_event.is_set():
+                        await asyncio.sleep(min(self.poll_interval, 0.2))
+                        continue
                     if not self._active_tasks:
                         break
                     if self.stop_event.is_set():
@@ -812,6 +870,7 @@ async def _run_daemon_cli(args: argparse.Namespace) -> int:
         data_path=data_path,
         envs_path=envs_path,
         config_path=Path(args.config) if args.config else None,
+        settings=settings,
         concurrency=concurrency,
         lease_seconds=lease_seconds,
         deadline_seconds=deadline_seconds,
