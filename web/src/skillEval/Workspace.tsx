@@ -4,6 +4,7 @@ import {post,request,url} from "./api";
 import {ErrorBox,Panel,ScopeNotice,useAction,useCopy} from "./common";
 import {ArtifactPreview} from "./ArtifactPreview";
 import {ImportPanel} from "./ImportPanel";
+import {ConfirmModal} from "./ModalDialog";
 import {RunConfiguration} from "./RunConfiguration";
 import {RunHistory} from "./RunHistory";
 import {SkillPackageEditor,type EditorHandle} from "./SkillPackageEditor";
@@ -11,12 +12,15 @@ import {usePathFilter} from "./usePathFilter";
 import type {Draft,Entry,Release,Run,Skill} from "./types";
 import "./styles.css";
 
+type PendingSwitch={kind:"browse";releaseId:string}|{kind:"edit";release:Release};
+
 export function Workspace(){
   const {skillId,runId}=useParams();const [params,setParams]=useSearchParams();const c=useCopy(),action=useAction();
   const [skill,setSkill]=useState<Skill|null>(null),[skills,setSkills]=useState<Skill[]>([]),[draft,setDraft]=useState<Draft|null>(null),[source,setSource]=useState<Run|null>(null);
   const [editorOpen,setEditorOpen]=useState(Boolean(runId||params.get("draft"))),[readOnly,setReadOnly]=useState(false);const editor=useRef<EditorHandle>(null),creating=useRef<{runId:string;promise:Promise<Draft>}|null>(null);
   const [sourcePreview,setSourcePreview]=useState<string|null>(null);
   const [versionEntries,setVersionEntries]=useState<Entry[]>([]),[skillText,setSkillText]=useState<string|null>(null);
+  const [pendingSwitch,setPendingSwitch]=useState<PendingSwitch|null>(null);
   const draftId=params.get("draft"),releaseId=params.get("release")||draft?.target_release_id||draft?.source_release_id||skill?.releases?.[0]?.id||"";
   useEffect(()=>{const abort=new AbortController();request<{items:Skill[]}>("/skills",{signal:abort.signal}).then(r=>setSkills(r.items)).catch(e=>{if(!abort.signal.aborted)action.setError(e);});request<{display_only:boolean}>("/capabilities",{signal:abort.signal}).then(r=>setReadOnly(r.display_only)).catch(()=>{});return()=>abort.abort();},[skillId,runId]);
   useEffect(()=>{let active=true;const abort=new AbortController();setSkill(null);setDraft(null);setSource(null);
@@ -31,9 +35,11 @@ export function Workspace(){
     request<{text?:string}>(`/versions/${selectedVersion}/files?path=SKILL.md`,{signal:abort.signal}).then(value=>setSkillText(value.text??c("文件较大，请下载后查看。","File is large; download it to inspect."))).catch(e=>{if(!abort.signal.aborted)action.setError(e);});
     return()=>abort.abort();
   },[selectedVersion]);
-  const browseVersion=(id:string)=>{if(editor.current?.changes().length&&!window.confirm(c("切换版本会离开当前编辑内容，继续？","Switch away from the current edits?")))return;setDraft(null);setEditorOpen(false);const query=new URLSearchParams(params);query.delete("draft");query.set("release",id);setParams(query,{replace:true});};
+  const applyBrowseVersion=(id:string)=>{setDraft(null);setEditorOpen(false);const query=new URLSearchParams(params);query.delete("draft");query.set("release",id);setParams(query,{replace:true});};
+  const browseVersion=(id:string)=>{if(editor.current?.changes().length){setPendingSwitch({kind:"browse",releaseId:id});return;}applyBrowseVersion(id);};
   const onDraft=(updated:Draft)=>{setDraft(updated);if(updated.target_release_id&&skill)request<Skill>(`/skills/${skill.id}`).then(setSkill).catch(action.setError);};
-  const openEditor=async(release:Release)=>{if(editor.current?.changes().length&&!window.confirm(c("切换版本会离开当前编辑内容，继续？","Switch away from the current edits?")))return;const next=await post<Draft>("/drafts",{release_id:release.id});setDraft(next);setEditorOpen(true);const query=new URLSearchParams(params);query.set("draft",next.id);query.set("release",release.id);setParams(query,{replace:true});};
+  const applyOpenEditor=async(release:Release)=>{const next=await post<Draft>("/drafts",{release_id:release.id});setDraft(next);setEditorOpen(true);const query=new URLSearchParams(params);query.set("draft",next.id);query.set("release",release.id);setParams(query,{replace:true});};
+  const openEditor=async(release:Release)=>{if(editor.current?.changes().length){setPendingSwitch({kind:"edit",release});return;}await applyOpenEditor(release);};
   const freeze=async()=>{if(editor.current)return editor.current.freeze();const release=skill?.releases?.find(r=>r.id===releaseId);if(!release)throw new Error(c("请先选择版本","Select a version first"));return {snapshot_id:release.current_version_id};};
   const resources=usePathFilter(draft?.entries||versionEntries,entry=>entry.path);
   if(!skillId&&!runId)return <div className="se"><header className="se-page-header"><h1>Skill Eval</h1><p>{c("调试 Skill，保留每次运行的证据。","Refine a Skill and keep evidence from each run.")}</p></header><div className="se-workspace"><ImportPanel/><Panel title={c("已有 Skill","Existing Skills")}>{skills.length?<ul className="se-skill-list">{skills.map(item=><li key={item.id}><Link to={`/skill-eval/skills/${item.id}`}>{item.name}</Link></li>)}</ul>:<p className="se-empty">{c("从左侧上传第一个 Skill。","Upload your first Skill on the left.")}</p>}<ScopeNotice/></Panel></div><ErrorBox error={action.error}/></div>;
@@ -49,5 +55,21 @@ export function Workspace(){
       {!source&&<RunHistory skillId={skill.id}/>}</div></div>
       {!source&&editorOpen&&draft&&<Panel title={c("编辑 SKILL.md 与资源文件","Edit SKILL.md and package files")}><SkillPackageEditor ref={editor} draft={draft} onDraft={onDraft} readOnly={readOnly}/></Panel>}
     </>}
+    <ConfirmModal
+      open={pendingSwitch!==null}
+      title={c("离开当前编辑内容？","Leave current edits?")}
+      message={c("切换版本会离开当前编辑内容，继续？","Switch away from the current edits?")}
+      confirmLabel={c("继续切换","Switch anyway")}
+      danger
+      busy={action.busy}
+      onConfirm={()=>{
+        const target=pendingSwitch;
+        setPendingSwitch(null);
+        if(!target)return;
+        if(target.kind==="browse")applyBrowseVersion(target.releaseId);
+        else void action.act(()=>applyOpenEditor(target.release));
+      }}
+      onCancel={()=>setPendingSwitch(null)}
+    />
   </div>;
 }

@@ -68,6 +68,99 @@ def _divergence(upstream: float | None, estimate: float | None) -> float | None:
     return abs(upstream - estimate) / upstream
 
 
+def _drift_status(drift_ratio: float | None) -> str:
+    if drift_ratio is None:
+        return "unavailable"
+    abs_ratio = abs(drift_ratio)
+    if abs_ratio <= 0.10:
+        return "aligned"
+    if abs_ratio <= 0.25:
+        return "moderate_drift"
+    return "high_drift"
+
+
+def _build_reconciliation(
+    db_path: Path,
+    run_id: str,
+    *,
+    settled_total: float | None,
+    estimate: dict[str, Any],
+    by_attempt_ledgers: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Reconcile settled upstream cost against local token-based estimate."""
+    estimated_total = estimate.get("total_cost_usd")
+    drift_usd = (
+        settled_total - estimated_total
+        if settled_total is not None and estimated_total is not None
+        else None
+    )
+    drift_ratio = (
+        drift_usd / settled_total
+        if drift_usd is not None and settled_total != 0
+        else None
+    )
+
+    ledger_by_attempt: dict[str, dict[str, Any]] = {}
+    for entry in by_attempt_ledgers or []:
+        if not isinstance(entry, dict):
+            continue
+        key = entry.get("attempt_id") or entry.get("scope_id")
+        if isinstance(key, str) and key:
+            ledger_by_attempt[key] = entry
+
+    with _open_sync(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        attempt_rows = conn.execute(
+            "SELECT id, agent_name, model, cost_usd, cost_priced FROM attempts"
+            " WHERE run_id=? ORDER BY created_at, id",
+            (run_id,),
+        ).fetchall()
+
+    by_attempt: list[dict[str, Any]] = []
+    for row in attempt_rows:
+        aid = row["id"]
+        ledger_entry = ledger_by_attempt.get(aid)
+        settled = (
+            ledger_entry.get("cost_usd")
+            if isinstance(ledger_entry, dict)
+            else None
+        )
+        est_cost = row["cost_usd"]
+        a_drift_usd = (
+            settled - est_cost
+            if settled is not None and est_cost is not None
+            else None
+        )
+        a_drift_ratio = (
+            a_drift_usd / settled
+            if a_drift_usd is not None and settled != 0
+            else None
+        )
+        priced_raw = row["cost_priced"]
+        by_attempt.append(
+            {
+                "attempt_id": aid,
+                "agent_name": row["agent_name"],
+                "model": row["model"],
+                "settled_cost_usd": settled,
+                "estimated_cost_usd": est_cost,
+                "drift_usd": a_drift_usd,
+                "drift_ratio": a_drift_ratio,
+                "cost_priced": None if priced_raw is None else bool(priced_raw),
+            }
+        )
+
+    return {
+        "settled_cost_usd": settled_total,
+        "estimated_cost_usd": estimated_total,
+        "drift_usd": drift_usd,
+        "drift_ratio": drift_ratio,
+        "abs_divergence_ratio": _divergence(settled_total, estimated_total),
+        "status": _drift_status(drift_ratio),
+        "by_attempt": by_attempt,
+    }
+
+
 def _derived(audit: RunCostAudit, attempt_count: int) -> dict[str, Any]:
     """派生指标。拿不到的一律 None，不填 0。"""
     total = audit.total_cost_usd
@@ -160,6 +253,13 @@ def build_run_cost_view(db_path: Path, run_id: str) -> dict[str, Any] | None:
             "divergence_ratio": _divergence(
                 agg["total_cost_usd"], estimate["total_cost_usd"]
             ),
+            "reconciliation": _build_reconciliation(
+                db_path,
+                run_id,
+                settled_total=agg["total_cost_usd"],
+                estimate=estimate,
+                by_attempt_ledgers=agg["by_attempt"],
+            ),
             "derived": {
                 "session_count": len(agg["by_attempt"]),
                 # 逐 attempt 是**实耗**，不是均摊——这正是改 per-attempt 的目的
@@ -204,6 +304,13 @@ def build_run_cost_view(db_path: Path, run_id: str) -> dict[str, Any] | None:
             "upstream": None,
             "estimate": estimate,
             "divergence_ratio": None,
+            "reconciliation": _build_reconciliation(
+                db_path,
+                run_id,
+                settled_total=None,
+                estimate=estimate,
+                by_attempt_ledgers=None,
+            ),
             "derived": None,
             "error_code": None,
         }
@@ -231,6 +338,13 @@ def build_run_cost_view(db_path: Path, run_id: str) -> dict[str, Any] | None:
         "estimate": estimate,
         "divergence_ratio": _divergence(
             audit.total_cost_usd, estimate["total_cost_usd"]
+        ),
+        "reconciliation": _build_reconciliation(
+            db_path,
+            run_id,
+            settled_total=audit.total_cost_usd,
+            estimate=estimate,
+            by_attempt_ledgers=None,
         ),
         "derived": _derived(audit, estimate["attempt_count"]),
         "key_disabled": audit.key_disabled,

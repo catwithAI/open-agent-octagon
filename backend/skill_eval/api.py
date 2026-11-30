@@ -50,6 +50,10 @@ class Publish(Save):
     version: str = Field(min_length=1,max_length=200)
 
 
+class PublishSnapshot(RequestBody):
+    version: str = Field(min_length=1,max_length=200)
+
+
 class ExperimentCreate(RequestBody):
     skill_id: str
     name: str = Field(min_length=1,max_length=200)
@@ -175,6 +179,9 @@ def register_routes(app: FastAPI, service: SkillService, catalog: SkillCatalog |
 
     @router.get('/versions/{id_}/export')
     def export(id_:str):return Response(call(service.export_snapshot,id_),media_type='application/zip',headers={'Content-Disposition':'attachment; filename="skill.zip"'})
+
+    @router.post('/versions/{id_}/publish',status_code=201)
+    def publish_snapshot(id_:str,body:PublishSnapshot):return call(service.publish_snapshot,id_,body.version)
 
     @router.post('/inputs',status_code=201)
     async def upload_input(file:UploadFile=File(...)):

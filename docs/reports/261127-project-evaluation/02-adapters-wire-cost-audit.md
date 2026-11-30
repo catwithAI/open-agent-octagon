@@ -1,8 +1,8 @@
 # 02 — Adapters、Wire 可观测性、ATIF、Cost 与 Conversation 审计
 
-> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-28（PR #36、PR #37、PR #38 已合入 `main`；Phase 4 待合入）
+> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-30（PR #36–#41 已合入 `main`；Phase 5 待合入）
 >
-> 状态图例：`✅ 已合入 (PR #36/#37/#38)` · `🟡 本 PR 待合入 (Phase 4)` · `🟡 部分完成` · `⬜ 未开始`
+> 状态图例：`✅ 已合入 (PR #36–#41)` · `🟡 本 PR 待合入 (Phase 5)` · `🟡 部分完成` · `⬜ 未开始`
 >
 > 审计范围：`backend/adapters/`、`backend/wire/`、`backend/atif/`、`backend/cost/`、`backend/conversation/`、`backend/normalization/`。
 
@@ -70,6 +70,6 @@
 
 ## 四、高价值功能机会
 
-1. **在各 Adapter 注入 `X-Octagon-Turn-Id` / `X-Octagon-Turn-Index`**：`http_proxy.py` 与 `finalize.py` 已经就绪，打通后多轮对话的 Wire 归因可从时间戳猜测升级为精确轮次关联。
-2. **补齐 `kimi-code` Wire Native Normalizer 与 `blade-agent` (SDK) ATIF 解析**：通过抽离共享解析内核实现 7 家 Agent 在 Wire、ATIF 与安全扫描上的完全对等。
-3. **来源自描述的 Token 语义与估算/结算成本漂移对账**：在 `UsagePayload` 携带 `input_semantics`，并在成本视图展示估算费用与真实结算账单的偏差，自动暴露定价表过期或重复计费回归。
+1. **在各 Adapter 注入 `X-Octagon-Turn-Id` / `X-Octagon-Turn-Index`** — `🟡 本 PR 待合入 (Phase 5: T5.3)`：已为 `claude_code`、`kimi_code`、`opencode_family` 按轮次注入 sanitized `X-Octagon-Turn-Id` / `X-Octagon-Turn-Index` 自定义头，多轮对话 Wire 归因升级为精确轮次关联。
+2. **补齐 `kimi-code` Wire Native Normalizer 与 `blade-agent` (SDK) ATIF 解析** — `✅ 已合入 (PR #38: T3.2)`：已实现 7 家 Agent 在 Wire 与 ATIF-v1.7 上的完全对等。
+3. **来源自描述的 Token 语义与估算/结算成本漂移对账** — `✅ / 🟡 本 PR 待合入 (PR #38: T3.2 + Phase 5: T5.3)`：`cost/api_view.py` 与 `RunCostCard.tsx` 已支持估算费用 vs 真实结算账单的偏差对账（`drift_usd`、`drift_ratio`、`status`、`by_attempt` 明细）。

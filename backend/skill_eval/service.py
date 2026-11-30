@@ -9,7 +9,7 @@ import uuid
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from .packages import Limits, export_package, parse_package, validate_skill
 from .repository import Repository, key
@@ -309,6 +309,12 @@ class SkillService:
             snapshot = self._snapshot(c, draft['skill_id'], self._edited(draft, changes or []))
             release = self._new_release(c, draft['skill_id'], version, snapshot, 'published', source['id'] if source else None)
             return {'release':release,'snapshot':snapshot}
+
+    @guarded
+    def publish_snapshot(self, version_id: str, version_label: str) -> dict[str, Any]:
+        with self.repo.transaction() as c:
+            snapshot = self._version(c, version_id)
+            return self._new_release(c, snapshot['skill_id'], version_label, snapshot, 'published')
 
     def export_snapshot(self, id_, *, platform_metadata=None):
         with self.repo.connection() as c:

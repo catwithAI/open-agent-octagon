@@ -6,6 +6,7 @@ import {ChatComposer} from "./ChatComposer";
 import {ErrorBox,Panel,ScopeNotice,Status,useAction,useCopy} from "./common";
 import {ProcessView} from "./ProcessView";
 import {RunNote} from "./RunNote";
+import {TelemetryPanel} from "./TelemetryPanel";
 import {useRunEvents} from "./useRunEvents";
 import {useCompareSelection} from "./RunHistory";
 import {createIdempotencyKey} from "../api/idempotency";
@@ -48,6 +49,7 @@ export function RunDetail(){
           {run.final_result?.gaps.map((gap,i)=><p className="se-hint" key={i}>{gap.path} {gap.reason}</p>)}{run.final_result?.observations.map((observation,i)=><p className="se-hint" key={i}>{c("超出评测范围：","Outside the current evaluation scope: ")}{observation.kind} {observation.path}</p>)}{run.artifact_status!=="complete"&&<button disabled={readOnly||action.busy} onClick={()=>void action.act(async()=>{await post(`/runs/${run.id}/collect`,{},createIdempotencyKey());update();})}>{c("仅重试回收","Retry collection only")}</button>}</Panel>}
       </>}
       {preview&&<ArtifactPreview descriptorPath={`/artifacts/${preview}/preview`} downloadUrl={url(`/artifacts/${preview}`)} onClose={()=>setPreview(null)}/>}
+      <TelemetryPanel runId={run.id}/>
       <ChatComposer key={run.id} run={run} interaction={pending} onSent={update} readOnly={readOnly}/>
     </div><aside className="se-stack"><Panel title={c("运行信息","Run information")}><dl className="se-meta"><dt>{c("智能体","Agent")}</dt><dd>blade-agent</dd><dt>{c("生成状态","Generation status")}</dt><dd>{run.generation_status}</dd><dt>{c("采集范围","Capture policy")}</dt><dd>{run.input_snapshot.capture.policy.requested} → {run.input_snapshot.capture.policy.effective}</dd><dt>{c("采集状态","Capture status")}</dt><dd>{run.capture_status}</dd><dt>{c("SDK / 服务版本","SDK / server version")}</dt><dd>{String(run.external_refs.sdk_version||"?")} / {String(run.external_refs.server_version||"?")}</dd></dl><details><summary>{c("输入与全部交互记录","Inputs and all interactions")}</summary><pre>{run.input_snapshot.prompt||c("无初始用户提示","No initial user prompt")}</pre>{messages.map(message=><details key={message.id}><summary>#{message.seq} {message.kind}</summary><pre>{message.text}</pre><ul>{message.attachment_refs.map(input=><li key={input.id}>{input.original_name}</li>)}</ul></details>)}</details></Panel><Panel title={c("本次实验观察","Run observations")}><RunNote key={run.id} runId={run.id} note={run.note} onSaved={update} readOnly={readOnly}/></Panel></aside></div>
     </>}

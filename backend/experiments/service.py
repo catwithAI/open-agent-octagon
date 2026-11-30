@@ -133,7 +133,10 @@ def preview_experiment(
     if timeout_seconds is not None and protocol.timeout_seconds is None:
         protocol = protocol.model_copy(update={"timeout_seconds": timeout_seconds})
     try:
-        normalized = ProtocolNormalizer(settings).normalize(protocol)
+        normalized = ProtocolNormalizer(settings).normalize(
+            protocol,
+            db_path=runtime_state.get().db_path,
+        )
     except ValueError as exc:
         raise ExperimentServiceError("protocol_invalid", str(exc)) from exc
     preview = build_preview(
@@ -216,6 +219,7 @@ def create_experiment(
         )
 
     frozen: list[FrozenVariant] = []
+    resolved_skill_snapshots = prepared.protocol.catalog_snapshot.get("skill_snapshots")
     for spec, item in zip(
         prepared.protocol.variant_specs, prepared.preview.variants, strict=True
     ):
@@ -223,6 +227,9 @@ def create_experiment(
             raise ExperimentServiceError(
                 "preview_blocked", item.error_message or "variant is not ready"
             )
+        variant_summary = dict(item.summary)
+        if resolved_skill_snapshots:
+            variant_summary["skill_snapshots"] = resolved_skill_snapshots
         frozen.append(
             FrozenVariant(
                 # Preview IDs are content identities. Persisted variants need
@@ -241,7 +248,7 @@ def create_experiment(
                 content_hash=item.content_hash,
                 prompt_ref=item.prompt_ref,
                 context_delta=item.context_delta,
-                summary=item.summary,
+                summary=variant_summary,
             )
         )
 

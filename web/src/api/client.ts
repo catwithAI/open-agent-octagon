@@ -87,6 +87,31 @@ export type BladeModelsConfig = {
   models: BladeModelOption[];
   error?: string;
 };
+export type PreflightRequest = {
+  env_name: string;
+  task_id?: string | null;
+  agents?: string[];
+  model?: string | null;
+  agent_models?: Record<string, string> | null;
+  compare_mode?: string;
+  context?: Record<string, unknown> | null;
+  budget_limit_usd?: number | null;
+};
+export type PreflightCheckStatus = "ok" | "warning" | "blocking";
+export type PreflightCheck = {
+  name: string;
+  status: PreflightCheckStatus;
+  code: string;
+  message: string;
+  details: Record<string, unknown>;
+};
+export type PreflightResult = {
+  ok: boolean;
+  blocking_count: number;
+  warning_count: number;
+  estimated_budget_cap_usd: number | null;
+  checks: PreflightCheck[];
+};
 export type CreateRunResponse = {
   run_id: string;
   task_id: string;
@@ -279,6 +304,31 @@ export type AttemptMoney = {
   };
 };
 
+export type CostReconciliationStatus =
+  | "unavailable"
+  | "aligned"
+  | "moderate_drift"
+  | "high_drift";
+export type CostReconciliationAttemptRow = {
+  attempt_id: string;
+  agent_name: string | null;
+  model: string | null;
+  settled_cost_usd: number | null;
+  estimated_cost_usd: number | null;
+  drift_usd: number | null;
+  drift_ratio: number | null;
+  cost_priced: boolean | null;
+};
+export type CostReconciliation = {
+  settled_cost_usd: number | null;
+  estimated_cost_usd: number | null;
+  drift_usd: number | null;
+  drift_ratio: number | null;
+  abs_divergence_ratio: number | null;
+  status: CostReconciliationStatus;
+  by_attempt: CostReconciliationAttemptRow[];
+};
+
 export type RunCost = {
   run_id: string;
   provider: string | null;
@@ -337,6 +387,7 @@ export type RunCost = {
     attempt_count: number;
   };
   divergence_ratio: number | null;
+  reconciliation?: CostReconciliation;
   derived: {
     session_count: number;
     // 均摊值，**不是**逐 session 实耗：N 个 session 共用一把 key，物理上拆不开。
@@ -975,6 +1026,8 @@ export const api = {
   bladeModels: () => req<BladeModelsConfig>("GET", "/api/blade/models"),
   listModelProviders: () => req<ModelProvidersConfig>("GET", "/api/models/providers"),
   openrouterModels: () => req<OpenRouterModelsConfig>("GET", "/api/openrouter/models"),
+  preflightRun: (body: PreflightRequest) =>
+    req<PreflightResult>("POST", "/api/runs/preflight", body),
   createRun: (body: {
     env_name: string;
     task_id?: string;

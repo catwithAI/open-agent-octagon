@@ -67,6 +67,8 @@ class ExperimentProtocol(FrozenModel):
     notify_model_of_timeout: bool = False
     capture_policy: CapturePolicy
     leader: LeaderConfig
+    # Optional immutable Skill Eval snapshot IDs pinned into this matrix experiment.
+    skill_snapshot_ids: tuple[str, ...] = ()
     # Requests may omit this server-owned field. ProtocolNormalizer always
     # replaces it with a sanitized catalog snapshot before hashing/persistence.
     catalog_snapshot: dict[str, Any] = Field(default_factory=dict, repr=False)
@@ -81,6 +83,16 @@ class ExperimentProtocol(FrozenModel):
         # CatalogSnapshotBuilder's explicit allowlist.
         secret_scan.pop("catalog_snapshot", None)
         assert_secret_free(secret_scan, label="experiment protocol")
+        if self.skill_snapshot_ids:
+            if any(
+                not isinstance(sid, str) or not sid.strip()
+                for sid in self.skill_snapshot_ids
+            ):
+                raise ValueError(
+                    "protocol skill_snapshot_ids must contain non-empty strings"
+                )
+            if len(self.skill_snapshot_ids) != len(set(self.skill_snapshot_ids)):
+                raise ValueError("protocol skill_snapshot_ids must be unique")
         candidates = [(item.agent, item.model) for item in self.agents]
         if len(candidates) != len(set(candidates)):
             raise ValueError("protocol agent/model candidates must be unique")

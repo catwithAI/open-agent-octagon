@@ -59,6 +59,7 @@ from ..process.launcher import (
     ExecSpec,
     HostLauncher,
 )
+from ..wire.turn_correlation import HEADER_TURN_ID, HEADER_TURN_INDEX
 from .base import (
     AdapterCapabilities,
     AdapterResult,
@@ -92,6 +93,49 @@ _DEFAULT_MAX_OUTPUT = 64_000
 def _toml_escape(value: str) -> str:
     """TOML 基本字符串转义。模型名/URL/key 都可能含 `\\` 或 `"`。"""
     return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _sanitize_header_value(value: Any) -> str:
+    return str(value).replace("\r", "").replace("\n", "").strip()
+
+
+def _turn_headers(turn: Any) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    turn_id = getattr(turn, "turn_id", None)
+    if turn_id is not None:
+        clean_id = _sanitize_header_value(turn_id)
+        if clean_id:
+            headers[HEADER_TURN_ID] = clean_id
+    turn_index = getattr(turn, "turn_index", None)
+    if turn_index is not None:
+        clean_idx = _sanitize_header_value(turn_index)
+        if clean_idx:
+            headers[HEADER_TURN_INDEX] = clean_idx
+    return headers
+
+
+def _merge_headers(base: dict[str, str], extra: dict[str, str]) -> dict[str, str]:
+    merged: dict[str, str] = {}
+    key_map: dict[str, str] = {}
+    for name, value in base.items():
+        clean = _sanitize_header_value(value)
+        merged[name] = clean
+        key_map[name.lower()] = name
+    for name, value in extra.items():
+        clean = _sanitize_header_value(value)
+        lower = name.lower()
+        existing = key_map.get(lower)
+        if existing is not None and existing != name:
+            merged.pop(existing, None)
+        merged[name] = clean
+        key_map[lower] = name
+    return merged
+
+
+def _write_text_atomic(path: Path, content: str) -> None:
+    tmp_path = path.with_name(f".{path.name}.tmp")
+    tmp_path.write_text(content, encoding="utf-8")
+    os.replace(tmp_path, path)
 
 
 class KimiCodeAdapter:
@@ -546,12 +590,32 @@ class KimiCodeAdapter:
 
                 stderr_task: asyncio.Task[bytes] | None = None
                 stderr_bytes = b""
+                turn_headers = _turn_headers(turn)
+                merged_headers = _merge_headers(wire_headers, turn_headers)
+                turn_env = dict(subprocess_env)
+                env_keep: set[str] = set()
+                if merged_headers:
+                    turn_env["KIMI_CODE_CUSTOM_HEADERS"] = "\n".join(
+                        f"{name}: {value}" for name, value in merged_headers.items()
+                    )
+                    env_keep.add("KIMI_CODE_CUSTOM_HEADERS")
+                if config_path is not None and turn_headers:
+                    _write_text_atomic(
+                        config_path,
+                        self._render_config_toml(
+                            model_ref,
+                            base_url or "",
+                            api_key,
+                            custom_headers=merged_headers or None,
+                        ),
+                    )
                 try:
                     async with sandbox.exec(ExecSpec(
                         argv=_build_cmd(turn, is_first=is_first),
                         cwd=str(workspace),
-                        env=subprocess_env,
+                        env=turn_env,
                         turn_id=getattr(turn, "turn_id", None),
+                        env_keep=frozenset(env_keep),
                     )) as proc:
                         turn_proc = proc
                         stderr_task = asyncio.create_task(

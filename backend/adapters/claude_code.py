@@ -47,6 +47,7 @@ from ..process.launcher import (
     ExecSpec,
     HostLauncher,
 )
+from ..wire.turn_correlation import HEADER_TURN_ID, HEADER_TURN_INDEX
 from .base import (
     AdapterCapabilities,
     AdapterResult,
@@ -530,12 +531,23 @@ class ClaudeCodeAdapter:
 
                 stderr_task: asyncio.Task[bytes] | None = None
                 stderr_bytes = b""
+                turn_env = dict(subprocess_env)
+                turn_headers = _turn_headers(turn)
+                env_keep: set[str] = set()
+                if turn_headers:
+                    turn_env["ANTHROPIC_CUSTOM_HEADERS"] = _merge_custom_headers(
+                        turn_env.get("ANTHROPIC_CUSTOM_HEADERS"), turn_headers
+                    )
+                    env_keep.add("ANTHROPIC_CUSTOM_HEADERS")
+                elif "ANTHROPIC_CUSTOM_HEADERS" in turn_env:
+                    env_keep.add("ANTHROPIC_CUSTOM_HEADERS")
                 try:
                     async with sandbox.exec(ExecSpec(
                         argv=_build_cmd(turn, is_first=is_first),
                         cwd=str(workspace),
-                        env=subprocess_env,
+                        env=turn_env,
                         turn_id=getattr(turn, "turn_id", None),
+                        env_keep=frozenset(env_keep),
                     )) as proc:
                         turn_proc = proc
                         stderr_task = asyncio.create_task(
@@ -849,6 +861,25 @@ class ClaudeCodeAdapter:
 # 必须是本次 attempt 的值，provider 配置里残留的旧值（如过期的
 # X-Eval-Session-Id）会破坏关联；其余静态 header（如 x-user-id）保留静态值。
 _DYNAMIC_HEADER_PREFIXES = ("x-eval-", "x-octagon-")
+
+
+def _sanitize_header_value(value: Any) -> str:
+    return str(value).replace("\r", "").replace("\n", "").strip()
+
+
+def _turn_headers(turn: Any) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    turn_id = getattr(turn, "turn_id", None)
+    if turn_id is not None:
+        clean_id = _sanitize_header_value(turn_id)
+        if clean_id:
+            headers[HEADER_TURN_ID] = clean_id
+    turn_index = getattr(turn, "turn_index", None)
+    if turn_index is not None:
+        clean_idx = _sanitize_header_value(turn_index)
+        if clean_idx:
+            headers[HEADER_TURN_INDEX] = clean_idx
+    return headers
 
 
 def _merge_custom_headers(existing: str | None, extra: dict[str, str]) -> str:
