@@ -148,13 +148,24 @@ snapshot 或 SSE。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
+| POST | `/runs/preflight` | 提交前只读 Preflight 预检（env、task、agent/沙盒、磁盘、uploads 白名单、模态与预算） |
 | POST | `/runs` | 创建一次对比 |
 | GET | `/runs` | 历史列表 |
 | GET | `/runs/{id}` | run 详情（含所有 attempt 概况） |
+| GET | `/runs/{id}/decision-forks` | 多 Attempt 决策分叉对比（步骤对齐、`first_divergence_step`、归因证据锚点与 Pairwise 胜负） |
+| GET | `/runs/{id}/cost` | 成本审计与估算/结算漂移对账（`reconciliation`） |
 | GET | `/runs/{id}/attempts/{aid}` | 单个 attempt 详情 |
 | GET | `/runs/{id}/attempts/{aid}/thinking` | 思考过程日志 |
 | GET | `/runs/{id}/attempts/{aid}/trace` | 工具调用日志 |
 | GET | `/runs/{id}/attempts/{aid}/events` | 原始事件日志 |
+
+### Skill Eval 桥接、遥测与发布（均在 `/api/skill-eval` 下）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/skill-eval/bridge/snapshots` | 列举可用于 Core `ExperimentBuilder` 的不可变 `snapshot` / `release` 快照（排除可变草稿） |
+| GET | `/skill-eval/runs/{id}/telemetry` | 获取单次 Skill Eval 运行的 Token 统计、估算成本、累计 Token 曲线与 ATIF-v1.7 步骤归因 |
+| POST | `/skill-eval/versions/{id}/publish` | 将对比页中胜出的不可变快照一键发布为正式 Release（HTTP 201） |
 
 ### POST /runs
 
@@ -264,10 +275,12 @@ snapshot 或 SSE。
 
 必须校验 `env_token`（Bearer token，attempt 结束后失效）。
 
-## 实时进度
+## 实时进度与核心前端增强
 
-M1 轮询：`GET /runs/{id}` 每 2s。
-后续可加 SSE：attempt 状态变化、新工具调用、评分完成。
+- **事件驱动 SSE**：主站与 Skill Eval 均采用事件驱动 SSE 推送，终态（含 `cancelled`）立即关闭流，页面隐藏时暂停后台轮询。
+- **决策分叉对比（`DecisionForkDiff`）**：`RunDetail` 在多 Attempt 对比视图内嵌步骤级分叉对比，高亮首次分叉点、成本/耗时/得分增量与 Pairwise 胜者，点击归因证据可直达滚动并高亮目标步骤。
+- **估算 vs 结算成本漂移对账（`RunCostCard`）**：并排展示结算成本与估算成本的偏差及分 Attempt 明细。
+- **Skill Eval 工作台与矩阵桥接**：`ExperimentBuilder` 支持可选多选不可变 Skill 快照；`SkillPackageEditor` 内置行号、`SKILL.md` frontmatter 实时校验与并排变更审阅；`ComparePage` 支持并排语法高亮 Diff、双产物预览与一键发布；`skillEval/RunDetail` 嵌入 `TelemetryPanel`（成本/Token 曲线/ATIF-v1.7 摘要）；全站用无障碍站内 Modal 替代原生 `window.prompt` / `window.confirm`。
 
 ## Agent 健康检查
 

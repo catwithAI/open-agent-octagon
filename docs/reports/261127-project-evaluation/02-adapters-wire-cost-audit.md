@@ -1,8 +1,8 @@
 # 02 — Adapters、Wire 可观测性、ATIF、Cost 与 Conversation 审计
 
-> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-30（PR #36–#41 已合入 `main`；Phase 5 待合入）
+> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-30（PR #36–#42 Phase 0–5 全部已合入 `main` `9092c21`）
 >
-> 状态图例：`✅ 已合入 (PR #36–#41)` · `🟡 本 PR 待合入 (Phase 5)` · `🟡 部分完成` · `⬜ 未开始`
+> 状态图例：`✅ 已合入 (PR #36–#42)` · `🟡 部分完成` · `⬜ 长期选做`
 >
 > 审计范围：`backend/adapters/`、`backend/wire/`、`backend/atif/`、`backend/cost/`、`backend/conversation/`、`backend/normalization/`。
 
@@ -70,6 +70,6 @@
 
 ## 四、高价值功能机会
 
-1. **在各 Adapter 注入 `X-Octagon-Turn-Id` / `X-Octagon-Turn-Index`** — `🟡 本 PR 待合入 (Phase 5: T5.3)`：已为 `claude_code`、`kimi_code`、`opencode_family` 按轮次注入 sanitized `X-Octagon-Turn-Id` / `X-Octagon-Turn-Index` 自定义头，多轮对话 Wire 归因升级为精确轮次关联。
+1. **在各 Adapter 注入 `X-Octagon-Turn-Id` / `X-Octagon-Turn-Index`** — `✅ 已合入 (PR #42: T5.3)`：已为 `claude_code`、`kimi_code`、`opencode_family` 按轮次注入 sanitized `X-Octagon-Turn-Id` / `X-Octagon-Turn-Index` 自定义头，多轮对话 Wire 归因升级为精确轮次关联。
 2. **补齐 `kimi-code` Wire Native Normalizer 与 `blade-agent` (SDK) ATIF 解析** — `✅ 已合入 (PR #38: T3.2)`：已实现 7 家 Agent 在 Wire 与 ATIF-v1.7 上的完全对等。
-3. **来源自描述的 Token 语义与估算/结算成本漂移对账** — `✅ / 🟡 本 PR 待合入 (PR #38: T3.2 + Phase 5: T5.3)`：`cost/api_view.py` 与 `RunCostCard.tsx` 已支持估算费用 vs 真实结算账单的偏差对账（`drift_usd`、`drift_ratio`、`status`、`by_attempt` 明细）。
+3. **来源自描述的 Token 语义与估算/结算成本漂移对账** — `✅ 已合入 (PR #38: T3.2 + PR #42: T5.3)`：`cost/api_view.py` 与 `RunCostCard.tsx` 已支持估算费用 vs 真实结算账单的偏差对账（`drift_usd`、`drift_ratio`、`status`、`by_attempt` 明细）。

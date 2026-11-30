@@ -1,6 +1,6 @@
 # 05 — 冲突消解与有序改造总任务清单（Master Task Plan）
 
-> 制定日期：2026-11-27 · 初始基线：`9c4cfaf` · **最近状态更新**：2026-11-30（Phase 0–4 已随 PR #36–#41 合入 `main` `19ea23e`；Phase 5 全部完成并准备 PR）
+> 制定日期：2026-11-27 · 初始基线：`9c4cfaf` · **最近状态更新**：2026-11-30（Phase 0–5 全部 18 项任务已随 PR #36–#42 合入 `main` `9092c21`）
 >
 > 状态约定：`[x] 已合入 main 且回归通过` · `[~] 已提 PR 待合入（已过全量既有回归）` · `[ ] 未开始` · `[-] 已冻结/跳过`
 
@@ -184,11 +184,11 @@
 
 ---
 
-### Phase 5：核心产品护城河功能发力（本次 PR 待合入）
+### Phase 5：核心产品护城河功能发力（已随 [PR #42](https://github.com/catwithAI/open-agent-octagon/pull/42) 合入 `main`）
 
-> 目标：在底座稳定、债务清零后投入高杠杆产品差异化能力。已通过全量后端 440 passed / 12 skipped + 前端 43 文件 206 passed + `tsc -b && vite build`（主包 431.09 kB，0 警告）。
+> 目标：在底座稳定、债务清零后投入高杠杆产品差异化能力。PR #42（`9092c21`）已通过全量后端 440 passed / 12 skipped + 前端 43 文件 206 passed + `tsc -b && vite build`（主包 431.09 kB，0 警告），合入 `main` 并已部署至 `192.168.130.49` 验证通过。
 
-- [~] **T5.1 打通「Skill Eval 快照 ↔ Core Octagon 多模型/多Agent 矩阵评测」**
+- [x] **T5.1 打通「Skill Eval 快照 ↔ Core Octagon 多模型/多Agent 矩阵评测」**（PR #42 已合入）
   - **涉及文件**：新增 `backend/skill_eval/bridge.py`、`web/src/skillEval/TelemetryPanel.tsx`、`tests/test_skill_eval_bridge.py`、`web/src/skillEval/TelemetryPanel.test.tsx`；改造 `backend/skill_eval/run_api.py`、`backend/experiments/{models,protocol,service}.py`、`backend/research_api.py`、`web/src/pages/ExperimentBuilder.tsx`、`web/src/skillEval/RunDetail.tsx`
   - **改动内容**：
     1. 新增只读桥接接口 `GET /api/skill-eval/bridge/snapshots`（列举不可变 `snapshot`/`release`，排除可变草稿）与 `GET /api/skill-eval/runs/{id}/telemetry`（输出估算成本、Token 统计、累计 Token 曲线与 ATIF-v1.7 步骤归因摘要）；
@@ -196,14 +196,14 @@
     3. Skill Eval `RunDetail` 嵌入 `<TelemetryPanel>`，展示成本/Token KPI、SVG 累计曲线与可展开 ATIF-v1.7 步骤归因。
   - **前置依赖**：T3.2、T3.3。
 
-- [~] **T5.2 差异可视化升级：决策分叉对比（Decision Fork Diff）+ 归因证据直达**
+- [x] **T5.2 差异可视化升级：决策分叉对比（Decision Fork Diff）+ 归因证据直达**（PR #42 已合入）
   - **涉及文件**：新增 `backend/decision_fork.py`、`web/src/components/DecisionForkDiff.tsx`、`web/src/components/DecisionForkDiff.test.tsx`、`tests/test_decision_fork.py`；改造 `backend/main.py`、`web/src/pages/RunDetail.tsx`
   - **改动内容**：
     1. 新增 `backend/decision_fork.py` 与只读接口 `GET /api/runs/{run_id}/decision-forks`（兼容 `display_only`），基于 Canonical ATIF-v1.7 轨迹（回退支持 `events.jsonl` 等原始轨迹）对齐多 Attempt 步骤，计算 `shared_prefix_steps`、`first_divergence_step`、`divergence_reason` 及得分/成本/耗时增量，并融合 `attribution/*.json` 根因证据与 `run_comparison_jobs` Pairwise 胜负裁决；
     2. `RunDetail` 多 Attempt 对比区嵌入 `<DecisionForkDiff>`，支持组合切换、分叉摘要条、Pairwise 胜者标识、点击归因证据按钮直达滚动并高亮对应分叉步骤（`aria-current="step"`）以及「仅看分叉后步骤」筛选。
   - **前置依赖**：T3.2、T3.3。
 
-- [~] **T5.3 提交前 Preflight 体检（`POST /api/runs/preflight`）与估算/结算成本漂移对账**
+- [x] **T5.3 提交前 Preflight 体检（`POST /api/runs/preflight`）与估算/结算成本漂移对账**（PR #42 已合入）
   - **涉及文件**：新增 `backend/preflight.py`、`tests/test_preflight_and_drift.py`；改造 `backend/api.py`、`backend/cost/api_view.py`、`backend/adapters/{claude_code,kimi_code,opencode_family}.py`、`web/src/api/client.ts`、`web/src/cost/RunCostCard.tsx`
   - **改动内容**：
     1. 新增只读预检引擎 `backend/preflight.py` 与 `POST /api/runs/preflight`，派发前一次性检查 `env_available`、`task_valid`、`agents_and_sandbox`、`disk_guard`、`uploads_allowlist`、`modality_and_budget` 六项前置条件；
@@ -211,7 +211,7 @@
     3. `claude_code`、`kimi_code`、`opencode_family` 三个 CLI Adapter 均按轮次注入 sanitized `X-Octagon-Turn-Id` / `X-Octagon-Turn-Index` 自定义请求头，实现多轮 Wire 精确轮次关联。
   - **前置依赖**：T1.3、T3.1。
 
-- [~] **T5.4 Skill Eval 工作台体验升级**
+- [x] **T5.4 Skill Eval 工作台体验升级**（PR #42 已合入）
   - **涉及文件**：新增 `web/src/skillEval/{ModalDialog,SideBySideDiff,WorkbenchUpgrade.test}.tsx`、`web/src/skillEval/frontmatter.ts`、`tests/skill_eval/test_publish_snapshot.py`；改造 `backend/skill_eval/{service,api}.py`、`web/src/skillEval/{SkillPackageEditor,Workspace,RunConfiguration,ComparePage}.tsx`、`web/src/skillEval/styles.css`
   - **改动内容**：
     1. 新增 `SkillService.publish_snapshot` 与 `POST /api/skill-eval/versions/{id}/publish`（HTTP 201），支持在 `ComparePage` 一键发布胜出不可变快照为正式 Release；

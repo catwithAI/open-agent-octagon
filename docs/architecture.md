@@ -347,11 +347,28 @@ trace/events/thinking，识别危险行为并判定人在回路（HITL）状态�
 docx/pptx/xlsx）的安全预览渲染系统，供前端展示和评分使用：
 
 - `artifact_preview.py` 先做 bounded ZIP 安全检查（OOXML 是 ZIP 容器，需防
-  zip-bomb），产出稳定的 preview descriptor。
+  zip-bomb），产出稳定的 preview descriptor；渲染超时触发进程组 `os.killpg` 整组强杀。
 - `artifact_worker.py` 用最小环境 fork 出独立子进程渲染不可信文件，加 POSIX
   资源限制（CPU/内存/文件大小/fd 数），禁用网络调用，渲染失败不污染 API 进程。
 - 三个渲染器（docx/pptx/xlsx）都是 **bounded + non-executing**：不调用真实
   Office 套件、不执行宏、xlsx 从不计算公式，只按结构渲染。
+
+## 独立进程与子进程隔离（`backend/workers/`）
+
+为避免重型评分、外部场景代码污染 API 主进程或接触主进程内存中的明文 `run_credentials`，框架支持两层进程隔离：
+
+- **独立评分 Worker（`backend/workers/scoring_worker.py`）**：
+  - 由 `scoring_worker_mode` 控制：`in_process`（默认兼容）/ `subprocess`（单任务子进程）/ `external`（常驻独立进程，如 `python -m backend.workers.scoring_worker --concurrency 4`）。
+  - 依托 `scoring_jobs` 表的 `lease_owner` / `lease_expires_at` / `heartbeat_at` 实现 `BEGIN IMMEDIATE` 原子抢单、心跳续租与过期租约接管；超时或取消执行 OS 级 `SIGTERM → SIGKILL` 整组强杀，并剥离 `OPENROUTER_MANAGEMENT_KEY` 等管理员密钥。
+- **Env Core / Scorer 子进程隔离（`backend/workers/env_worker.py`）**：
+  - 由 `env_isolation_mode="subprocess"` 启用。`EnvLoader.load_all(..., isolate=True)` 不在 API 进程 `exec_module` 外部场景代码，而是通过 `IsolatedRegisteredTool` / `IsolatedScorerModule` 代理委派到短生命周期子进程（支持 `inspect-env` / `call-tool` / `run-scorer`）。
+  - `core.py` 仅接收最小环境变量白名单，`scorer.py` 仅接收当前任务的 `judge_env_overlay()`，超时工具按 `env_tool_timeout_seconds` 整组强杀并返回 HTTP 504。
+
+## 决策分叉对比、Preflight 预检与 Skill Eval 桥接
+
+- **派发前 Preflight 预检（`backend/preflight.py`）**：`POST /api/runs/preflight` 在创建 Run 前以只读方式一次性检查 `env_available`、`task_valid`、`agents_and_sandbox`、`disk_guard`、`uploads_allowlist`、`modality_and_budget` 六项前置条件；并配合 `cost/api_view.py` 估算 vs 结算漂移对账（`reconciliation`）与多轮 `X-Octagon-Turn-Id` 透传形成成本闭环。
+- **决策分叉对比（`backend/decision_fork.py`）**：`GET /api/runs/{run_id}/decision-forks` 基于 Canonical ATIF-v1.7（含原始事件回退）对齐多 Attempt 步骤，计算 `shared_prefix_steps`、`first_divergence_step`、得分/成本/耗时增量，并融合 `attribution/*.json` 根因证据锚点与 `run_comparison_jobs` Pairwise 胜负裁决。
+- **Skill Eval ↔ Core 矩阵桥接（`backend/skill_eval/bridge.py`）**：`ExperimentProtocol.skill_snapshot_ids` 允许在 Core `ExperimentBuilder` 直接选择不可变 `skill_eval_versions` 快照并将 `manifest_hash` 冻结进 `catalog_snapshot["skill_snapshots"]`；同时为 Skill Eval 运行详情提供估算成本、累计 Token 曲线与 ATIF-v1.7 遥测摘要。
 
 ## 目录结构
 
@@ -361,51 +378,47 @@ agent-octagon/
 ├── pyproject.toml
 ├── backend/
 │   ├── main.py                  # FastAPI 工厂 + lifespan（env 扫描、恢复、wire 恢复）
-│   ├── api.py                   # 前端 REST API + 挂载 wire 只读路由
+│   ├── api.py                   # 前端 REST API + 挂载 wire / preflight 路由
+│   ├── preflight.py             # 提交前 6 项只读 Preflight 预检
+│   ├── decision_fork.py         # 多 Attempt 决策分叉对比 + 归因证据与 Pairwise 融合
 │   ├── run_dispatch.py          # 多 agent 对比调度核心
 │   ├── runner.py                # attempt 执行编排（adapter → scorer → 终态）
 │   ├── evaluator.py             # scorer 调度 + 加权聚合 + 安全扫描触发
-│   ├── db.py                    # SQLite（tasks/runs/attempts/scores）
+│   ├── db.py                    # SQLite（tasks/runs/attempts/scores，统一 _open_sync）
 │   ├── models.py                # Pydantic IO 模型
 │   ├── config.py                # Settings（octagon/blade/model_providers/...）
-│   ├── env_loader.py            # 扫描 envs/*/meta.yaml + core.py + scorer.py
+│   ├── env_loader.py            # 扫描 envs/*/meta.yaml + core.py + scorer.py（支持 subprocess 隔离）
 │   ├── env_attempt_server.py    # env 工具调用 HTTP 端点 + wire env-inbound 采集点
 │   ├── model_providers.py       # 第三方模型 provider 配置与 wire_api 推导
 │   ├── selfcheck.py             # 启动自检（12 项独立检查）
 │   ├── recovery.py              # 启动时收敛遗留 in-progress attempts
-│   ├── artifact_preview.py      # 产物安全预览：bounded ZIP 检查
+│   ├── artifact_preview.py      # 产物安全预览：bounded ZIP 检查 + 进程组超时强杀
 │   ├── artifact_worker.py       # 隔离子进程渲染入口
 │   ├── artifact_{docx,pptx,xlsx}.py  # 各格式 bounded 结构化渲染器
+│   ├── workers/
+│   │   ├── scoring_worker.py    # 独立租约评分与重型预览 Worker 进程
+│   │   └── env_worker.py        # 外部 env core.py / scorer.py 子进程隔离执行器
+│   ├── skill_eval/              # Skill Eval 工作台后端 + bridge.py（快照桥接与遥测）
 │   ├── adapters/
 │   │   ├── base.py              # AgentAdapter 协议、AttemptHandle/Result
-│   │   ├── blade_service.py     # 基于 blade_agent_kit.BladeAgentClient SDK
-│   │   ├── claude_code.py       # CLI 子进程 + 可选场景 MCP
+│   │   ├── cli_common.py        # CLI Adapter 公共底座（stderr 并发抽干、trace 关闭）
+│   │   ├── blade_service.py     # 基于 blade_agent_kit.BladeAgentClient SDK（含 blade/ 子模块）
+│   │   ├── claude_code.py       # CLI 子进程 + 可选场景 MCP + Turn-Id 注入
 │   │   ├── codex.py             # CLI 子进程 + 可选场景 MCP
+│   │   ├── kimi_code.py         # Kimi CLI + Turn-Id 注入
+│   │   ├── opencode_family.py   # OpenCode / Mimo CLI + Turn-Id 注入
 │   │   └── ssh_claude_code.py   # 远端 SSH 版本，保留代码但未接入 dispatch
 │   ├── security/                # 安全维度离线扫描
 │   └── wire/                    # wire 可观测性子系统（source/spool/correlate/finalize）
-│       ├── normalizers/         # 各 adapter events.jsonl → native_llm_call + trajectory
+│       ├── normalizers/         # 7 家 adapter events.jsonl → native_llm_call + trajectory
 │       └── sources/             # http_proxy / mcp_stdio 等采集源
 ├── octagon/
 │   └── env_api.py               # env 作者面向的窄 API（@env_tool 装饰器）
 ├── envs/
-│   ├── travel-planner/          # skill 场景 env（薄壳注册通道示例）
-│   │   ├── meta.yaml
-│   │   ├── schema.sql
-│   │   ├── core.py
-│   │   ├── scorer.py
-│   │   ├── mcp_server.py        # Claude/Codex 的 MCP 入口
-│   │   ├── blade_skill/
-│   │   │   ├── SKILL.md
-│   │   │   └── tools.py
-│   │   └── tasks/
-│   ├── example-tool-use-*/          # 路线 A：blade_native 直连外部专有 skill
-│   ├── ad-placement/、apple-incremental-game/、edgebench-juliet/  # 编程场景
-│   ├── gaia-capability-sample-*/    # GAIA 移植的单题评测（12 个）
-│   ├── gdpval-prepaid-amortization-*/  # GDPval 移植
-│   └── presentbench-*-official/     # PresentBench 演示文稿评测
+│   ├── example-tool-use/        # 工具调用示例场景
+│   └── example-coding/          # 编程示例场景
 ├── scripts/                     # 批量评测、env lint、外部 benchmark 导入等运维脚本
-├── web/                         # React + Vite + TS 前端
+├── web/                         # React + Vite + TS 前端（路由懒加载、DecisionForkDiff、SkillEval）
 ├── tests/
 └── docs/
 ```
