@@ -610,3 +610,51 @@ def test_adapter_written_dirs_are_never_ephemeral() -> None:
     assert not leaked, (
         f"这些目录被 adapter 在容器启动前写入，挂匿名卷会让 agent 读不到配置：{leaked}"
     )
+
+
+def test_docker_exec_disables_interactive_stdin_and_binds_devnull(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`sandbox.exec()` 绝不能传 `-i` 或继承宿主开放 stdin，否则在 tmux/终端下
+    codex / opencode / mimo-code 会永远卡在等 stdin EOF。只有 `build_exec_argv()`
+    （供 dsh stdio JSON-RPC 使用）保留 `-i`。
+    """
+    import asyncio
+    from backend.process import docker_launcher as dl
+
+    sb = _sandbox(tmp_path)
+    captured: dict[str, Any] = {}
+
+    class _FakeProc:
+        returncode: int | None = 0
+        pid = 12345
+
+        async def wait(self) -> int:
+            return 0
+
+        def kill(self) -> None:
+            pass
+
+    async def _fake_create(*argv: str, **kwargs: Any) -> _FakeProc:
+        captured["argv"] = argv
+        captured["kwargs"] = kwargs
+        return _FakeProc()
+
+    monkeypatch.setattr(dl.asyncio, "create_subprocess_exec", _fake_create)
+
+    async def _run() -> None:
+        async with sb.exec(ExecSpec(argv=["codex", "exec"], cwd=str(sb.workspace), env={})):
+            pass
+
+    asyncio.run(_run())
+    assert captured["argv"][:2] == ("docker", "exec")
+    assert "-i" not in captured["argv"]
+    assert captured["kwargs"].get("stdin") == asyncio.subprocess.DEVNULL
+
+    # build_exec_argv（dsh）仍保留 -i
+    dsh_argv = sb.build_exec_argv(ExecSpec(argv=["dsh-runtime"], cwd=str(sb.workspace), env={}))
+    try:
+        assert dsh_argv[:3] == ("docker", "exec", "-i")
+    finally:
+        sb.cleanup_env_files()
+

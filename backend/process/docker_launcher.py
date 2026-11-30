@@ -259,8 +259,13 @@ class DockerAttemptSandbox:
     ) -> tuple[tuple[str, ...], Path | None, dict[str, str] | None]:
         # data_path 可能是相对路径（octagon.yaml 默认 ./data），adapter 传来的 cwd
         # 也就是相对的；docker exec 要求绝对路径，且同路径挂载用的是 resolve() 后的值。
+        # 注意：**不传 `-i`**——走 `exec()` 的 CLI adapter 全部非交互、不写 stdin。
+        # 若传 `-i` 且后端在 tmux/终端下启动（fd 0 非 /dev/null），容器内的
+        # codex / opencode / mimo-code 会无限阻塞等待 stdin EOF，claude-code 也会
+        # 报 3s stdin 警告；只有需要 stdio JSON-RPC 的 `build_exec_argv()`（dsh）
+        # 保留 `-i`。
         file_env, multiline_env = self._split_container_env(spec)
-        argv: list[str] = [self._launcher.docker, "exec", "-i", "-w", str(Path(spec.cwd).resolve())]
+        argv: list[str] = [self._launcher.docker, "exec", "-w", str(Path(spec.cwd).resolve())]
         env_file: Path | None = None
         if file_env:
             env_file = self._write_env_file(file_env)
@@ -319,6 +324,7 @@ class DockerAttemptSandbox:
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv,
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=sub_env,
