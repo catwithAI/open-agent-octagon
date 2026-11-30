@@ -315,4 +315,16 @@ def register_routes(app:FastAPI,service,capabilities):
                 service._receipt(c,'collect:'+id_,idempotency_key,hash_,id_)
         return {'run_id':id_,'status':'queued'}
 
+    @router.get('/bridge/snapshots')
+    def bridge_snapshots(limit:int=200):
+        from .bridge import list_bridge_snapshots
+        store_root=getattr(getattr(service,'store',None),'root',None)
+        data_root=store_root.parent if store_root is not None else None
+        return {'items':call(list_bridge_snapshots,service.repo.db_path,limit=limit,scope=service.scope,data_path=data_root)}
+
+    @router.get('/runs/{id_}/telemetry')
+    def telemetry(id_:str):
+        from .bridge import build_skill_run_telemetry
+        return call(build_skill_run_telemetry,service,store,id_)
+
     app.include_router(router)

@@ -522,10 +522,10 @@ def build_router() -> APIRouter:
             _list_experiments_sync, runtime_state.get().db_path
         )
 
-    @router.post("/experiments/preview", response_model=VariantPreview)
+    @router.post("/experiments/preview")
     async def preview_experiment(
         request: Request, body: ExperimentPreviewRequest
-    ) -> VariantPreview:
+    ) -> dict[str, Any]:
         await _require_features_async(request, "experiments", "task_variants")
         try:
             prepared = await asyncio.to_thread(
@@ -548,7 +548,11 @@ def build_router() -> APIRouter:
                 message=exc.message,
                 subsystem="experiments",
             ) from exc
-        return prepared.preview
+        payload = prepared.preview.model_dump(mode="json")
+        skill_snapshots = prepared.protocol.catalog_snapshot.get("skill_snapshots")
+        if skill_snapshots:
+            payload["skill_snapshots"] = skill_snapshots
+        return payload
 
     @router.post("/experiments", status_code=201)
     async def create_experiment_route(
@@ -592,11 +596,28 @@ def build_router() -> APIRouter:
                 retryable=isinstance(exc, RepositoryInProgress),
             ) from exc
         execution_scheduled = _schedule_created_group(request, created)
-        return {
+        result: dict[str, Any] = {
             **created.response(),
             "replayed": created.replayed,
             "execution_scheduled": execution_scheduled,
         }
+        if body.protocol.skill_snapshot_ids:
+            state = runtime_state.get()
+            bundle = await asyncio.to_thread(
+                ExperimentRepository(state.db_path, state.data_path).get_bundle,
+                created.experiment_id,
+            )
+            if bundle is not None:
+                try:
+                    persisted_protocol = json.loads(bundle["experiment"]["protocol_json"])
+                    skill_snapshots = (
+                        persisted_protocol.get("catalog_snapshot") or {}
+                    ).get("skill_snapshots")
+                    if skill_snapshots:
+                        result["skill_snapshots"] = skill_snapshots
+                except (KeyError, TypeError, ValueError):
+                    pass
+        return result
 
     @router.get("/experiments/{experiment_id}")
     async def get_experiment(request: Request, experiment_id: str) -> dict[str, Any]:

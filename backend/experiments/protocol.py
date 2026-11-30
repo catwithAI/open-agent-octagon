@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
+from typing import Any, Sequence
 
+from backend import runtime_state
 from backend.config import Settings
 from backend.profiles.loader import CatalogProfile
+from backend.skill_eval.bridge import resolve_skill_snapshots
 from backend.wire.policy import policy_rank
 
 from .hashing import canonical_hash
@@ -62,7 +65,12 @@ class NormalizedProtocol:
 class CatalogSnapshotBuilder:
     settings: Settings
 
-    def build(self, candidates: tuple[AgentModel, ...]) -> dict[str, Any]:
+    def build(
+        self,
+        candidates: tuple[AgentModel, ...],
+        *,
+        skill_snapshots: Sequence[dict[str, Any]] = (),
+    ) -> dict[str, Any]:
         unknown = sorted({item.agent for item in candidates} - KNOWN_AGENTS)
         if unknown:
             raise ValueError(f"unknown agents: {unknown}")
@@ -109,6 +117,8 @@ class CatalogSnapshotBuilder:
             "selections": selections,
             "providers": providers,
         }
+        if skill_snapshots:
+            snapshot["skill_snapshots"] = [dict(item) for item in skill_snapshots]
         snapshot["hash"] = canonical_hash(snapshot)
         return snapshot
 
@@ -116,8 +126,28 @@ class CatalogSnapshotBuilder:
 @dataclass(frozen=True)
 class ProtocolNormalizer:
     settings: Settings
+    db_path: Path | None = None
 
-    def normalize(self, requested: ExperimentProtocol) -> NormalizedProtocol:
+    def _effective_db_path(self, explicit: Path | None) -> Path:
+        if explicit is not None:
+            return Path(explicit)
+        if self.db_path is not None:
+            return Path(self.db_path)
+        try:
+            return Path(runtime_state.get().db_path)
+        except Exception:
+            pass
+        fallback = getattr(self.settings.octagon, "db_path", None)
+        if fallback:
+            return Path(fallback)
+        return Path(self.settings.octagon.data_dir) / "octagon.db"
+
+    def normalize(
+        self,
+        requested: ExperimentProtocol,
+        *,
+        db_path: Path | None = None,
+    ) -> NormalizedProtocol:
         candidates = requested.agents
         if requested.compare_mode == "same-model":
             explicit = tuple(item for item in candidates if item.model)
@@ -175,13 +205,20 @@ class ProtocolNormalizer:
                 "capture policy downgraded by server maximum: "
                 f"{requested.capture_policy} -> {effective_capture}"
             )
+        resolved_skill_snapshots: list[dict[str, Any]] = []
+        if requested.skill_snapshot_ids:
+            resolved_skill_snapshots = resolve_skill_snapshots(
+                self._effective_db_path(db_path),
+                requested.skill_snapshot_ids,
+            )
         normalized = requested.model_copy(
             update={
                 "agents": candidates,
                 "capture_policy": effective_capture,
                 "limits": effective_limits,
                 "catalog_snapshot": CatalogSnapshotBuilder(self.settings).build(
-                    candidates
+                    candidates,
+                    skill_snapshots=resolved_skill_snapshots,
                 ),
             }
         )

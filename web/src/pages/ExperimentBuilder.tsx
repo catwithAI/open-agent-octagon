@@ -104,6 +104,17 @@ const VARIANT_CONTROLS: readonly VariantControl[] = [{
 
 export type VariantSelections = Record<string, string | null>;
 
+type BridgeSkillSnapshot = {
+  snapshot_id: string;
+  skill_id: string;
+  skill_name: string;
+  version_label: string;
+  kind: "snapshot" | "release";
+  manifest_hash: string;
+  created_at: string;
+  file_count?: number;
+};
+
 export function buildVariantSpecs(selections: VariantSelections): BuilderVariant[] {
   const selected = VARIANT_CONTROLS.filter(
     (control) => typeof selections[control.mutator] === "string",
@@ -172,6 +183,8 @@ export function ExperimentBuilder() {
   const [timeoutSecondsOverride, setTimeoutSecondsOverride] = useState<number | null>(null);
   const [notifyModelOfTimeout, setNotifyModelOfTimeout] = useState(false);
   const [profileId, setProfileId] = useState(searchParams.get("profile") ?? "");
+  const [bridgeSnapshots, setBridgeSnapshots] = useState<BridgeSkillSnapshot[]>([]);
+  const [selectedSkillSnapshots, setSelectedSkillSnapshots] = useState<string[]>([]);
   const [preview, setPreview] = useState<VariantPreviewDto | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -200,6 +213,22 @@ export function ExperimentBuilder() {
       setAgentPrefix(result.agent_prefix ?? {});
     }).catch(() => setAgentPrefix({}));
   }, []);
+
+  useEffect(() => {
+    if (!capabilities) return;
+    let alive = true;
+    fetch("/api/skill-eval/bridge/snapshots")
+      .then((response) => {
+        if (!response || !response.ok || response.bodyUsed) return null;
+        return response.json();
+      })
+      .then((data) => {
+        if (!alive || !data || !Array.isArray(data.items)) return;
+        setBridgeSnapshots(data.items as BridgeSkillSnapshot[]);
+      })
+      .catch(() => null);
+    return () => { alive = false; };
+  }, [capabilities]);
 
   useEffect(() => {
     if (!envName) return;
@@ -444,13 +473,27 @@ export function ExperimentBuilder() {
     setMultiModelSelections((current) => current.filter((item) => item !== model));
   };
 
-  useEffect(() => setPreview(null), [envName, taskId, freePrompt, usePrompt, protocol, timeoutSeconds]);
+  const toggleSkillSnapshot = (snapshotId: string) => {
+    setSelectedSkillSnapshots((current) =>
+      current.includes(snapshotId)
+        ? current.filter((item) => item !== snapshotId)
+        : [...current, snapshotId]
+    );
+  };
+
+  const submittedProtocol = useMemo(() => (
+    selectedSkillSnapshots.length > 0
+      ? { ...protocol, skill_snapshot_ids: selectedSkillSnapshots }
+      : protocol
+  ), [protocol, selectedSkillSnapshots]);
+
+  useEffect(() => setPreview(null), [envName, taskId, freePrompt, usePrompt, submittedProtocol, timeoutSeconds]);
 
   const source = {
     env_name: envName,
     ...(usePrompt ? { prompt: freePrompt, context: {}, constraints: {} } : { task_id: taskId }),
     timeout_seconds: timeoutSeconds,
-    protocol,
+    protocol: submittedProtocol,
   };
 
   const runPreview = async () => {
@@ -885,6 +928,53 @@ export function ExperimentBuilder() {
               {taskPromptPreview || t("experimentBuilder.prompt.placeholder")}
             </pre>
           </div>
+          {bridgeSnapshots.length > 0 && (
+            <div className="builder-meta-panel" data-testid="skill-eval-snapshots-section">
+              <div className="builder-preview-heading">
+                <span>
+                  <strong>
+                    {lang === "en" ? "Skill Eval Snapshots (Optional)" : "Skill Eval 快照（可选）"}
+                  </strong>
+                </span>
+                <small>
+                  {lang === "en"
+                    ? `${selectedSkillSnapshots.length} selected`
+                    : `已选 ${selectedSkillSnapshots.length} 个不可变快照`}
+                </small>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                {bridgeSnapshots.map((snap) => {
+                  const checked = selectedSkillSnapshots.includes(snap.snapshot_id);
+                  return (
+                    <label
+                      key={snap.snapshot_id}
+                      className="builder-check"
+                      style={{
+                        padding: "6px 10px",
+                        border: "1px solid var(--border, #333)",
+                        borderRadius: 6,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSkillSnapshot(snap.snapshot_id)}
+                      />
+                      <span>
+                        <strong>{snap.skill_name}</strong>{" "}
+                        <code>{snap.version_label}</code>{" "}
+                        <small>({snap.kind} · {snap.manifest_hash.slice(0, 8)})</small>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
       </div>
 
@@ -898,6 +988,9 @@ export function ExperimentBuilder() {
           <div><dt>{t("experimentBuilder.summary.repeats")}</dt><dd>{repeats}</dd></div>
           <div><dt>{t("experimentBuilder.summary.timeout")}</dt><dd>{timeoutSeconds}s</dd></div>
           <div><dt>{t("experimentBuilder.summary.notifyTimeout")}</dt><dd>{notifyModelOfTimeout ? t("experimentBuilder.summary.yes") : t("experimentBuilder.summary.no")}</dd></div>
+          {selectedSkillSnapshots.length > 0 && (
+            <div><dt>{lang === "en" ? "Skill Snapshots" : "Skill 快照"}</dt><dd>{selectedSkillSnapshots.length}</dd></div>
+          )}
         </dl>
         <div className="builder-cardinality">
           <div><span>{t("experimentBuilder.summary.cells")}</span><strong>{size.cells}</strong></div>
