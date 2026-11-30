@@ -21,6 +21,7 @@ async def agent_process(
     argv: Sequence[str],
     data_path: Path | None,
     attempt_id: str,
+    stdin: int | None = asyncio.subprocess.DEVNULL,
     stdout: int | None = asyncio.subprocess.PIPE,
     stderr: int | None = asyncio.subprocess.PIPE,
     limit: int = 10 * 1024 * 1024,
@@ -33,6 +34,7 @@ async def agent_process(
 
     proc = await asyncio.create_subprocess_exec(
         *argv,
+        stdin=stdin,
         stdout=stdout,
         stderr=stderr,
         limit=limit,
