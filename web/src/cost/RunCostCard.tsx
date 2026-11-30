@@ -4,6 +4,7 @@ import {
   api,
   type AttemptDetail,
   type AttemptMoney,
+  type CostReconciliationStatus,
   type RunCost,
   type RunCostStatus,
 } from "../api/client";
@@ -65,6 +66,28 @@ function pct(value?: number | null): string {
   return value == null ? "-" : `${(value * 100).toFixed(1)}%`;
 }
 
+function signedCostLabel(usd?: number | null): string {
+  if (usd == null) return "-";
+  const sign = usd < 0 ? "-" : "+";
+  return `${sign}${costLabel(Math.abs(usd))}`;
+}
+
+function signedPct(ratio?: number | null): string {
+  if (ratio == null) return "-";
+  const sign = ratio < 0 ? "-" : "+";
+  return `${sign}${(Math.abs(ratio) * 100).toFixed(1)}%`;
+}
+
+const DRIFT_STATUS_META: Record<
+  CostReconciliationStatus,
+  { label: string; tone: string }
+> = {
+  aligned: { label: "Aligned", tone: "good" },
+  moderate_drift: { label: "Moderate drift", tone: "warn" },
+  high_drift: { label: "High drift", tone: "bad" },
+  unavailable: { label: "Unavailable", tone: "neutral" },
+};
+
 export function RunCostCard({ runId }: { runId: string }) {
   const { t } = useI18n();
   const [cost, setCost] = useState<RunCost | null>(null);
@@ -93,6 +116,17 @@ export function RunCostCard({ runId }: { runId: string }) {
   const est = cost.estimate;
   // 估算全无、上游也没有 → 整张卡没有信息量，不渲染空面板。
   if (!meta.showMoney && est.total_cost_usd == null) return null;
+
+  const rec = cost.reconciliation;
+  const recAttemptsWithCost = (rec?.by_attempt ?? []).filter(
+    (row) => row.settled_cost_usd != null || row.estimated_cost_usd != null,
+  );
+  const showReconciliation = Boolean(
+    rec && (rec.drift_usd != null || recAttemptsWithCost.length > 0),
+  );
+  const driftMeta = rec
+    ? (DRIFT_STATUS_META[rec.status] ?? DRIFT_STATUS_META.unavailable)
+    : DRIFT_STATUS_META.unavailable;
 
   return (
     <>
@@ -220,6 +254,59 @@ export function RunCostCard({ runId }: { runId: string }) {
             {t("runDetail.runCost.failedIssue", { code: cost.error_code ? `（${cost.error_code}）` : "" })}
           </div>
         )}
+        {showReconciliation && rec && (
+          <div className="score-dim-row" data-testid="cost-reconciliation">
+            <div className="score-dim-header">
+              <span className="score-dim-label">
+                Estimated vs Settled Drift
+                <span className={`cost-badge cost-badge-${driftMeta.tone}`}>
+                  {driftMeta.label}
+                </span>
+              </span>
+              <span className="score-dim-val font-mono">
+                {rec.drift_usd != null
+                  ? `${signedCostLabel(rec.drift_usd)}${rec.drift_ratio != null ? ` (${signedPct(rec.drift_ratio)})` : ""}`
+                  : "—"}
+              </span>
+            </div>
+            {recAttemptsWithCost.length > 1 && (
+              <table
+                className="cost-drift-table"
+                style={{ width: "100%", fontSize: "12px", marginTop: "6px", borderCollapse: "collapse" }}
+              >
+                <thead>
+                  <tr style={{ textAlign: "left", opacity: 0.75 }}>
+                    <th style={{ padding: "2px 6px 2px 0", fontWeight: 500 }}>Agent</th>
+                    <th style={{ padding: "2px 6px", fontWeight: 500, textAlign: "right" }}>Estimated</th>
+                    <th style={{ padding: "2px 6px", fontWeight: 500, textAlign: "right" }}>Settled</th>
+                    <th style={{ padding: "2px 0 2px 6px", fontWeight: 500, textAlign: "right" }}>Drift</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recAttemptsWithCost.map((row) => (
+                    <tr key={row.attempt_id}>
+                      <td style={{ padding: "2px 6px 2px 0" }}>
+                        {row.agent_name ?? row.attempt_id}
+                      </td>
+                      <td className="font-mono" style={{ padding: "2px 6px", textAlign: "right" }}>
+                        {costLabel(row.estimated_cost_usd, row.cost_priced)}
+                      </td>
+                      <td className="font-mono" style={{ padding: "2px 6px", textAlign: "right" }}>
+                        {costLabel(row.settled_cost_usd)}
+                      </td>
+                      <td className="font-mono" style={{ padding: "2px 0 2px 6px", textAlign: "right" }}>
+                        {row.drift_usd != null
+                          ? `${signedCostLabel(row.drift_usd)}${row.drift_ratio != null ? ` (${signedPct(row.drift_ratio)})` : ""}`
+                          : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
         {est.attempts_missing_cost > 0 && (
           <div className="score-dim-detail">
             {t("runDetail.runCost.estimateMissing", { n: est.attempts_missing_cost })}

@@ -47,6 +47,7 @@ from . import runtime_state
 from .artifact_preview import inspect_artifact, scheduled_preview_descriptor
 from .artifact_scope import iter_artifact_files
 from .db import _now_iso, _open_sync, list_attempt_observations
+from .preflight import PreflightRequest, run_preflight
 from .run_service import (
     NormalizedRunRequest,
     RunServiceError,
@@ -1719,6 +1720,22 @@ def build_router() -> APIRouter:
         """OpenRouter 全量模型（裸模型名）。same-model 下拉数据源；缓存见
         _openrouter_models。key 走进程环境变量 OPENROUTER_API_KEY，响应不含 key。"""
         return await _openrouter_models()
+
+    @router.post("/runs/preflight")
+    async def post_runs_preflight(
+        body: PreflightRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        state = runtime_state.get()
+        settings = getattr(state, "settings", None) or getattr(
+            request.app.state, "settings", None
+        )
+        return await asyncio.to_thread(
+            run_preflight,
+            body,
+            state=state,
+            settings=settings,
+        )
 
     @router.post("/runs")
     async def post_runs(

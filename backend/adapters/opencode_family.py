@@ -60,6 +60,7 @@ from ..process.launcher import (
     ExecSpec,
     HostLauncher,
 )
+from ..wire.turn_correlation import HEADER_TURN_ID, HEADER_TURN_INDEX
 from .base import (
     AdapterCapabilities,
     AdapterResult,
@@ -83,6 +84,52 @@ logger = logging.getLogger(__name__)
 # opencode/mimo 的 provider 走 AI SDK 的 openai-compatible 包；provider id 固定
 # 用这个名字，模型在 argv 里以 `<PROVIDER_ID>/<model>` 引用。
 _PROVIDER_ID = "octagon"
+
+
+def _sanitize_header_value(value: Any) -> str:
+    return str(value).replace("\r", "").replace("\n", "").strip()
+
+
+def _turn_headers(turn: Any) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    turn_id = getattr(turn, "turn_id", None)
+    if turn_id is not None:
+        clean_id = _sanitize_header_value(turn_id)
+        if clean_id:
+            headers[HEADER_TURN_ID] = clean_id
+    turn_index = getattr(turn, "turn_index", None)
+    if turn_index is not None:
+        clean_idx = _sanitize_header_value(turn_index)
+        if clean_idx:
+            headers[HEADER_TURN_INDEX] = clean_idx
+    return headers
+
+
+def _merge_headers(base: dict[str, str], extra: dict[str, str]) -> dict[str, str]:
+    merged: dict[str, str] = {}
+    key_map: dict[str, str] = {}
+    for name, value in base.items():
+        clean = _sanitize_header_value(value)
+        merged[name] = clean
+        key_map[name.lower()] = name
+    for name, value in extra.items():
+        clean = _sanitize_header_value(value)
+        lower = name.lower()
+        existing = key_map.get(lower)
+        if existing is not None and existing != name:
+            merged.pop(existing, None)
+        merged[name] = clean
+        key_map[lower] = name
+    return merged
+
+
+def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    tmp_path = path.with_name(f".{path.name}.tmp")
+    tmp_path.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    os.replace(tmp_path, path)
 
 
 @dataclass(frozen=True)
@@ -200,6 +247,8 @@ class OpencodeFamilyAdapter:
         attempt_dir: Path,
         model_ref: ModelRef,
         sandbox: AttemptSandbox | None = None,
+        *,
+        extra_headers: dict[str, str] | None = None,
     ) -> tuple[Path, str | None]:
         """生成本次 attempt 专用的配置文件，返回 (路径, api_key)。
 
@@ -235,6 +284,8 @@ class OpencodeFamilyAdapter:
                     headers["X-Octagon-Capture-Token"] = (
                         task.wire_injection.capture_token
                     )
+            if extra_headers:
+                headers = _merge_headers(headers, extra_headers)
             config["provider"] = {
                 _PROVIDER_ID: self._provider_block(
                     model_ref, base_url, api_key, headers or None
@@ -267,9 +318,7 @@ class OpencodeFamilyAdapter:
         # 配置文件必须在 agent 进程可读的位置：宿主机是 attempt 根，沙盒是只读交付目录。
         base_dir = sandbox.host_ro(attempt_dir) if sandbox is not None else attempt_dir
         path = base_dir / f"{self.profile.executable}_config.json"
-        path.write_text(
-            json.dumps(config, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
+        _write_json_atomic(path, config)
         return path, api_key
 
     def _mcp_command_and_args(
@@ -354,6 +403,13 @@ class OpencodeFamilyAdapter:
                 )
 
         config_path, _api_key = self._write_config(task, attempt_dir, model_ref, sandbox=sandbox)
+        base_config_payload = json.loads(config_path.read_text(encoding="utf-8"))
+        base_provider_headers = dict(
+            ((base_config_payload.get("provider") or {}).get(_PROVIDER_ID) or {})
+            .get("options", {})
+            .get("headers")
+            or {}
+        )
         prompt = self._render_prompt(task)
 
         # argv 里引用模型时必须带 provider id 前缀；无命名 provider 时原样透传
@@ -586,6 +642,21 @@ class OpencodeFamilyAdapter:
 
                 stderr_task: asyncio.Task[bytes] | None = None
                 stderr_bytes = b""
+                turn_headers = _turn_headers(turn)
+                if model_ref.provider is not None and turn_headers:
+                    provider_cfg = (base_config_payload.get("provider") or {}).get(
+                        _PROVIDER_ID
+                    )
+                    if isinstance(provider_cfg, dict):
+                        updated_config = json.loads(json.dumps(base_config_payload))
+                        options = (
+                            updated_config["provider"][_PROVIDER_ID]
+                            .setdefault("options", {})
+                        )
+                        options["headers"] = _merge_headers(
+                            base_provider_headers, turn_headers
+                        )
+                        _write_json_atomic(config_path, updated_config)
                 try:
                     async with sandbox.exec(ExecSpec(
                         argv=_build_cmd(turn, is_first=is_first),
