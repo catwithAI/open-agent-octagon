@@ -1,8 +1,8 @@
 # 01 — 核心后端引擎深度审计
 
-> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-30（PR #36–#41 已合入 `main`；Phase 5 待合入）
+> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-30（PR #36–#42 Phase 0–5 全部已合入 `main` `9092c21`）
 >
-> 状态图例：`✅ 已合入 (PR #36–#41)` · `🟡 本 PR 待合入 (Phase 5)` · `🟡 部分完成` · `⬜ 未开始`
+> 状态图例：`✅ 已合入 (PR #36–#42)` · `🟡 部分完成` · `⬜ 长期选做`
 >
 > 审计范围：`backend/main.py`、`api.py`、`db.py`、`runner.py`、`run_dispatch.py`、`run_service.py`、`scoring_queue.py`、`evaluator.py`、`recovery.py`、`sweeper.py`、`disk_guard.py`、`env_loader.py`、`env_attempt_server.py`、`process/docker_launcher.py`、`artifact_preview.py`、`artifact_worker.py`、`display_only.py`、`runtime_state.py`。
 
@@ -70,7 +70,7 @@
 3. **热路径重复建表迁移（`_init_db_sync`）** — `✅ 已合入 (PR #37: T2.1)`
 4. **外部 Env 代码无沙盒同进程加载** — `✅ 已合入 (PR #39: T4.2)`（新增 `backend/workers/env_worker.py` 子进程隔离与管理员密钥/内存凭据剥离）
 5. **四重状态字段分散修改** — `✅ 部分缓解 (PR #37: T2.2)`（已补终态乐观守卫与 `scoring_jobs` 联动收敛）
-6. **派发前预检与多 Attempt 决策分叉分析** — `🟡 本 PR 待合入 (Phase 5: T5.2 / T5.3)`（新增 `POST /api/runs/preflight` 6 项只读预检与 `GET /api/runs/{id}/decision-forks`）
+6. **派发前预检与多 Attempt 决策分叉分析** — `✅ 已合入 (PR #42: T5.2 / T5.3)`（新增 `POST /api/runs/preflight` 6 项只读预检与 `GET /api/runs/{id}/decision-forks`）
 
 ---
 

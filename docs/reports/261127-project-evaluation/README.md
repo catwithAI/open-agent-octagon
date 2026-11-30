@@ -1,12 +1,12 @@
 # OpenAgentOctagon 全项目综合评估报告
 
-> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` (`main`) · **最近状态更新**：2026-11-30（`main` 已合入 PR #36–#41 至 `19ea23e`；Phase 5 全部完成并准备 PR）
+> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` (`main`) · **最近状态更新**：2026-11-30（Phase 0–5 已全部合入 `main` PR #36–#42 至 `9092c21`，并已部署至 `192.168.130.49` 验证通过）
 >
 > 范围：全仓库后端（Python / FastAPI / SQLite，约 72,896 LOC）与前端（React / Vite / TypeScript，非测试代码约 13,842 LOC；测试文件 103 个）。
 
 ## 当前修复进度总览（2026-11-30）
 
-> 状态图例：`✅ 已合入 (PR #36–#41)` · `🟡 本 PR 待合入 (Phase 5)` · `⏸️ 已冻结/废弃 (D1)` · `⬜ 未开始`
+> 状态图例：`✅ 已合入 (PR #36–#42)` · `⏸️ 已冻结/废弃 (D1)` · `⬜ 长期选做`
 
 | 阶段 | 任务 | 当前状态 | 关联 PR / 说明 |
 |---|---|---|---|
@@ -15,10 +15,10 @@
 | **Phase 2** | `T2.1`–`T2.4` SQLite 工厂、状态机/Sweeper、非阻塞事件循环、Scorer 加固与 D1 冻结 | ✅ 已合入 | [PR #37](https://github.com/catwithAI/open-agent-octagon/pull/37)（`3641d97`） |
 | **Phase 3** | `T3.1`–`T3.3` CLI 底座与 `blade_service` 拆分、7 家 ATIF/Wire 对等、`RunDetail` 拆巨石与路由懒加载 | ✅ 已合入 | [PR #38](https://github.com/catwithAI/open-agent-octagon/pull/38)（`2963dbe`） |
 | **Phase 4** | `T4.1`–`T4.2` 独立 `scoring-worker` 租约进程 + Env Scorer/Core 子进程隔离 + 部署加固 | ✅ 已合入 | [PR #39](https://github.com/catwithAI/open-agent-octagon/pull/39)（`520c92b`）、[PR #40](https://github.com/catwithAI/open-agent-octagon/pull/40)（`7372ad8`）、[PR #41](https://github.com/catwithAI/open-agent-octagon/pull/41)（`19ea23e`） |
-| **Phase 5** | `T5.1` Skill Eval 不可变快照 ↔ Core 矩阵评测桥接 + Skill Eval 遥测/成本/Token 曲线/ATIF 面板 | 🟡 待合入 | Phase 5 PR（`bridge.py` + `ExperimentProtocol.skill_snapshot_ids` + `TelemetryPanel`） |
-| **Phase 5** | `T5.2` 决策分叉对比（Decision Fork Diff）+ 归因证据直达跳转 | 🟡 待合入 | Phase 5 PR（`decision_fork.py` + `GET /api/runs/{id}/decision-forks` + `DecisionForkDiff`） |
-| **Phase 5** | `T5.3` 提交前 Preflight 预检 + 估算/结算成本漂移对账 + 3 家 CLI `X-Octagon-Turn-Id` 注入 | 🟡 待合入 | Phase 5 PR（`preflight.py` + `POST /api/runs/preflight` + `RunCostCard` 漂移对账表） |
-| **Phase 5** | `T5.4` Skill Eval 工作台 UX 升级（并排 Diff、双产物预览、一键发布、Frontmatter 校验、站内 Modal） | 🟡 待合入 | Phase 5 PR（`POST /versions/{id}/publish` + `SideBySideDiff` + `ModalDialog` + `frontmatter.ts`；后端 440 passed + 前端 206 passed） |
+| **Phase 5** | `T5.1` Skill Eval 不可变快照 ↔ Core 矩阵评测桥接 + Skill Eval 遥测/成本/Token 曲线/ATIF 面板 | ✅ 已合入 | [PR #42](https://github.com/catwithAI/open-agent-octagon/pull/42)（`9092c21`：`bridge.py` + `ExperimentProtocol.skill_snapshot_ids` + `TelemetryPanel`） |
+| **Phase 5** | `T5.2` 决策分叉对比（Decision Fork Diff）+ 归因证据直达跳转 | ✅ 已合入 | [PR #42](https://github.com/catwithAI/open-agent-octagon/pull/42)（`9092c21`：`decision_fork.py` + `GET /api/runs/{id}/decision-forks` + `DecisionForkDiff`） |
+| **Phase 5** | `T5.3` 提交前 Preflight 预检 + 估算/结算成本漂移对账 + 3 家 CLI `X-Octagon-Turn-Id` 注入 | ✅ 已合入 | [PR #42](https://github.com/catwithAI/open-agent-octagon/pull/42)（`9092c21`：`preflight.py` + `POST /api/runs/preflight` + `RunCostCard` 漂移对账表） |
+| **Phase 5** | `T5.4` Skill Eval 工作台 UX 升级（并排 Diff、双产物预览、一键发布、Frontmatter 校验、站内 Modal） | ✅ 已合入 | [PR #42](https://github.com/catwithAI/open-agent-octagon/pull/42)（`9092c21`：后端 440 passed + 前端 206 passed） |
 
 ## 报告索引
 
