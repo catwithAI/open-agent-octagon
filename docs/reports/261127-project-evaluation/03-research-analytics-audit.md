@@ -1,8 +1,8 @@
 # 03 — Research/Experiments、Insights、Rubric Evolution、Iteration 与 Scorers 审计
 
-> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-28（PR #36、PR #37、PR #38 已合入 `main`；Phase 4 待合入）
+> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-30（PR #36–#41 已合入 `main`；Phase 5 待合入）
 >
-> 状态图例：`✅ 已合入 (PR #36/#37/#38)` · `🟡 本 PR 待合入 (Phase 4)` · `⏸️ 已冻结/废弃 (D1)` · `⬜ 未开始`
+> 状态图例：`✅ 已合入 (PR #36–#41)` · `🟡 本 PR 待合入 (Phase 5)` · `⏸️ 已冻结/废弃 (D1)` · `⬜ 未开始`
 >
 > 审计范围：`backend/research_api.py`、`experiments/`、`insights/`、`rubric_evolution/`、`iteration/`、`mutations/`、`analysis/`、`feedback/`、`profiles/`、`comparison_scorer.py`、`evals_scorer.py`、`attribution_client.py`。
 

@@ -1,6 +1,6 @@
 # 05 — 冲突消解与有序改造总任务清单（Master Task Plan）
 
-> 制定日期：2026-11-27 · 初始基线：`9c4cfaf` · **最近状态更新**：2026-11-28（Phase 0–3 已随 PR #36/#37/#38 合入 `main` `2963dbe`；Phase 4 已完成并准备 PR）
+> 制定日期：2026-11-27 · 初始基线：`9c4cfaf` · **最近状态更新**：2026-11-30（Phase 0–4 已随 PR #36–#41 合入 `main` `19ea23e`；Phase 5 全部完成并准备 PR）
 >
 > 状态约定：`[x] 已合入 main 且回归通过` · `[~] 已提 PR 待合入（已过全量既有回归）` · `[ ] 未开始` · `[-] 已冻结/跳过`
 
@@ -162,20 +162,20 @@
 
 ---
 
-### Phase 4：独立进程隔离（水平扩展与安全边界 — 本次 PR 待合入）
+### Phase 4：独立进程隔离（水平扩展与安全边界 — 已随 [PR #39](https://github.com/catwithAI/open-agent-octagon/pull/39) / [#40](https://github.com/catwithAI/open-agent-octagon/pull/40) / [#41](https://github.com/catwithAI/open-agent-octagon/pull/41) 合入 `main`）
 
-> 目标：利用 `scoring_jobs` 租约列将评分/重型预览迁出 API 主进程，并将外部 `envs/*/core.py` 与 `scorer.py` 从持有明文凭据的 API 进程中隔离。已通过后端 410 passed（含 18 项新增隔离专测）+ 前端 187 passed。
+> 目标：利用 `scoring_jobs` 租约列将评分/重型预览迁出 API 主进程，并将外部 `envs/*/core.py` 与 `scorer.py` 从持有明文凭据的 API 进程中隔离。PR #39（`520c92b`）及部署加固 PR #40（`7372ad8`）、PR #41（`19ea23e`）均已合入 `main`。
 
-- [~] **T4.1 抽取独立的 `scoring-worker`（评分与重型预览）进程**
+- [x] **T4.1 抽取独立的 `scoring-worker`（评分与重型预览）进程**（PR #39/#40 已合入）
   - **涉及文件**：`backend/config.py`、`backend/scoring_queue.py`、`backend/artifact_preview.py`、`backend/artifact_worker.py`、新增 `backend/workers/{__init__,scoring_worker}.py`、`tests/test_scoring_worker_isolation.py`
   - **改动内容**：
     1. `scoring_queue.py` 启用 `scoring_jobs.lease_owner` / `lease_expires_at` / `heartbeat_at` 租约与心跳续租（`BEGIN IMMEDIATE` 原子抢单 + 过期租约自动接管），新增 `scoring_worker_mode`（`in_process` / `subprocess` / `external`）三模调度；
-    2. 新增独立常驻进程与单任务隔离入口 `python -m backend.workers.scoring_worker`（支持 `--once` / `--concurrency` / `--run-job` / `--render-preview`），每个评分任务运行在独立进程组，超时/取消触发 OS 级 `SIGTERM → SIGKILL` 整组强杀并剥离管理员密钥；
+    2. 新增独立常驻进程与单任务隔离入口 `python -m backend.workers.scoring_worker`（支持 `--once` / `--concurrency` / `--run-job` / `--render-preview`），每个评分任务运行在独立进程组，超时/取消触发 OS 级 `SIGTERM → SIGKILL` 整组强杀并剥离管理员密钥；PR #40 补齐父进程 judge 配置透传与 DB 启动/抢单退避重试；
     3. `artifact_preview.py` 将预览超时升级为 `Popen(start_new_session=True)` + `os.killpg` 整组强杀，防止子渲染进程泄漏；`artifact_worker.py` 支持有界资源限额覆写。
   - **前置依赖**：T2.1、T2.2。
 
-- [~] **T4.2 Env Scorer / Core 子进程隔离**
-  - **涉及文件**：`backend/config.py`、`backend/main.py`、`backend/env_loader.py`、`backend/env_attempt_server.py`、新增 `backend/workers/env_worker.py`、`tests/test_env_subprocess_isolation.py`（并顺手修复 `tests/test_atif.py` 跨用例 `MonkeyPatch` 泄漏）
+- [x] **T4.2 Env Scorer / Core 子进程隔离**（PR #39/#41 已合入）
+  - **涉及文件**：`backend/config.py`、`backend/main.py`、`backend/env_loader.py`、`backend/env_attempt_server.py`、新增 `backend/workers/env_worker.py`、`tests/test_env_subprocess_isolation.py`（并顺手修复 `tests/test_atif.py` 跨用例 `MonkeyPatch` 泄漏；PR #41 同步加固 `DockerLauncher.exec` 与 `agent_process` `stdin=DEVNULL` 避免 tmux 阻塞）
   - **改动内容**：
     1. 新增 `backend/workers/env_worker.py`（支持 `inspect-env` / `call-tool` / `run-scorer` 三个子进程动作），对 `core.py` 采用最小白名单环境变量、对 `scorer.py` 强制剥离 `OPENROUTER_MANAGEMENT_KEY` 等管理员密钥并仅透传当前任务自己的 `judge_env_overlay()`，完全隔离 API 主进程内存中的 `runtime_state.run_credentials`；
     2. `EnvLoader.load_all(..., isolate=True)` 不在 API 进程 `exec_module`，通过 `IsolatedRegisteredTool` / `IsolatedScorerModule` 代理透明兼容全部现有调用方；
@@ -184,22 +184,37 @@
 
 ---
 
-### Phase 5：核心产品护城河功能发力
+### Phase 5：核心产品护城河功能发力（本次 PR 待合入）
 
-> 在底座稳定、债务清零后投入，最大化产品差异化。
+> 目标：在底座稳定、债务清零后投入高杠杆产品差异化能力。已通过全量后端 440 passed / 12 skipped + 前端 43 文件 206 passed + `tsc -b && vite build`（主包 431.09 kB，0 警告）。
 
-- [ ] **T5.1 打通「Skill Eval 快照 ↔ Core Octagon 多模型/多Agent 矩阵评测」**
-  - 支持在 `ExperimentBuilder` 直接选择不可变 `skill_eval_versions` 快照跑 **Skill v1 vs v2 × 多模型 × 多重复 × 自动评分**，并在 Skill Eval 详情页复用主站 `RunCostCard`、`TokenCurve` 与 ATIF 归因。
+- [~] **T5.1 打通「Skill Eval 快照 ↔ Core Octagon 多模型/多Agent 矩阵评测」**
+  - **涉及文件**：新增 `backend/skill_eval/bridge.py`、`web/src/skillEval/TelemetryPanel.tsx`、`tests/test_skill_eval_bridge.py`、`web/src/skillEval/TelemetryPanel.test.tsx`；改造 `backend/skill_eval/run_api.py`、`backend/experiments/{models,protocol,service}.py`、`backend/research_api.py`、`web/src/pages/ExperimentBuilder.tsx`、`web/src/skillEval/RunDetail.tsx`
+  - **改动内容**：
+    1. 新增只读桥接接口 `GET /api/skill-eval/bridge/snapshots`（列举不可变 `snapshot`/`release`，排除可变草稿）与 `GET /api/skill-eval/runs/{id}/telemetry`（输出估算成本、Token 统计、累计 Token 曲线与 ATIF-v1.7 步骤归因摘要）；
+    2. `ExperimentProtocol` 新增向后兼容字段 `skill_snapshot_ids`，在 `ProtocolNormalizer` / `CatalogSnapshotBuilder` 校验并冻结不可变 `manifest_hash` 进入 `catalog_snapshot["skill_snapshots"]`，`ExperimentBuilder` 支持可选多选快照发起批量矩阵实验；
+    3. Skill Eval `RunDetail` 嵌入 `<TelemetryPanel>`，展示成本/Token KPI、SVG 累计曲线与可展开 ATIF-v1.7 步骤归因。
   - **前置依赖**：T3.2、T3.3。
 
-- [ ] **T5.2 差异可视化升级：决策分叉对比（Decision Fork Diff）+ 归因证据直达**
-  - 基于 Canonical Trajectory 与 `/attribute`、Pairwise 评分，在并排对比页直接高亮多个 Agent 从哪一步开始分叉、各自的成本/耗时增量与失败根因。
+- [~] **T5.2 差异可视化升级：决策分叉对比（Decision Fork Diff）+ 归因证据直达**
+  - **涉及文件**：新增 `backend/decision_fork.py`、`web/src/components/DecisionForkDiff.tsx`、`web/src/components/DecisionForkDiff.test.tsx`、`tests/test_decision_fork.py`；改造 `backend/main.py`、`web/src/pages/RunDetail.tsx`
+  - **改动内容**：
+    1. 新增 `backend/decision_fork.py` 与只读接口 `GET /api/runs/{run_id}/decision-forks`（兼容 `display_only`），基于 Canonical ATIF-v1.7 轨迹（回退支持 `events.jsonl` 等原始轨迹）对齐多 Attempt 步骤，计算 `shared_prefix_steps`、`first_divergence_step`、`divergence_reason` 及得分/成本/耗时增量，并融合 `attribution/*.json` 根因证据与 `run_comparison_jobs` Pairwise 胜负裁决；
+    2. `RunDetail` 多 Attempt 对比区嵌入 `<DecisionForkDiff>`，支持组合切换、分叉摘要条、Pairwise 胜者标识、点击归因证据按钮直达滚动并高亮对应分叉步骤（`aria-current="step"`）以及「仅看分叉后步骤」筛选。
   - **前置依赖**：T3.2、T3.3。
 
-- [ ] **T5.3 提交前 Preflight 体检（`POST /api/runs/preflight`）与估算/结算成本漂移对账**
-  - 在提交多 Agent 批量任务前一次性校验 env 依赖、Docker 沙盒、磁盘空间、模态匹配与预算上限；在成本视图并排呈现估算费用与真实结算账单偏差，并结合 `X-Octagon-Turn-Id` 定位高成本轮次。
+- [~] **T5.3 提交前 Preflight 体检（`POST /api/runs/preflight`）与估算/结算成本漂移对账**
+  - **涉及文件**：新增 `backend/preflight.py`、`tests/test_preflight_and_drift.py`；改造 `backend/api.py`、`backend/cost/api_view.py`、`backend/adapters/{claude_code,kimi_code,opencode_family}.py`、`web/src/api/client.ts`、`web/src/cost/RunCostCard.tsx`
+  - **改动内容**：
+    1. 新增只读预检引擎 `backend/preflight.py` 与 `POST /api/runs/preflight`，派发前一次性检查 `env_available`、`task_valid`、`agents_and_sandbox`、`disk_guard`、`uploads_allowlist`、`modality_and_budget` 六项前置条件；
+    2. `cost/api_view.py` 扩展 `reconciliation`（`settled_cost_usd`、`estimated_cost_usd`、`drift_usd`、`drift_ratio`、`abs_divergence_ratio`、`status`、`by_attempt`），`RunCostCard.tsx` 呈现估算 vs 真实结算漂移对账视图；
+    3. `claude_code`、`kimi_code`、`opencode_family` 三个 CLI Adapter 均按轮次注入 sanitized `X-Octagon-Turn-Id` / `X-Octagon-Turn-Index` 自定义请求头，实现多轮 Wire 精确轮次关联。
   - **前置依赖**：T1.3、T3.1。
 
-- [ ] **T5.4 Skill Eval 工作台体验升级**
-  - 将 `ComparePage` 升级为并排语法高亮 diff + 渲染产物并排预览 + 一键发布胜出版本；将 `SkillPackageEditor` 升级为带 `SKILL.md` frontmatter 校验的代码编辑器；用站内 Modal 替代 `window.prompt`/`window.confirm`。
+- [~] **T5.4 Skill Eval 工作台体验升级**
+  - **涉及文件**：新增 `web/src/skillEval/{ModalDialog,SideBySideDiff,WorkbenchUpgrade.test}.tsx`、`web/src/skillEval/frontmatter.ts`、`tests/skill_eval/test_publish_snapshot.py`；改造 `backend/skill_eval/{service,api}.py`、`web/src/skillEval/{SkillPackageEditor,Workspace,RunConfiguration,ComparePage}.tsx`、`web/src/skillEval/styles.css`
+  - **改动内容**：
+    1. 新增 `SkillService.publish_snapshot` 与 `POST /api/skill-eval/versions/{id}/publish`（HTTP 201），支持在 `ComparePage` 一键发布胜出不可变快照为正式 Release；
+    2. `ComparePage` 升级为纯 React 并排/统一双模语法高亮 `<SideBySideDiff>` + 双渲染 `<ArtifactPreview>` 并排产物对比；
+    3. `SkillPackageEditor` 升级为带同步行号栏、行/字节状态栏、`SKILL.md` frontmatter 实时校验诊断（`frontmatter.ts`）与并排变更审阅的代码编辑器；全工作台用无障碍站内 `ConfirmModal` / `PromptModal` 替换原生 `window.confirm` / `window.prompt`。
   - **前置依赖**：T3.3。

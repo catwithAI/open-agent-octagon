@@ -1,8 +1,8 @@
 # 04 — Skill Eval 与前端（React / TypeScript）深度审计
 
-> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-28（PR #36、PR #37、PR #38 已合入 `main`；Phase 4 待合入）
+> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-30（PR #36–#41 已合入 `main`；Phase 5 待合入）
 >
-> 状态图例：`✅ 已合入 (PR #36/#37/#38)` · `🟡 本 PR 待合入 (Phase 4)` · `🟡 部分完成` · `⬜ 未开始`
+> 状态图例：`✅ 已合入 (PR #36–#41)` · `🟡 本 PR 待合入 (Phase 5)` · `🟡 部分完成` · `⬜ 未开始`
 >
 > 审计范围：`backend/skill_eval/` 全量模块与 `web/src/` 全量前端代码及测试基线。
 
@@ -65,12 +65,12 @@
 1. **终结 `ProcessView` $O(N^2)$ 投影与 SSE 扇出风暴** — `✅ 已合入 (PR #37/#38)`（后端推送 SSE + `/process` LRU `✅ PR #37`；前端 SSE 健康时暂停 3s 冗余轮询 `✅ PR #38: T3.3`）
 2. **核查 `ArtifactCollector` 双倍下载与同步阻塞** — `✅ 已核实保留 two_matching_reads 契约并优化哈希/内存 (PR #36: T1.4)`
 3. **消除浏览器主线程卡死（分块 Base64）与上传缺失校验** — `✅ 已合入 (PR #36: T1.5)`
-4. **拆分 `RunDetail.tsx`、路由级懒加载与优化实时体验** — `✅ 已合入 (PR #38: T3.3)`（`ArtifactsPanel` 展开按 `attemptId` 重置不折叠目录；站内 Modal 替换 `window.prompt` 待 Phase 5）
+4. **拆分 `RunDetail.tsx`、路由级懒加载与优化实时体验** — `✅ 已合入 (PR #38: T3.3)` + `🟡 本 PR 待合入 (Phase 5: T5.4)`（`ArtifactsPanel` 展开按 `attemptId` 重置不折叠目录；站内 `ModalDialog` 全面替换 `window.prompt`/`window.confirm`）
 
 ---
 
 ## 四、高价值功能机会
 
-1. **Skill Eval ↔ Core Octagon 双向打通**：支持从 `ExperimentBuilder` 直接选择 `skill_eval_versions` 不可变快照发起批量多模型/多重复矩阵评测，并在 Skill Eval 运行详情中直接复用主站 `RunCostCard`、`TokenCurve`、自动 Rubric/Pairwise 评分与 ATIF 归因。
-2. **统一产物预览器与富比较工作台**：将 `skillEval/ComparePage.tsx` 从纯 `<pre>` unified diff 升级为语法高亮并排 diff + 渲染产物并排对比 + 对比页一键发布胜出快照。
-3. **升级 Skill 编辑器闭环**：把 `SkillPackageEditor` 的裸 `<textarea>` 升级为带语法高亮、行号、inline diff 与 `SKILL.md` frontmatter 实时校验的轻量代码编辑器。
+1. **Skill Eval ↔ Core Octagon 双向打通** — `🟡 本 PR 待合入 (Phase 5: T5.1)`：`ExperimentBuilder` 已支持选择不可变 `skill_eval_versions` 快照并冻结 `manifest_hash` 进协议快照；Skill Eval `RunDetail` 已嵌入 `TelemetryPanel`（成本/Token KPI、SVG 累计曲线与 ATIF-v1.7 步骤归因）。
+2. **统一产物预览器与富比较工作台** — `🟡 本 PR 待合入 (Phase 5: T5.4)`：`skillEval/ComparePage.tsx` 已升级为并排语法高亮 `SideBySideDiff` + 双渲染产物并排预览 + 一键发布胜出快照（`POST /api/skill-eval/versions/{id}/publish`）。
+3. **升级 Skill 编辑器闭环** — `🟡 本 PR 待合入 (Phase 5: T5.4)`：`SkillPackageEditor` 已升级为带同步行号栏、行/字节状态栏、实时 `SKILL.md` frontmatter 校验诊断与并排 Diff 审阅的轻量代码编辑器。

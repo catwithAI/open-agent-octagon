@@ -1,8 +1,8 @@
 # 01 — 核心后端引擎深度审计
 
-> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-28（PR #36、PR #37、PR #38 已合入 `main`；Phase 4 待合入）
+> 审计日期：2026-11-27 · 审计基线：`9c4cfaf` · **状态更新**：2026-11-30（PR #36–#41 已合入 `main`；Phase 5 待合入）
 >
-> 状态图例：`✅ 已合入 (PR #36/#37/#38)` · `🟡 本 PR 待合入 (Phase 4)` · `🟡 部分完成` · `⬜ 未开始`
+> 状态图例：`✅ 已合入 (PR #36–#41)` · `🟡 本 PR 待合入 (Phase 5)` · `🟡 部分完成` · `⬜ 未开始`
 >
 > 审计范围：`backend/main.py`、`api.py`、`db.py`、`runner.py`、`run_dispatch.py`、`run_service.py`、`scoring_queue.py`、`evaluator.py`、`recovery.py`、`sweeper.py`、`disk_guard.py`、`env_loader.py`、`env_attempt_server.py`、`process/docker_launcher.py`、`artifact_preview.py`、`artifact_worker.py`、`display_only.py`、`runtime_state.py`。
 
@@ -53,7 +53,7 @@
 - **状态拆解**：
   1. `_open_env_db` 并发初始化锁 + WAL + `hmac.compare_digest`：`✅ 已合入 (PR #37: T2.1)`。
   2. `docker_launcher.exec()` `finally` 回收子进程：`✅ 已合入 (PR #36: T1.1)`；`translate_mcp_specs` 同名脚本覆盖：`⬜ 待后续补充`。
-  3. `artifact_preview` 淘汰瞬态失败 `Future` 与 stat 缓存避免重复 SHA-256：`✅ 已合入 (PR #37: T2.3)`；预览超时整组 `os.killpg` 强杀：`🟡 本 PR 待合入 (Phase 4: T4.1)`。
+  3. `artifact_preview` 淘汰瞬态失败 `Future` 与 stat 缓存避免重复 SHA-256：`✅ 已合入 (PR #37: T2.3)`；预览超时整组 `os.killpg` 强杀：`✅ 已合入 (PR #39: T4.1)`；`DockerLauncher.exec` 与 `agent_process` `stdin=DEVNULL` 防 tmux 阻塞：`✅ 已合入 (PR #41)`。
 
 ### 8. [P1 恢复与归因缺陷] Recovery 忽略 `evals` 后端、本地错误误标 Blade、`display_only` 启动期写库 — `✅ 已合入 (PR #36/#37)`
 - **位置**：`backend/recovery.py:461-468`、`backend/runner.py:354-363`、`backend/run_dispatch.py:472, 821, 859, 940, 1291`、`backend/main.py:105-165`
@@ -66,10 +66,11 @@
 ## 二、架构问题
 
 1. **巨石模块与循环依赖**（`api.py` / `db.py` / `run_dispatch.py`）— `🟡 部分缓解`（`blade_service.py` / `RunDetail.tsx` 已随 PR #38 拆分，核心路由拆包可按需迭代）
-2. **单进程全局可变状态（`runtime_state.py`）与评分进程隔离** — `🟡 本 PR 待合入 (Phase 4: T4.1)`（新增 `backend/workers/scoring_worker.py` 独立租约评分进程与 `in_process`/`subprocess`/`external` 三模）
+2. **单进程全局可变状态（`runtime_state.py`）与评分进程隔离** — `✅ 已合入 (PR #39/#40: T4.1)`（新增 `backend/workers/scoring_worker.py` 独立租约评分进程与 `in_process`/`subprocess`/`external` 三模，并补齐父进程 Judge 配置透传与 DB 启动重试）
 3. **热路径重复建表迁移（`_init_db_sync`）** — `✅ 已合入 (PR #37: T2.1)`
-4. **外部 Env 代码无沙盒同进程加载** — `🟡 本 PR 待合入 (Phase 4: T4.2)`（新增 `backend/workers/env_worker.py` 子进程隔离与管理员密钥/内存凭据剥离）
+4. **外部 Env 代码无沙盒同进程加载** — `✅ 已合入 (PR #39: T4.2)`（新增 `backend/workers/env_worker.py` 子进程隔离与管理员密钥/内存凭据剥离）
 5. **四重状态字段分散修改** — `✅ 部分缓解 (PR #37: T2.2)`（已补终态乐观守卫与 `scoring_jobs` 联动收敛）
+6. **派发前预检与多 Attempt 决策分叉分析** — `🟡 本 PR 待合入 (Phase 5: T5.2 / T5.3)`（新增 `POST /api/runs/preflight` 6 项只读预检与 `GET /api/runs/{id}/decision-forks`）
 
 ---
 
