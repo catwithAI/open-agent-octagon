@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { api, type AttemptDetail, type AttemptSecurity, type ArtifactDir, type AttemptSummary, type RunCost, type RunDetail as RunDetailModel, type SecurityEvent } from "../api/client";
 import { ConversationPanel } from "./ConversationPanel";
 import { NormalizedOutputPanel } from "../components/NormalizedOutputPanel";
+import { DecisionForkDiff } from "../components/DecisionForkDiff";
 import { ReJudgePanel } from "../components/ReJudgePanel";
 import { DocumentViewer, HtmlArtifactView, PresentationViewer, WorkbookViewer, type OfficeSyncState } from "../components/viewers/ArtifactViewers";
 import { ArtifactsPanel } from "../components/ArtifactsPanel";
@@ -1428,6 +1429,15 @@ export function RunDetail() {
 
       {activeTab === "compare" && (
         <>
+          {atts.length >= 2 && (
+            <DecisionForkDiff
+              runId={run.id}
+              onJumpToAttemptStep={(attemptId, stepIndex) => {
+                const target = document.getElementById(`fork-step-${attemptId}-${stepIndex}`);
+                target?.scrollIntoView({ behavior: "smooth", block: "center" });
+              }}
+            />
+          )}
           {/* step comparison：每列一个 agent 的完整调用时序。标题由 tab 名承担，
               这里不再重复 h3。业务步骤（skill 工具）高亮编号，辅助命令弱化。 */}
           <div className="step-legend">
