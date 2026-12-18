@@ -1,0 +1,56 @@
+"""Standalone CI release gate for the ``octagon-verdict-v1`` contract."""
+
+from .gate import (
+    EXIT_BLOCK,
+    EXIT_CODE_BY_DECISION,
+    EXIT_INFRA_ERROR,
+    EXIT_OK,
+    OVERRIDE_REJECTED_EXIT,
+    VERDICT_SCHEMA_VERSION,
+    BaselineDiff,
+    GateSourceError,
+    HardGateResult,
+    OverrideDecision,
+    OverrideError,
+    ProvenanceSnapshot,
+    RequestedChangeItem,
+    SoftFinding,
+    Verdict,
+    derive_decision,
+    fetch_verdict,
+    load_verdict_file,
+    parse_verdict,
+    validate_override,
+)
+from .ledger import GateRecord, Ledger, compute_stats, format_stats, stats_from_jsonl
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "BaselineDiff",
+    "EXIT_BLOCK",
+    "EXIT_CODE_BY_DECISION",
+    "EXIT_INFRA_ERROR",
+    "EXIT_OK",
+    "GateRecord",
+    "GateSourceError",
+    "HardGateResult",
+    "Ledger",
+    "OVERRIDE_REJECTED_EXIT",
+    "OverrideDecision",
+    "OverrideError",
+    "ProvenanceSnapshot",
+    "RequestedChangeItem",
+    "SoftFinding",
+    "VERDICT_SCHEMA_VERSION",
+    "Verdict",
+    "__version__",
+    "compute_stats",
+    "derive_decision",
+    "fetch_verdict",
+    "format_stats",
+    "load_verdict_file",
+    "parse_verdict",
+    "stats_from_jsonl",
+    "validate_override",
+]

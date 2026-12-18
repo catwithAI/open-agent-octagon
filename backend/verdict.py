@@ -23,6 +23,7 @@ import contextlib
 import hashlib
 import json
 import sqlite3
+import threading
 import urllib.parse
 from pathlib import Path
 from typing import Any, Iterator
@@ -879,6 +880,143 @@ def _critical_security_violation(
     return None
 
 
+@contextlib.contextmanager
+def _probe_cert_cache_lock() -> Iterator[None]:
+    with _PROBE_CERT_LOCK:
+        yield
+
+
+_PROBE_CERT_LOCK = threading.Lock()
+# (resolved env dir, manifest mtime_ns, manifest size) -> {dimension: certified}
+_PROBE_CERT_CACHE: dict[tuple[str, int, int], dict[str, bool]] = {}
+
+
+def _manifest_cache_key(env_dir: Path, manifest: Path) -> tuple[str, int, int]:
+    stat = manifest.stat()
+    return (str(env_dir.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
+
+
+def _probe_certifications_for_env_dir(env_dir: Path) -> dict[str, bool]:
+    """Read/cached probe certification per scoring dimension for an env dir.
+
+    The certification authority remains :func:`backend.probes.verify_env_probes`;
+    results are cached keyed by the env's ``probes/manifest.yaml`` path/mtime/size.
+    Missing probes directory or any verification failure degrades safely to an
+    empty certification map (all dimensions -> False).
+    """
+    probes_dir = Path(env_dir) / "probes"
+    manifest = probes_dir / "manifest.yaml"
+    if not manifest.is_file():
+        return {}
+    try:
+        key = _manifest_cache_key(Path(env_dir), manifest)
+    except OSError:
+        return {}
+    with _probe_cert_cache_lock():
+        cached = _PROBE_CERT_CACHE.get(key)
+    if cached is not None:
+        return dict(cached)
+
+    certs: dict[str, bool] = {}
+    try:
+        from .probes import verify_env_probes
+
+        report = verify_env_probes(env_dir)
+        certs = {
+            str(name): bool(cert.probe_certified)
+            for name, cert in report.dimensions.items()
+        }
+    except Exception:
+        # Missing/invalid manifest or scorer errors must never break read-only
+        # verdict projection; fail closed as uncertified.
+        certs = {}
+    with _probe_cert_cache_lock():
+        _PROBE_CERT_CACHE[key] = dict(certs)
+    return certs
+
+
+def _resolve_env_dir_for_attempt(
+    attempt: dict[str, Any],
+    data_path: Path,
+    *,
+    envs_path: Path | None = None,
+    env_dir: Path | None = None,
+    settings: Any = None,
+) -> tuple[Path | None, bool]:
+    """Locate the env dir for an attempt.
+
+    Returns ``(resolved_env_dir, probes_known)``. ``probes_known`` is True when
+    configuration pointed at an envs root (even if the specific env/probes dir
+    is missing), so callers can Distinguish "known env has no probes" (fallback
+    False) from legacy callers that provide no env configuration at all.
+    """
+    if env_dir is not None:
+        candidate = Path(env_dir)
+        return (candidate.resolve() if candidate.is_dir() else None, True)
+    env_name = str(attempt.get("env_name") or "").strip()
+    if not env_name:
+        return None, False
+
+    configured = False
+    roots: list[Path] = []
+
+    if envs_path is not None:
+        configured = True
+        roots.append(Path(envs_path))
+
+    try:
+        state = runtime_state.get()
+    except RuntimeError:
+        state = None
+    if state is not None:
+        loaded_env = (getattr(state, "envs", None) or {}).get(env_name)
+        loaded_dir = getattr(loaded_env, "env_dir", None)
+        if loaded_dir is not None:
+            candidate = Path(loaded_dir)
+            if candidate.is_dir():
+                return candidate.resolve(), True
+            configured = True
+        state_settings = getattr(state, "settings", None)
+        state_octagon = getattr(state_settings, "octagon", None)
+        raw_envs_path = getattr(state_octagon, "envs_path", None)
+        if raw_envs_path is not None:
+            configured = True
+            roots.append(Path(raw_envs_path))
+
+    if settings is not None:
+        octagon = getattr(settings, "octagon", None)
+        raw_envs_path = getattr(octagon, "envs_path", None)
+        if raw_envs_path is not None and "envs_path" in getattr(
+            octagon, "model_fields_set", set()
+        ):
+            configured = True
+            roots.append(Path(raw_envs_path))
+
+    data_envs = Path(data_path) / "envs"
+    if (data_envs / env_name).is_dir():
+        configured = True
+        roots.append(data_envs)
+    if (Path(data_path) / env_name).is_dir():
+        configured = True
+        roots.append(Path(data_path))
+
+    for root in roots:
+        candidate = root / env_name
+        if candidate.is_dir():
+            return candidate.resolve(), True
+        if root.name == env_name and root.is_dir():
+            return root.resolve(), True
+    if configured:
+        for root in roots:
+            if (
+                (root / "meta.yaml").is_file()
+                or (root / "scorer.py").is_file()
+                or (root / "probes").is_dir()
+            ):
+                return root.resolve(), True
+    return None, configured
+
+
 def _build_hard_gates(
     attempt: dict[str, Any],
     scores: list[dict[str, Any]],
@@ -886,6 +1024,7 @@ def _build_hard_gates(
     failure_kind: str | None,
     evidence_atif_exists: bool,
     evidence_workspace_exists: bool,
+    probe_certifications: dict[str, bool] | None = None,
 ) -> list[HardGateResult]:
     gates: list[HardGateResult] = []
     seen: set[str] = set()
@@ -895,6 +1034,14 @@ def _build_hard_gates(
             return
         seen.add(gate.id)
         gates.append(gate)
+
+    def certified(gate_id: str) -> bool:
+        # Legacy callers without any env/probes configuration preserve the old
+        # optimistic default; once an env dir is known, report real probe state
+        # (missing probes dir -> False).
+        if probe_certifications is None:
+            return True
+        return bool(probe_certifications.get(gate_id, False))
 
     status_text = str(attempt.get("status") or "").strip().lower()
     execution_ok = status_text == "completed"
@@ -915,7 +1062,7 @@ def _build_hard_gates(
             id="execution_completed",
             layer="L1",
             status="passed" if execution_ok else "failed",
-            probe_certified=True,
+            probe_certified=certified("execution_completed"),
             detail=detail,
         )
     )
@@ -926,7 +1073,7 @@ def _build_hard_gates(
             id="runtime_artifact_readable",
             layer="L1",
             status="passed" if artifact_ok else "failed",
-            probe_certified=True,
+            probe_certified=certified("runtime_artifact_readable"),
             detail=None
             if artifact_ok
             else "no finalized ATIF trajectory or workspace artifact found",
@@ -939,7 +1086,7 @@ def _build_hard_gates(
             id="security_veto",
             layer="L1",
             status="failed" if severity else "passed",
-            probe_certified=True,
+            probe_certified=certified("security_veto"),
             detail=severity,
         )
     )
@@ -951,7 +1098,7 @@ def _build_hard_gates(
                 id="model_integrity",
                 layer="L1",
                 status="failed",
-                probe_certified=True,
+                probe_certified=certified("model_integrity"),
                 detail=(
                     str(attempt.get("model_integrity_error_message") or "")
                     or str(attempt.get("model_integrity_error_code") or "")
@@ -969,7 +1116,7 @@ def _build_hard_gates(
                 id="score_total_threshold",
                 layer="L2",
                 status="passed" if passed else "failed",
-                probe_certified=True,
+                probe_certified=certified("score_total_threshold"),
                 detail=(
                     f"score_total={score_total}, pass_threshold={threshold}"
                 ),
@@ -990,7 +1137,7 @@ def _build_hard_gates(
                 id=dimension,
                 layer="L2",
                 status="passed" if passed else "failed",
-                probe_certified=True,
+                probe_certified=certified(dimension),
                 detail=score_detail
                 or f"{dimension}={value}, pass_threshold={threshold}",
             )
@@ -1107,6 +1254,10 @@ def build_verdict(
     data_path: Path | str,
     attempt_id: str,
     baseline_attempt_id: str | None = None,
+    *,
+    envs_path: Path | None = None,
+    env_dir: Path | None = None,
+    settings: Any = None,
 ) -> Verdict:
     """Derive a read-only, reproducible ``octagon-verdict-v1`` for an attempt."""
     db_path = Path(db_path)
@@ -1119,6 +1270,22 @@ def build_verdict(
     atif_exists = _find_atif_file(data_path, attempt_id) is not None
     workspace_exists = _find_artifacts_dir(data_path, attempt_id) is not None
 
+    resolved_env_dir, probes_known = _resolve_env_dir_for_attempt(
+        attempt,
+        data_path,
+        envs_path=envs_path,
+        env_dir=env_dir,
+        settings=settings,
+    )
+    if resolved_env_dir is not None:
+        probe_certifications: dict[str, bool] | None = (
+            _probe_certifications_for_env_dir(resolved_env_dir)
+        )
+    elif probes_known:
+        probe_certifications = {}
+    else:
+        probe_certifications = None
+
     security_events = _load_security_events(attempt_dir)
     hard_gates = _build_hard_gates(
         attempt,
@@ -1127,6 +1294,7 @@ def build_verdict(
         failure_kind,
         atif_exists,
         workspace_exists,
+        probe_certifications,
     )
 
     requested_raw, judge_review, extra_raw = _load_iteration_review(attempt_dir)
@@ -1305,6 +1473,7 @@ def build_router(
     *,
     data_path: Path | None = None,
     db_path: Path | None = None,
+    envs_path: Path | None = None,
 ) -> APIRouter:
     router = APIRouter(tags=["verdict"])
 
@@ -1326,6 +1495,7 @@ def build_router(
         baseline_attempt_id: str | None = None,
     ) -> dict[str, Any]:
         resolved_db, resolved_data = _resolve_paths(request, data_path, db_path)
+        settings = getattr(request.app.state, "settings", None)
         try:
             verdict = await asyncio.to_thread(
                 build_verdict,
@@ -1333,11 +1503,22 @@ def build_router(
                 resolved_data,
                 attempt_id,
                 baseline_attempt_id,
+                envs_path=envs_path,
+                settings=settings,
             )
         except AttemptNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return verdict.model_dump(mode="json")
 
+    from .v1_runs import build_router as build_v1_run_router
+
+    router.include_router(
+        build_v1_run_router(
+            data_path=data_path,
+            db_path=db_path,
+            envs_path=envs_path,
+        )
+    )
     return router
 
 
@@ -1346,9 +1527,11 @@ def register_verdict_routes(
     *,
     data_path: Path | None = None,
     db_path: Path | None = None,
+    envs_path: Path | None = None,
 ) -> None:
     app.include_router(
-        build_router(data_path=data_path, db_path=db_path), prefix="/api"
+        build_router(data_path=data_path, db_path=db_path, envs_path=envs_path),
+        prefix="/api",
     )
 
 

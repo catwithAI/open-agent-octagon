@@ -1,0 +1,17 @@
+# Deliberate compatibility lock for the first Go dsh adapter.
+# The runtime must be installed from the exact package family matching this SDK.
+sdk_package: deepseek-harness-sdk==0.1.0rc6
+profile: sdk
+protocol: dsh-sdk-jsonrpc-ndjson
+methods:
+  - initialize
+  - session/prompt
+  - shutdown
+notifications:
+  - session.event
+  - session.status
+  - subagent.started
+  - subagent.finished
+max_tokens_required: true
+protocol_version_negotiation: none
+cancel: close_runtime_process

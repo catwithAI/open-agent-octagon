@@ -203,7 +203,18 @@ Wave 2 (2 路并行，跨仓独立)
 
 ---
 
-## 五、多开子智能体并发执行参考命令
+## 五、Wave 3：Monorepo 收拢与上层产品落地（已完成）
+
+> **架构决策更新**：为避免多仓碎片化 PR 与跨仓上下文割裂，同时用工程纪律（独立 `pyproject.toml`/`go.mod` + 独立 SQLite + AST 跨包边界守护）防止大泥球，将 Octagon 系列代码统一收拢为 Monorepo（`packages/`），保密场景库 `agent-octagon-representative-envs` 仍保持独立私仓。
+
+- **`T3.1`（主仓 `/api/v1/runs` + Probe 接线）**：新增 `backend/v1_runs.py`，补齐 Python 主仓 `POST /api/v1/runs`（支持 `agent="fake"` 与外部契约测试模式），并在 `backend/verdict.py` 接入 `backend/probes.py` 的真实探针认证状态。
+- **`T3.2`（`packages/release-gate/`）**：落地独立可运行的 CI 发版门禁 CLI（消费 `Verdict` API，支持红黄灯退出码、影子模式统计账本、带审计例外放行）。
+- **`T3.3`（`packages/skill-studio/`）**：落地独立可运行的 Skill Studio 服务骨架（独立 SQLite、HTTP 调任意 Octagon 内核、面向 `blade-hub` 生成含对照组净增益的 `SkillPassport` 药效证书）。
+- **Monorepo 统一收拢**：将 `packages/evals/`（原 `open-octagon-evals`）与 `packages/octagon-go/`（原 `open-agent-octagon-go`）一并收拢至 `packages/`，并新增 `tests/test_monorepo_boundaries.py` 守护零内部耦合。
+
+---
+
+## 六、多开子智能体并发执行参考命令
 
 遵循并发开发规范（使用 `opencode` + `magpie/auto/deepseek-v4.1-flash` + `--worktree` 隔离）：
 
