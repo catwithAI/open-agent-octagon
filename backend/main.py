@@ -81,7 +81,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from .skill_eval.runs import RunService
 
     skill_limits = Limits(**cfg.skill_eval.limits.model_dump())
-    skill_service = RunService(resolve_db_path(cfg.octagon.data_path), cfg.octagon.data_path,
+    skill_service = RunService(__import__("backend.config", fromlist=["resolve_skill_eval_db_path"]).resolve_skill_eval_db_path(cfg), cfg.octagon.data_path,
         limits=skill_limits, input_max_bytes=cfg.skill_eval.input_max_bytes, text_edit_max_bytes=cfg.skill_eval.text_edit_max_bytes, settings=cfg)
     skill_capabilities = Capabilities(cfg,service=skill_service)
 

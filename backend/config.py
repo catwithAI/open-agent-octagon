@@ -436,6 +436,12 @@ class SkillEvalLimits(BaseModel):
 
 
 class SkillEvalSection(BaseModel):
+    # Skill Eval may live in its own SQLite file so it never competes with
+    # Octagon's execution/scoring writer lock. ``None`` resolves to the
+    # isolated ``<data_path>/skill_eval.db`` (or the legacy ``octagon.db``
+    # when only that database exists). Explicitly point this at octagon.db
+    # to preserve single-database deployments.
+    db_path: str | None = None
     # Asset editing stays available; this switch only gates agent execution.
     enabled: bool = False
     catalog_roots: list[Path] = Field(default_factory=list)
@@ -455,6 +461,10 @@ class SkillEvalSection(BaseModel):
     idle_session_retention_seconds: int | None = Field(default=None, gt=0)
     lease_seconds: int = Field(default=60, gt=0)
     recovery_poll_seconds: int = Field(default=5, gt=0)
+
+
+# Backward-compatible alias for callers using the conceptual config name.
+SkillEvalConfig = SkillEvalSection
 
 
 class Settings(BaseModel):
@@ -485,6 +495,11 @@ def _load_yaml(path: Path) -> dict[str, Any]:
 
 
 def _apply_env_overrides(data: dict[str, Any]) -> dict[str, Any]:
+    skill_eval = dict(data.get("skill_eval") or {})
+    if v := os.environ.get("OCTAGON_SKILL_EVAL_DB_PATH"):
+        skill_eval["db_path"] = v
+    data["skill_eval"] = skill_eval
+
     octagon = dict(data.get("octagon") or {})
     if v := os.environ.get("OCTAGON_DATA_PATH"):
         octagon["data_path"] = v
@@ -652,6 +667,37 @@ def _log_settings(settings: Settings) -> None:
         },
     }
     logger.info("octagon settings: %s", safe)
+
+
+def resolve_skill_eval_db_path(cfg: Settings | SkillEvalSection) -> Path:
+    """Resolve the SQLite path used by Skill Eval.
+
+    Resolution order:
+    1. Explicit ``skill_eval.db_path`` (or ``OCTAGON_SKILL_EVAL_DB_PATH``);
+    2. ``<data_path>/skill_eval.db`` for new deployments or once that file
+       exists;
+    3. Legacy ``<data_path>/octagon.db`` when it is the only database present,
+       preserving existing single-DB installations without manual config.
+
+    Passing ``db_path: <data_path>/octagon.db`` explicitly always keeps the
+    legacy shared database behavior.
+    """
+    if isinstance(cfg, SkillEvalSection):
+        skill_eval = cfg
+        data_path = Path("./data")
+    else:
+        skill_eval = cfg.skill_eval
+        data_path = Path(cfg.octagon.data_path)
+
+    explicit = skill_eval.db_path
+    if explicit is not None and str(explicit).strip():
+        return Path(explicit)
+
+    isolated = data_path / "skill_eval.db"
+    legacy = data_path / "octagon.db"
+    if isolated.exists() or not legacy.is_file():
+        return isolated
+    return legacy
 
 
 def resolve_management_key(settings: Settings) -> str | None:
