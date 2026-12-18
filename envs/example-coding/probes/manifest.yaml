@@ -1,0 +1,20 @@
+env: example-coding
+task_id: sum_of_squares
+probes:
+  - id: good_answer
+    expected_pass: true
+    expected_failed_dims: []
+    workspace_dir: good
+    description: "已知好产物：answer.txt 精确等于参考答案 385。"
+  - id: wrong_answer
+    expected_pass: false
+    expected_failed_dims:
+      - answer_correctness
+    workspace_dir: bad_wrong_answer
+    description: "已知坏产物：answer.txt 写了错误数字 386。"
+  - id: missing_answer
+    expected_pass: false
+    expected_failed_dims:
+      - answer_correctness
+    workspace_dir: bad_missing_answer
+    description: "已知坏产物：缺少 answer.txt，scorer 应判 0 分。"

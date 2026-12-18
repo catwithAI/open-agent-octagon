@@ -22,6 +22,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from backend.config import resolve_skill_eval_db_path
+
 _GUARDS: dict[str, threading.RLock] = {}
 _GUARDS_LOCK = threading.Lock()
 _DEPTH = threading.local()

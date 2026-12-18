@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenAgentOctagon 下一阶段战略价值与产品赋能全景推演</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --bg-elevated: #121928;
+      --bg-card: #161f33;
+      --bg-card-hover: #1c2740;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.3);
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --accent-soft: rgba(56, 189, 248, 0.12);
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --red: #fb7185;
+      --red-soft: rgba(251, 113, 133, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+      --radius: 16px;
+      --radius-sm: 10px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-elevated: #ffffff;
+      --bg-card: #ffffff;
+      --bg-card-hover: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.1);
+      --border-strong: rgba(15, 23, 42, 0.22);
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-dim: #64748b;
+      --accent: #0284c7;
+      --accent-2: #4f46e5;
+      --accent-soft: rgba(2, 132, 199, 0.09);
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.11);
+      --red: #e11d48;
+      --red-soft: rgba(225, 29, 72, 0.1);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.11);
+      --shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.68;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Nav */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+    .brand-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 800;
+    }
+    .nav-links {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .nav-links::-webkit-scrollbar { display: none; }
+    .nav-links a {
+      text-decoration: none;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 11px;
+      border-radius: 8px;
+      white-space: nowrap;
+      transition: all .18s ease;
+    }
+    .nav-links a:hover, .nav-links a.active {
+      color: var(--text);
+      background: var(--accent-soft);
+    }
+    .theme-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all .18s ease;
+    }
+    .theme-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Container & Sections */
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 24px 96px;
+    }
+    section {
+      padding-top: 68px;
+      scroll-margin-top: 64px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 40px;
+      position: relative;
+    }
+    .hero-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 20px;
+    }
+    .hero h1 {
+      font-size: clamp(30px, 4.4vw, 50px);
+      line-height: 1.18;
+      letter-spacing: -0.025em;
+      font-weight: 800;
+      max-width: 980px;
+      margin-bottom: 20px;
+    }
+    .gradient-text {
+      background: linear-gradient(120deg, var(--accent), var(--accent-2) 60%, #c084fc);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      font-size: 18px;
+      color: var(--text-muted);
+      max-width: 840px;
+      margin-bottom: 28px;
+    }
+    .hero-quote {
+      background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--bg-card)), color-mix(in srgb, var(--accent-2) 10%, var(--bg-card)));
+      border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+      border-left: 4px solid var(--accent);
+      border-radius: var(--radius);
+      padding: 22px 26px;
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.55;
+      box-shadow: var(--shadow);
+      margin-bottom: 28px;
+    }
+    .hero-quote span {
+      display: block;
+      margin-top: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+    .meta-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .pill {
+      font-size: 12px;
+      color: var(--text-muted);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 5px 12px;
+      border-radius: 999px;
+    }
+    .pill strong { color: var(--text); }
+
+    /* Section Header */
+    .sec-head {
+      margin-bottom: 26px;
+    }
+    .sec-tag {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+    .sec-title {
+      font-size: clamp(22px, 2.8vw, 32px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+    .sec-desc {
+      color: var(--text-muted);
+      font-size: 15px;
+      max-width: 840px;
+    }
+
+    /* Grids & Cards */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .grid-5 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+    @media (max-width: 900px) {
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      box-shadow: var(--shadow);
+      transition: transform .18s ease, border-color .18s ease;
+    }
+    .card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+    .card h3 {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card p, .card li {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+    .card ul { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+    .card li strong { color: var(--text); }
+
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      vertical-align: middle;
+    }
+    .badge-green { background: var(--green-soft); color: var(--green); }
+    .badge-red { background: var(--red-soft); color: var(--red); }
+    .badge-amber { background: var(--amber-soft); color: var(--amber); }
+    .badge-blue { background: var(--accent-soft); color: var(--accent); }
+
+    /* Reality Check Split */
+    .reality-card.good { border-top: 3px solid var(--green); }
+    .reality-card.warn { border-top: 3px solid var(--amber); }
+
+    /* Callout Banner */
+    .callout {
+      margin-top: 20px;
+      padding: 16px 20px;
+      border-radius: var(--radius-sm);
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+      font-size: 14px;
+      color: var(--text);
+    }
+    .callout strong { color: var(--accent); }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      box-shadow: var(--shadow);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      min-width: 720px;
+    }
+    th, td {
+      padding: 14px 16px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: color-mix(in srgb, var(--bg-elevated) 85%, var(--accent) 6%);
+      font-weight: 700;
+      font-size: 12.5px;
+      color: var(--text);
+      letter-spacing: 0.02em;
+    }
+    td { color: var(--text-muted); }
+    td strong { color: var(--text); }
+    tr:last-child td { border-bottom: none; }
+    tr.highlight-col td:last-child, th.highlight-col {
+      background: color-mix(in srgb, var(--accent) 7%, transparent);
+      color: var(--text);
+    }
+
+    /* SVG Diagram Container */
+    .diagram-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      margin: 22px 0;
+      box-shadow: var(--shadow);
+      overflow-x: auto;
+    }
+    .diagram-caption {
+      font-size: 12px;
+      color: var(--text-dim);
+      text-align: center;
+      margin-top: 12px;
+    }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+    .tab-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .18s ease;
+    }
+    .tab-btn:hover { border-color: var(--accent); color: var(--text); }
+    .tab-btn.active {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+      border-color: transparent;
+      box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 30%, transparent);
+    }
+    .tab-panel { display: none; animation: fadeIn .25s ease; }
+    .tab-panel.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Skill Heatmap Demo */
+    .heatmap-box {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .hm-line {
+      padding: 8px 12px;
+      border-radius: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .hm-pos { background: var(--green-soft); border-left: 3px solid var(--green); color: var(--text); }
+    .hm-neg { background: var(--red-soft); border-left: 3px solid var(--red); color: var(--text); }
+    .hm-dead { background: rgba(148, 163, 184, 0.1); border-left: 3px solid var(--text-dim); color: var(--text-muted); }
+
+    /* Anti-goals */
+    .antigoal-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 18px;
+    }
+    .antigoal {
+      background: var(--red-soft);
+      border: 1px solid color-mix(in srgb, var(--red) 28%, transparent);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 13px;
+    }
+    .antigoal strong { color: var(--red); display: block; margin-bottom: 4px; }
+
+    /* Roadmap Timeline */
+    .timeline {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+    @media (max-width: 900px) { .timeline { grid-template-columns: 1fr; } }
+    .phase {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      position: relative;
+      box-shadow: var(--shadow);
+    }
+    .phase-num {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 3px 10px;
+      border-radius: 999px;
+      display: inline-block;
+      margin-bottom: 10px;
+    }
+    .phase h3 { font-size: 17px; margin-bottom: 10px; }
+    .phase ul { padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; color: var(--text-muted); }
+    .phase li strong { color: var(--text); }
+
+    /* Footer */
+    .footer-quote {
+      margin-top: 64px;
+      text-align: center;
+      padding: 36px 28px;
+      border-radius: var(--radius);
+      background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--bg-card)), color-mix(in srgb, var(--accent-2) 14%, var(--bg-card)));
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+    }
+    .footer-quote p {
+      font-size: 20px;
+      font-weight: 700;
+      max-width: 820px;
+      margin: 0 auto 10px;
+      line-height: 1.5;
+    }
+    .footer-quote small { color: var(--text-muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge">O8</div>
+        <span>OpenAgentOctagon 战略推演</span>
+      </div>
+      <nav class="nav-links" id="navLinks">
+        <a href="#reality">现实校准</a>
+        <a href="#positioning">坐标系与协同</a>
+        <a href="#immediate">独立高杠杆价值</a>
+        <a href="#three-pillars">三大终局赋能</a>
+        <a href="#models">6 模型观点对比</a>
+        <a href="#roadmap">路线图与止损</a>
+        <a href="#deep-qa">四个工程深问</a>
+        <a href="#split">能力拆分蓝图</a>
+      </nav>
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()">切换浅色</button>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- Hero -->
+    <section class="hero" id="top">
+      <div class="hero-kicker">STRATEGIC EVOLUTION · 2026-12-18 · 6 大前沿模型 × 源码底座交叉推演</div>
+      <h1>从「八角笼评测台」跃迁为<br /><span class="gradient-text">Agent 时代的验收公证处与免疫系统</span></h1>
+      <p class="hero-sub">
+        当代码与内容的生成成本趋近于零，真正稀缺且持续升值的是<strong>“敢说不”的验收权</strong>与<strong>不可伪造的证据链</strong>。
+        本文基于 Octagon 真实代码底座（<code>main@9092c21</code>），系统回答：下一步最扎实的独立价值是什么？以及如何赋能软件工厂、超级 Skill 编辑器与下一代 Agent 形态？
+      </p>
+
+      <div class="hero-quote">
+        “Harbor 负责跑得多（吞吐与梯度），LoopX 负责跑得久（持久状态与在线率），Octagon 负责跑得对（裁决、证据与放行权）。”
+        <span>—— 6 路模型独立推演后高度收敛的核心定位 · 裁判绝不兼任执行控制面</span>
+      </div>
+
+      <div class="meta-pills">
+        <div class="pill"><strong>参与推演模型</strong>：Claude Opus 5.5 High · DeepSeek-V4.1-1214 · Qwen4-Max · Kimi-3.1-Pro · MiniMax-M4 · GLM-5.4</div>
+        <div class="pill"><strong>代码校准</strong>：Phase 0–5 源码 + <code>261127</code> 项目审计报告</div>
+      </div>
+    </section>
+
+    <!-- Section 1: Reality Calibration -->
+    <section id="reality">
+      <div class="sec-head">
+        <div class="sec-tag">01 · Reality Calibration</div>
+        <h2 class="sec-title">先校准三笔资产账：战略必须长在真实地基上</h2>
+        <p class="sec-desc">多路模型在通读代码库与自我审计报告后，精准识别出 Octagon 真正稀缺的“硬资产”与不可回避的“现实短板”。</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card reality-card good">
+          <h3><span class="badge badge-green">硬资产</span> 同行极难同时凑齐的 7 件事</h3>
+          <ul>
+            <li><strong>7 家异构 Agent + ATIF-v1.7</strong>：保留原生能力不拉平，且已兼容 Harbor RFC 0001。</li>
+            <li><strong>Wire 级真实字节 + 模型完整性 Fail-Closed</strong>：模型掉包/漂移直接拒签，杜绝“嘴上说跑了”。</li>
+            <li><strong>Provenance 四锚点</strong>：env / task / agent+CLI / judge+rubric 全版本冻结可溯源。</li>
+            <li><strong>沙盒判分前先杀容器</strong>：防止 Agent 留后台进程篡改工作区。</li>
+            <li><strong>执行与评分物理隔离 + 安全正交否决轴</strong>：安全事件不进总分，一票否决。</li>
+            <li><strong>真实账单成本账本</strong>：踩过本地估算高估 26× 的坑，只认上游 usage 判稳。</li>
+            <li><strong>高工程质量闭环雏形</strong>：<code>iteration/</code>（隐藏分数/Rubric 的多轮返工）+ <code>decision_fork.py</code> + <code>skill_eval/</code>。</li>
+          </ul>
+        </div>
+
+        <div class="card reality-card warn">
+          <h3><span class="badge badge-amber">现实短板</span> 必须先正视、不能蒙眼叠功能</h3>
+          <ul>
+            <li><strong><code>rubric_evolution/</code>（5,318 行）已冻结</strong>：缺可执行 Rubric 后端、离线回放存在金标自证缺陷，<strong>绝不能直接复活</strong>。</li>
+            <li><strong><code>skill_eval/</code> 是“城中之城”</strong>：锁死 <code>blade-agent</code> 且独立 Worker 与主系统抢 SQLite 锁，必须先收编回 Core。</li>
+            <li><strong>叙述式归因撑不起闭环</strong>：<code>attribution_client</code> 仅产出叙述建议（candidate），缺少可执行的反事实验证。</li>
+            <li><strong>分叉对齐有噪声</strong>：<code>decision_fork</code> 按首下标差异对齐（先 <code>ls</code> 还是先 <code>cat</code>），需升级为因果分叉。</li>
+            <li><strong>执行规模受限</strong>：单机 SQLite / 有限并发，<strong>绝对不要自建重型 rollout 集群去和 Harbor 硬拼</strong>。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout">
+        <strong>架构铁律：</strong> <strong>轻执行面、重判决面</strong>；<strong>LLM 提议，沙盒裁决</strong>；<strong>裁判绝不兼任执行控制面</strong>。
+      </div>
+    </section>
+
+    <!-- Section 2: Positioning & Ecosystem -->
+    <section id="positioning">
+      <div class="sec-head">
+        <div class="sec-tag">02 · Industry Positioning</div>
+        <h2 class="sec-title">行业坐标系：与 Harbor、LoopX 及 LLMOps 的分野与协同</h2>
+        <p class="sec-desc">“评测平台/排行榜”终将商品化，Octagon 在整个 Blade 产品矩阵中的不可替代性在于：它是<strong>唯一不站在 Agent 一边的信任根</strong>。</p>
+      </div>
+
+      <!-- SVG Architecture Diagram -->
+      <div class="diagram-box">
+        <svg viewBox="0 0 1080 340" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:1080px;margin:0 auto;">
+          <defs>
+            <linearGradient id="octGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#0284c7" stop-opacity="0.28"/>
+              <stop offset="100%" stop-color="#6366f1" stop-opacity="0.28"/>
+            </linearGradient>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+            </marker>
+          </defs>
+
+          <!-- Left: Harbor -->
+          <rect x="20" y="30" width="230" height="110" rx="14" fill="rgba(148,163,184,0.08)" stroke="rgba(148,163,184,0.35)" stroke-width="1.5"/>
+          <text x="135" y="62" text-anchor="middle" fill="currentColor" font-size="16" font-weight="700">Harbor / 云沙盒集群</text>
+          <text x="135" y="84" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="600">规模化执行面 · 跑得多</text>
+          <text x="135" y="108" text-anchor="middle" fill="#94a3b8" font-size="11.5">千级并发 Rollout · SFT/GRPO 采样</text>
+
+          <!-- Left Bottom: LoopX / Blade OS -->
+          <rect x="20" y="195" width="230" height="115" rx="14" fill="rgba(148,163,184,0.08)" stroke="rgba(148,163,184,0.35)" stroke-width="1.5"/>
+          <text x="135" y="227" text-anchor="middle" fill="currentColor" font-size="16" font-weight="700">LoopX / Blade OS</text>
+          <text x="135" y="249" text-anchor="middle" fill="#34d399" font-size="12" font-weight="600">运行时控制面 · 跑得久</text>
+          <text x="135" y="273" text-anchor="middle" fill="#94a3b8" font-size="11.5">持久状态 · 断点恢复 · 任务板</text>
+          <text x="135" y="292" text-anchor="middle" fill="#94a3b8" font-size="11.5">执行自治执照与审批门禁</text>
+
+          <!-- Center: Octagon -->
+          <rect x="375" y="42" width="330" height="256" rx="18" fill="url(#octGrad)" stroke="#38bdf8" stroke-width="2"/>
+          <text x="540" y="78" text-anchor="middle" fill="currentColor" font-size="20" font-weight="800">OpenAgentOctagon</text>
+          <text x="540" y="100" text-anchor="middle" fill="#38bdf8" font-size="12.5" font-weight="700">验收公证处 · 免疫系统 · 析因实验室</text>
+
+          <rect x="400" y="118" width="280" height="36" rx="8" fill="rgba(15,23,42,0.35)" stroke="rgba(56,189,248,0.35)"/>
+          <text x="540" y="141" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="600">Verdict API · 签名证书 · 门禁否决</text>
+
+          <rect x="400" y="164" width="280" height="36" rx="8" fill="rgba(15,23,42,0.35)" stroke="rgba(56,189,248,0.35)"/>
+          <text x="540" y="187" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="600">Fork &amp; Failure Corpus · 判例库</text>
+
+          <rect x="400" y="210" width="280" height="36" rx="8" fill="rgba(15,23,42,0.35)" stroke="rgba(56,189,248,0.35)"/>
+          <text x="540" y="233" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="600">Wire 证据链 · 真实账单 · Probe 认证</text>
+
+          <text x="540" y="278" text-anchor="middle" fill="#94a3b8" font-size="11.5">原则：三权分立 · 不当执行控制面 · 不做公开排行榜</text>
+
+          <!-- Right: Blade Matrix -->
+          <rect x="830" y="25" width="230" height="82" rx="12" fill="rgba(148,163,184,0.08)" stroke="rgba(148,163,184,0.35)" stroke-width="1.5"/>
+          <text x="945" y="54" text-anchor="middle" fill="currentColor" font-size="15" font-weight="700">Blade Agent / 软件工厂</text>
+          <text x="945" y="77" text-anchor="middle" fill="#94a3b8" font-size="11.5">发版硬门禁 · Handoff Tax · Harness 蒸馏</text>
+
+          <rect x="830" y="128" width="230" height="82" rx="12" fill="rgba(148,163,184,0.08)" stroke="rgba(148,163,184,0.35)" stroke-width="1.5"/>
+          <text x="945" y="157" text-anchor="middle" fill="currentColor" font-size="15" font-weight="700">Blade Hub (Skill 市场)</text>
+          <text x="945" y="180" text-anchor="middle" fill="#94a3b8" font-size="11.5">Skill 药效证书 · 兼容矩阵 · 自动复检</text>
+
+          <rect x="830" y="231" width="230" height="82" rx="12" fill="rgba(148,163,184,0.08)" stroke="rgba(148,163,184,0.35)" stroke-width="1.5"/>
+          <text x="945" y="260" text-anchor="middle" fill="currentColor" font-size="15" font-weight="700">LLM Gateway</text>
+          <text x="945" y="283" text-anchor="middle" fill="#94a3b8" font-size="11.5">性价比路由表 · 真实工单报价 · 模型审计</text>
+
+          <!-- Arrows Left <-> Center -->
+          <line x1="250" y1="85" x2="370" y2="105" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+          <text x="312" y="78" text-anchor="middle" fill="#94a3b8" font-size="10.5">ATIF 轨迹 / 偏好对</text>
+
+          <line x1="250" y1="250" x2="370" y2="230" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+          <text x="312" y="222" text-anchor="middle" fill="#94a3b8" font-size="10.5">检查点验收 / 事故回流</text>
+          <text x="312" y="266" text-anchor="middle" fill="#34d399" font-size="10.5">判决书 &amp; 自治执照</text>
+
+          <!-- Arrows Center -> Right -->
+          <line x1="705" y1="100" x2="824" y2="68" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrow)"/>
+          <line x1="705" y1="170" x2="824" y2="170" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrow)"/>
+          <line x1="705" y1="240" x2="824" y2="270" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrow)"/>
+        </svg>
+        <div class="diagram-caption">图 1：三权分立协同架构 —— Harbor 产数据，LoopX 产行动，Octagon 产带证据的权威判决</div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>对比维度</th>
+              <th>Harbor（Terminal-Bench）</th>
+              <th>LoopX</th>
+              <th>Braintrust / LangSmith</th>
+              <th class="highlight-col">OpenAgentOctagon（终局）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>核心问题</strong></td>
+              <td>怎么便宜地跑 10 万次 rollout？</td>
+              <td>长程任务怎么跑得久、崩了能恢复？</td>
+              <td>线上 Span 怎么看、Prompt 怎么回归？</td>
+              <td class="highlight-col"><strong>能不能上线？错在哪一层？换哪个变量会翻转？</strong></td>
+            </tr>
+            <tr>
+              <td><strong>核心单元</strong></td>
+              <td>Trial + 标量 Reward</td>
+              <td>Durable Session / 状态内核</td>
+              <td>Span / Trace / Prompt Dataset</td>
+              <td class="highlight-col"><strong>Attempt + Provenance + Decision Fork + Verdict</strong></td>
+            </tr>
+            <tr>
+              <td><strong>擅长领域</strong></td>
+              <td>有单测的 CLI / Coding 任务</td>
+              <td>多天长程工程与自治编排</td>
+              <td>单厂商工作流观测与回归</td>
+              <td class="highlight-col"><strong>跨 7 家异构 Harness + 无单测真实业务交付物</strong></td>
+            </tr>
+            <tr>
+              <td><strong>核心护城河</strong></td>
+              <td>云沙盒吞吐与训练生态</td>
+              <td>状态内核与运维粘性</td>
+              <td>SDK 生态与开发期体验</td>
+              <td class="highlight-col"><strong>跨厂商中立性 + 分叉失败语料库 + 认证制度</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="antigoal-list">
+        <div class="antigoal"><strong>不做运行时控制面</strong>控制面归 LoopX，裁判兼任执行会摧毁公信力。</div>
+        <div class="antigoal"><strong>不拼沙盒并发吞吐</strong>执行面外置/接 Harbor，专注判决深度。</div>
+        <div class="antigoal"><strong>不做公开综合榜单</strong>榜单易被刷分过拟合，改做能力边界地图。</div>
+        <div class="antigoal"><strong>不无约束复活自进化 Rubric</strong>无可执行后端与留出集门禁 = 裁判讨好选手。</div>
+        <div class="antigoal"><strong>不做同构蜂群 Demo</strong>同族模型互聊只叠加 Token 与共同盲区。</div>
+      </div>
+    </section>
+
+    <!-- Section 3: Immediate Standalone Value -->
+    <section id="immediate">
+      <div class="sec-head">
+        <div class="sec-tag">03 · Standalone Value First</div>
+        <h2 class="sec-title">哪怕不做三大宏大终局：下一步最扎实的 5 项独立价值</h2>
+        <p class="sec-desc">无需等宏大蓝图一步到位，仅基于当前已上线底座做轻量化收口，Octagon 立刻就能对公司产品产生直接且不可替代的杠杆。</p>
+      </div>
+
+      <div class="grid-5">
+        <div class="card">
+          <h3><span class="badge badge-blue">1</span> Verdict 判决书对象</h3>
+          <p>把产出从“分数”升级为只读、版本化的 <strong><code>verdict.json</code></strong>（版本四锚 + Wire/ATIF 证据 + 门禁结论 + 真实成本 + 打回单），支持 <code>replay</code> 复现，直接喂给 CI/LoopX/Hub。</p>
+        </div>
+        <div class="card">
+          <h3><span class="badge badge-blue">2</span> BA 发版硬门禁</h3>
+          <p>把已部署的 <strong>11 个代表性场景</strong>固化为发版基线；用<strong>门禁封顶</strong>取代加权平均（数据/安全/回归一票否决），线上事故自动沉淀为永久回归用例（事故棘轮）。</p>
+        </div>
+        <div class="card">
+          <h3><span class="badge badge-blue">3</span> Gateway 路由表与报价</h3>
+          <p>基准只是校准数据，<strong>路由表和报价单才是产品</strong>。基于真实账单账本，为 Gateway 输出“过门禁前提下最便宜的模型路由表”与工单 P50/P95 真实报价。</p>
+        </div>
+        <div class="card">
+          <h3><span class="badge badge-blue">4</span> Wire Agent 诚信指数</h3>
+          <p>利用独有的“Wire 字节 vs Agent 自报”交叉对质，发一篇《谁在谎报跑过测试/谎报完成》横评报告——极低成本、极强传播，立住“证据权威”心智。</p>
+        </div>
+        <div class="card">
+          <h3><span class="badge badge-blue">5</span> Probe 探针认证制度</h3>
+          <p>先攻击裁判再相信裁判：任何评分维度上线前必须能抓住故意做坏的探针产物且不误报好产物，未认证维度只标 <code>diagnostic</code>，不准进总分与门禁。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Three Pillars (Interactive Tabs) -->
+    <section id="three-pillars">
+      <div class="sec-head">
+        <div class="sec-tag">04 · Three Strategic Pillars</div>
+        <h2 class="sec-title">三大终局方向的深度赋能推演</h2>
+        <p class="sec-desc">点击下方标签切换三个战略方向，查看各方向的反共识诊断、杀手级机制与架构落地方式。</p>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" onclick="switchTab('factory', this)">方向一：生产级软件工厂</button>
+        <button class="tab-btn" onclick="switchTab('skill', this)">方向二：超级 Skill 编辑器</button>
+        <button class="tab-btn" onclick="switchTab('agent', this)">方向三：下一步 Agent 形态</button>
+      </div>
+
+      <!-- Tab 1: Software Factory -->
+      <div class="tab-panel active" id="tab-factory">
+        <div class="callout" style="margin-top:0;margin-bottom:20px;">
+          <strong>核心反共识：</strong> 软件工厂的瓶颈从来不是“写代码”，而是<strong>“可验收性”与“轨迹性质”</strong>。Toy Demo 与生产级软件的分界线，不在第一次测试全绿，而在<strong>第 20 次变更后陌生维护者能不能接得住</strong>。
+        </div>
+
+        <!-- Funnel SVG -->
+        <div class="diagram-box" style="padding:18px 20px;">
+          <svg viewBox="0 0 1040 135" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:1040px;margin:0 auto;">
+            <defs>
+              <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+              </marker>
+            </defs>
+            <rect x="8" y="25" width="150" height="72" rx="10" fill="rgba(56,189,248,0.12)" stroke="#38bdf8"/>
+            <text x="83" y="55" text-anchor="middle" fill="currentColor" font-size="13" font-weight="700">验收契约编译</text>
+            <text x="83" y="76" text-anchor="middle" fill="#94a3b8" font-size="10.5">公开+隐藏+交接集</text>
+
+            <line x1="158" y1="61" x2="188" y2="61" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr2)"/>
+
+            <rect x="192" y="25" width="150" height="72" rx="10" fill="rgba(148,163,184,0.08)" stroke="rgba(148,163,184,0.4)"/>
+            <text x="267" y="55" text-anchor="middle" fill="currentColor" font-size="13" font-weight="700">分级赛马执行</text>
+            <text x="267" y="76" text-anchor="middle" fill="#94a3b8" font-size="10.5">低风险单跑·高风险多路</text>
+
+            <line x1="342" y1="61" x2="372" y2="61" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr2)"/>
+
+            <rect x="376" y="15" width="290" height="92" rx="10" fill="rgba(251,191,36,0.1)" stroke="#fbbf24"/>
+            <text x="521" y="38" text-anchor="middle" fill="#fbbf24" font-size="12.5" font-weight="700">Octagon 分层否决门禁栈</text>
+            <text x="521" y="58" text-anchor="middle" fill="currentColor" font-size="11">T0 秒级：编译/Lint/声明核对/安全否决</text>
+            <text x="521" y="76" text-anchor="middle" fill="currentColor" font-size="11">T1 分钟级：隐藏验收 + 变异审计 + 故障注入</text>
+            <text x="521" y="94" text-anchor="middle" fill="currentColor" font-size="11">T2 深度：交接实验(Handoff) + 可执行异议</text>
+
+            <line x1="666" y1="61" x2="696" y2="61" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr2)"/>
+
+            <rect x="700" y="25" width="155" height="72" rx="10" fill="rgba(52,211,153,0.14)" stroke="#34d399"/>
+            <text x="777" y="55" text-anchor="middle" fill="#34d399" font-size="13" font-weight="700">Release Certificate</text>
+            <text x="777" y="76" text-anchor="middle" fill="#94a3b8" font-size="10.5">证据包·残余风险·成本</text>
+
+            <line x1="855" y1="61" x2="885" y2="61" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr2)"/>
+
+            <rect x="889" y="25" width="143" height="72" rx="10" fill="rgba(251,113,133,0.12)" stroke="#fb7185"/>
+            <text x="960" y="55" text-anchor="middle" fill="#fb7185" font-size="13" font-weight="700">事故棘轮回灌</text>
+            <text x="960" y="76" text-anchor="middle" fill="#94a3b8" font-size="10.5">回滚→永久回归考题</text>
+          </svg>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <h3>1. 交接实验（Handoff Tax）<span class="badge badge-green">最大共识</span></h3>
+            <p>Agent A 交付并清空上下文后，把仓库交给<strong>另一家模型的 Agent B</strong> 完成隐藏后续需求。测量 B 的成功率与成本倍率——把“可维护性”变成可计算的数字。</p>
+          </div>
+          <div class="card">
+            <h3>2. 可执行异议（Executable Objection）</h3>
+            <p>交叉评审禁止空口 LGTM 或打分：异构审查者必须提交<strong>沙盒里能跑出失败的复现件</strong>，跑不出失败的只是“看法”，无权拦门。修复后自动沉淀为回归用例。</p>
+          </div>
+          <div class="card">
+            <h3>3. 变异测试审计（杀假测试）</h3>
+            <p>向 Agent 产出的代码注入语义 Bug（复用 <code>mutations/</code>），跑 Agent 自己写的测试——Bug 存活说明测试是摆设，Mutation Score 不达标直接拒签。</p>
+          </div>
+          <div class="card">
+            <h3>4. 赛马 = 需求歧义探测器</h3>
+            <p>多 Agent 在同一 <code>decision_fork</code> 集体走岔，暴露的往往是需求含糊。把分叉直接转成抛给人类的精准二选一问题，答案写回验收契约；平时单跑，临界再扩路（成本压至 1.3–1.6×）。</p>
+          </div>
+          <div class="card">
+            <h3>5. 松绑增益（Unleashed Gain）</h3>
+            <p>对比 <code>全权限得分 − 生产最小权限得分</code>。能力依赖 <code>--dangerously-skip-permissions</code> 的 Agent 存在越权隐患，禁止进入生产工厂。</p>
+          </div>
+          <div class="card">
+            <h3>6. 隐藏评分的返工回路</h3>
+            <p>复用 <code>backend/iteration/</code>：评审方默认<strong>不暴露分数与 Rubric</strong>，只给结构化 <code>RequestedChange</code> 打回单，从结构上防御 Reward Hacking。</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Super Skill Editor -->
+      <div class="tab-panel" id="tab-skill">
+        <div class="callout" style="margin-top:0;margin-bottom:20px;">
+          <strong>核心反共识：</strong> Skill 不是 Markdown 提示词，而是<strong>需要临床试验的可执行行为包（能力包 + 验收包 + 证据包）</strong>。而且 <strong>Skill 会过期</strong>——每次模型升级都可能把正收益 Skill 变成负收益，因此<strong>认证是订阅，不是一次性徽章</strong>。
+        </div>
+
+        <div class="grid-2" style="margin-bottom:18px;">
+          <div class="card">
+            <h3>招牌交互：段落级消融三色热力图</h3>
+            <p style="margin-bottom:12px;">逐段消融 Skill 文本并重跑分叉，每一段指令都直接挂钩因果行为证据，而非盲写祈祷：</p>
+            <div class="heatmap-box">
+              <div class="hm-line hm-pos">
+                <span>§1 遇到多源表头日期不一致时，先输出字段映射校验表再汇总</span>
+                <span class="badge badge-green">🟢 因果正效应 +24%</span>
+              </div>
+              <div class="hm-line hm-neg">
+                <span>§2 每次回答前必须先全盘搜索历史文件并复述全部上下文</span>
+                <span class="badge badge-red">🔴 负效应 · 成本+40% 误触发</span>
+              </div>
+              <div class="hm-line hm-dead">
+                <span>§3 请保持专业、严谨、优雅的表达风格并认真检查</span>
+                <span class="badge" style="background:rgba(148,163,184,0.2);color:var(--text-muted);">⚪ 死文本 · 建议删除省 Token</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>从「空白页」转向「Failure-to-Skill」六步闭环</h3>
+            <ul>
+              <li><strong>1. 导入真实失败</strong>：从生产或横评定位 <code>decision_fork</code>，一键固化最小复现。</li>
+              <li><strong>2. 行为 Diff 第一界面</strong>：改完条款重跑，直接看哪一步开始分叉、成本/产物怎么变。</li>
+              <li><strong>3. 触发实验 + 上下文税</strong>：放进 N 个干扰 Skill 测召回/误触发率，量化每轮目录 Token 税。</li>
+              <li><strong>4. 五路归因</strong>：区分 Skill / 工具契约 / 模型能力 / 题目 / Judge——有权判定<strong>“别改 Skill，换模型路由”</strong>。</li>
+              <li><strong>5. 考教分离四道闸</strong>：AI 最小 Diff 改写必须过冻结验收 + <strong>不可见留出集</strong> + 跨模型非回归 + 成本惩罚。</li>
+              <li><strong>6. Skill 药效证书 &amp; 自动复检</strong>：Gateway 每上新模型，自动对 Blade Hub 内 Skill 重新认证。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>为什么能形成抄不走的生态壁垒？（兼谈前置止血）</h3>
+          <p>Markdown 文本一秒就被抄走，真正不可复制的是：<strong>① Skill × 模型 × Harness × 场景的“药效数据库”</strong>（只有中立多厂商平台测得出跨 Harness 兼容度）；<strong>② Blade OS 生产策略只允许已认证 Skill</strong> 形成的双边锁定；<strong>③ 从赛马胜败分叉点持续“挖”出新 Skill</strong> 的自动化供给。</p>
+          <p style="margin-top:8px;"><span class="badge badge-amber">前置必做</span> 必须先将 <code>skill_eval/</code> 从“城中之城”收编回 Core，解除仅支持 <code>blade-agent</code> 的限制，统一复用 7 家 Adapter、Docker 沙盒与成本账本。</p>
+        </div>
+      </div>
+
+      <!-- Tab 3: Next-Gen Agent Paradigm -->
+      <div class="tab-panel" id="tab-agent">
+        <div class="callout" style="margin-top:0;margin-bottom:20px;">
+          <strong>核心反共识：</strong> <strong>“同构蜂群开圆桌会议”是伪命题</strong>，只会成倍烧 Token 并放大共同盲区；<strong>“聊天框”是交互的倒退</strong>。过去可观测性的单位是 <code>span</code>，未来是 <code>fork</code>。
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <h3>组织形态：异构宪政 + 影子模式</h3>
+            <ul>
+              <li><strong>错误相关性矩阵</strong>：审查者不选最强模型，而选与实现者<strong>共错率最低</strong>的异构模型。</li>
+              <li><strong>最小充分组织</strong>：默认“1 个负全责的执行者 + 按需挂载的影子（检查/对抗/替换）”，仅高风险/不可逆时扩编。</li>
+              <li><strong>TeamEval</strong>：把组织拓扑本身送上八角笼，实测协调开销比与逃逸缺陷净降幅。</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>交互形态：分叉收件箱 + 声明图</h3>
+            <ul>
+              <li><strong>Decision Fork Inbox</strong>：人不在聊天里插话，只在多路分歧、低置信、高风险点介入裁决，裁决自动沉淀为<strong>判例</strong>。</li>
+              <li><strong>用算力买决策（Fork &amp; Replay）</strong>：沙盒克隆并行跑完前 k 条分支，人看结果对比做非阻塞二选一。</li>
+              <li><strong>声明图（Claim Graph）</strong>：Agent 每句“测试通过”必须链接到 Wire 证据，无证据标“无凭”。</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>进化机制：析因实验 + 反自评宪法</h3>
+            <ul>
+              <li><strong>时钟分离单变量进化</strong>：Model / Harness / Skill / Rubric 不可同时乱变，按天/周/月分层析因。</li>
+              <li><strong>不可变宪法集</strong>：人工核验、永不公开的锚点集，防止 Goodhart 坍缩与裁判共谋。</li>
+              <li><strong>信用驱动 L0–L4 自治执照</strong>：高信用配置免审合入，一旦回滚立刻降级审批门槛。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: 6-Model Synthesis -->
+    <section id="models">
+      <div class="sec-head">
+        <div class="sec-tag">05 · Multi-Model Brainstorm Matrix</div>
+        <h2 class="sec-title">6 大前沿模型核心观点横向对照</h2>
+        <p class="sec-desc">六路独立推演在“验收权、不做控制面、交接测试、防裁判共谋”上高度收敛，同时各自贡献了极有价值的独创机制。</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:170px;">模型</th>
+              <th style="width:210px;">核心定位隐喻</th>
+              <th>最具锋芒的独创机制与贡献</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Claude Opus 5.5 High</strong><br /><span class="badge badge-blue">AGY</span></td>
+              <td><strong>法院 + 质检局 + 判例库</strong><br />守住三权分立</td>
+              <td>交接测试；<strong>赛马 = 需求歧义探测器</strong>；自适应赛马（1.3–1.6× 成本）；<strong>Skill 段落级消融三色热力图</strong>；从赛马分叉点挖 Skill；<strong>错误相关性矩阵</strong>设计组织；反事实回放交互原语。</td>
+            </tr>
+            <tr>
+              <td><strong>DeepSeek-V4.1-1214</strong><br /><span class="badge badge-blue">Magpie</span></td>
+              <td><strong>生产准入与进化治理基础设施</strong><br />出厂产品是三类 Certificate</td>
+              <td>Release Certificate / Skill Certificate / Autonomy License 统一原语；冷启动维护者测试；<strong>事故即考题棘轮</strong>；<strong>过去看 span，未来看 fork</strong>；决策台账；认证是订阅不是徽章。</td>
+            </tr>
+            <tr>
+              <td><strong>Qwen4-Max</strong><br /><span class="badge badge-blue">Magpie</span></td>
+              <td><strong>带证据的裁决内核 &amp; 分叉语料库</strong><br />资产核心是 Fork Corpus</td>
+              <td><strong>Handoff Tax（接手税）</strong>；变异测试审计杀假测试；<strong>五路信用分配</strong>（有权说“别改 Skill 换模型”）；<strong>四因素析因实验室</strong>；<strong>路由器即产品</strong>；<strong>Wire 诚信指数</strong>；明确 Kill Criteria。</td>
+            </tr>
+            <tr>
+              <td><strong>Kimi-3.1-Pro</strong><br /><span class="badge badge-blue">Magpie</span></td>
+              <td><strong>数字劳动验证与进化操作系统</strong><br />核心资产 Evidence Graph</td>
+              <td><strong>Second-Shift Acceptance（第二班验收）</strong>；先攻击裁判再相信裁判；<strong>Failure-to-Skill</strong> 编辑器起点；<strong>最小充分组织 + TeamEval</strong>；<code>Trace → Minimal Repro → Single-Variable Replay</code> 统一原语。</td>
+            </tr>
+            <tr>
+              <td><strong>MiniMax-M4</strong><br /><span class="badge badge-blue">Magpie</span></td>
+              <td><strong>智能体交付的验收公证处</strong><br />矩阵唯一“不信 Agent”的信任根</td>
+              <td>轻执行面重判决面；<strong>门禁封顶</strong>取代加权平均；<strong>探针认证（Probe Certification）</strong>；真实账单<strong>按工单报价能力</strong>；<code>skill_eval</code> 收编回 Core；<strong>反自评宪章</strong>。</td>
+            </tr>
+            <tr>
+              <td><strong>GLM-5.4</strong><br /><span class="badge badge-blue">Magpie</span></td>
+              <td><strong>对照实验机与验收层</strong><br />原则：LLM 提议，沙盒裁决</td>
+              <td><strong>可执行异议（Executable Objection）</strong>；<strong>松绑增益</strong>检验；<strong>上下文税</strong> &amp; 触发召回/精确实验；<strong>一个人加多个影子</strong>；<strong>声明图（Claim Graph）</strong>；用算力买决策，凭信用换 L0–L4 自治。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 6: Roadmap & Kill Criteria -->
+    <section id="roadmap">
+      <div class="sec-head">
+        <div class="sec-tag">06 · Pragmatic Roadmap &amp; Kill Criteria</div>
+        <h2 class="sec-title">务实演进路线图与止损判据</h2>
+        <p class="sec-desc">每一阶段都有独立商业与工程回报，不依赖宏大终局一步到位，且为高风险假设设定明确的止损线。</p>
+      </div>
+
+      <div class="timeline">
+        <div class="phase">
+          <div class="phase-num">PHASE 1 · 0–90 天</div>
+          <h3>收口底座 · 确立验收权</h3>
+          <ul>
+            <li><strong>工程止血</strong>：<code>skill_eval/</code> 收编回 Core（支持全 7 家 Agent）；统一 Canonical 事件解析；为 11 个代表场景各配 3 个 <strong>Probe 探针</strong>入 CI。</li>
+            <li><strong>Verdict + 发版门禁</strong>：封装只读 <code>verdict.json</code> 与 Verdict API，接管 Blade Agent 发版回归门禁，并向 LLM Gateway 输出性价比路由表。</li>
+            <li><strong>两周高杠杆验证</strong>：3 仓库跑通 <strong>Handoff Tax + 可执行异议</strong>；发布《Wire Agent 诚信指数》；给 Hub Top 10 Skill 出具 <strong>Skill Passport v0</strong>。</li>
+          </ul>
+        </div>
+
+        <div class="phase">
+          <div class="phase-num">PHASE 2 · 3–6 个月</div>
+          <h3>打通“失败 → 进化”双闭环</h3>
+          <ul>
+            <li><strong>软件工厂闭环</strong>：接入 LoopX 检查点调用与<strong>事故棘轮</strong>（生产回滚自动沉淀为永久门禁），上线分层门禁与按工单真实报价。</li>
+            <li><strong>超级 Skill IDE 闭环</strong>：上线 Failure-to-Skill、行为 Diff、五路归因、段落消融热力图与带隐藏留出集闸门的 AI 受控改写；Gateway 新模型自动复检 Hub。</li>
+            <li><strong>执行面外置</strong>：通过 ATIF-v1.7 对接 Harbor / 云沙盒执行面，解除单机并发瓶颈。</li>
+          </ul>
+        </div>
+
+        <div class="phase">
+          <div class="phase-num">PHASE 3 · 6–12 个月</div>
+          <h3>制度化与生态外化</h3>
+          <ul>
+            <li><strong>下一代交互治理</strong>：在 Blade OS 落地 <strong>Decision Fork Inbox</strong>、<strong>Claim Graph</strong> 与信用驱动的 <strong>L0–L4 自治执照</strong>。</li>
+            <li><strong>TeamEval 训练场</strong>：开放异构组织拓扑对照实验，用错误相关性矩阵指导编排。</li>
+            <li><strong>资产变现与外化</strong>：向训练侧出口高纯度分叉偏好对（Verified Process Reward）；将 Certified Release / Skill 打包为企业交付标准。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout" style="margin-top:22px;background:var(--amber-soft);border-color:color-mix(in srgb, var(--amber) 35%, transparent);">
+        <strong style="color:var(--amber);">止损判据（Kill Criteria）：</strong>
+        ① 若 90 天内 Handoff Tax 与人类专家对代码可维护性的排序相关性 <code>&lt; 0.6</code>，或可执行异议复现确认率极低，则降级为内部研究指标，不做重度产品化；
+        ② 若 Skill Passport 在 90 天内无法预警至少一次真实生产失败，说明认证指标失真，暂停 Hub 强绑定，优先回头补强探针与留出集。
+      </div>
+    </section>
+
+    <!-- Section 7: Deep Engineering Q&A -->
+    <section id="deep-qa">
+      <div class="sec-head">
+        <div class="sec-tag">07 · Engineering Reality Check</div>
+        <h2 class="sec-title">从现有三步到“跑得对”：四个核心工程深问</h2>
+        <p class="sec-desc">顺着“同模多 Agent → 同 Agent 多模型 → BA + Skill 产物优化”的真实路径，拆解自动判决书、硬发布门禁与探针质检的落地机制。</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3><span class="badge badge-blue">Q1</span> 如何从现有三步自然演化到“跑得对”？</h3>
+          <ul>
+            <li><strong>现状已完备上半身</strong>：能看清过程（Wire）、能比结果与成本、已在做“人眼看产物 → 手改 Skill”的闭环。</li>
+            <li><strong>自然演化三步走</strong>：把人眼每次吐槽的“底线翻车点”固化为固定检查项 → 修改后顺带重跑历史 5~10 个 case 防回归 → 机器连续几周与人眼一致后，才把最稳底线升格为自动拦门。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3><span class="badge badge-blue">Q2</span> 判决书靠 LLM Judge 还是硬性代码校验？</h3>
+          <ul>
+            <li><strong>L1 零幻觉硬事实（硬红灯）</strong>：产物可读、编译/单测、服务启动、Wire 核验真跑测试、安全红线、上游真实账单。</li>
+            <li><strong>L2 业务规则硬校验（硬红灯）</strong>：Excel 公式报错/对账平不平、PPT 溢出/图片加载、Schema 校验。</li>
+            <li><strong>L3 受约束 LLM 取证（只亮黄灯）</strong>：不自由打 0~100 分，只按 Checklist 列缺陷并引用证据，程序按码表算分。</li>
+            <li><strong>L4 纯代码敲锤子</strong>：汇总生成只读 <code>verdict.json</code>（放行/警告/拒签 + Diff + 复现命令）。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3><span class="badge badge-blue">Q3</span> 硬发布门禁如何做到可靠、不误杀？</h3>
+          <ul>
+            <li><strong>红黄灯分层</strong>：🔴 硬拦只放 100% 确定性底线与明确回归；🟡 语义分波动与耗时微增只亮黄灯人工确认。</li>
+            <li><strong>影子模式（2~4 周）</strong>：新规则先只记录不拦截，对照人工评审统计误报率，持续 <code>&lt; 1%</code> 才晋升硬门禁。</li>
+            <li><strong>剥离 Infra 抖动</strong>：网关 502/超时等基础设施错误自动重试绝不误杀；边界失败重跑 k 次消抖。</li>
+            <li><strong>带审计例外放行</strong>：紧急情况允许负责人填理由签字设有效期 Override，记录入账复盘。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3><span class="badge badge-blue">Q4</span> 给评分器上质检，会变成 Judge Judge 套娃吗？</h3>
+          <ul>
+            <li><strong>绝不用 LLM 评 LLM</strong>！Probe（探针）本质是<strong>给评分器写软件单元测试</strong>，锚点是确定性真值（Ground Truth）。</li>
+            <li><strong>温度计类比</strong>：测温度计不需要第二支温度计，只需插进<strong>冰水（0°C）</strong>和<strong>沸水（100°C）</strong>。</li>
+            <li><strong>具体做法</strong>：已知 100% 好产物必须 <code>assert passed is True</code>；人为精准破坏一处的坏产物（改错金额、NULL 填 0、硬编码特判）必须 <code>assert passed is False</code>——全程只需普通 <code>assert</code>，套娃彻底终结。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 8: Modular Split Blueprint -->
+    <section id="split">
+      <div class="sec-head">
+        <div class="sec-tag">08 · Modular Architecture Split</div>
+        <h2 class="sec-title">平台能力分层拆分蓝图：薄内核 + 独立上层产品</h2>
+        <p class="sec-desc">避免将所有终局方向塞进单仓导致大泥球失控：底层收敛为 3 个共享内核，上层拆为 4 个独立演进的业务产品，仅靠 3 个标准契约解耦。</p>
+      </div>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 1060 300" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="display:block;max-width:1060px;margin:0 auto;">
+          <!-- Top Layer: 4 Products -->
+          <text x="530" y="22" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="700">上层业务产品层（独立项目 / 按需演进 / 零相互耦合）</text>
+
+          <rect x="20" y="38" width="240" height="86" rx="12" fill="rgba(56,189,248,0.12)" stroke="#38bdf8" stroke-width="1.5"/>
+          <text x="140" y="66" text-anchor="middle" fill="currentColor" font-size="14.5" font-weight="700">Octagon 横评台</text>
+          <text x="140" y="86" text-anchor="middle" fill="#38bdf8" font-size="11">保留在本项目</text>
+          <text x="140" y="106" text-anchor="middle" fill="#94a3b8" font-size="11">多Agent/多模型对比 · Gateway路由</text>
+
+          <rect x="280" y="38" width="240" height="86" rx="12" fill="rgba(129,140,248,0.12)" stroke="#818cf8" stroke-width="1.5"/>
+          <text x="400" y="66" text-anchor="middle" fill="currentColor" font-size="14.5" font-weight="700">Skill Studio</text>
+          <text x="400" y="86" text-anchor="middle" fill="#818cf8" font-size="11">从主仓拆出 · 归属 Blade Hub</text>
+          <text x="400" y="106" text-anchor="middle" fill="#94a3b8" font-size="11">行为Diff · 消融热力图 · 认证上架</text>
+
+          <rect x="540" y="38" width="240" height="86" rx="12" fill="rgba(52,211,153,0.12)" stroke="#34d399" stroke-width="1.5"/>
+          <text x="660" y="66" text-anchor="middle" fill="currentColor" font-size="14.5" font-weight="700">软件工厂 / CI 门禁</text>
+          <text x="660" y="86" text-anchor="middle" fill="#34d399" font-size="11">归属 LoopX / 研发平台</text>
+          <text x="660" y="106" text-anchor="middle" fill="#94a3b8" font-size="11">PR流水线 · 交接测试 · 事故棘轮</text>
+
+          <rect x="800" y="38" width="240" height="86" rx="12" fill="rgba(251,191,36,0.1)" stroke="#fbbf24" stroke-width="1.5"/>
+          <text x="920" y="66" text-anchor="middle" fill="currentColor" font-size="14.5" font-weight="700">下一代 Agent 工作台</text>
+          <text x="920" y="86" text-anchor="middle" fill="#fbbf24" font-size="11">归属 Blade OS / LoopX</text>
+          <text x="920" y="106" text-anchor="middle" fill="#94a3b8" font-size="11">分叉收件箱 · 声明图 · 信用审批</text>
+
+          <!-- Middle Contract Bus -->
+          <rect x="20" y="144" width="1020" height="36" rx="8" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-dasharray="5 3"/>
+          <text x="530" y="167" text-anchor="middle" fill="currentColor" font-size="13" font-weight="700">3 个标准边界契约：  ① RunSpec（跑什么）   ⇄   ② EvidenceBundle（证据包）   ⇄   ③ Verdict（判决书）</text>
+
+          <!-- Bottom Layer: 3 Shared Kernels -->
+          <text x="530" y="202" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="700">底层共享内核层（稳固 · 中立 · 高内聚）</text>
+
+          <rect x="20" y="214" width="320" height="74" rx="12" fill="rgba(148,163,184,0.08)" stroke="rgba(148,163,184,0.4)"/>
+          <text x="180" y="242" text-anchor="middle" fill="currentColor" font-size="14" font-weight="700">1. 执行与采集内核（octagon-runner）</text>
+          <text x="180" y="266" text-anchor="middle" fill="#94a3b8" font-size="11.5">7家Agent · Docker沙盒 · Wire/ATIF · 真实账单</text>
+
+          <rect x="370" y="214" width="320" height="74" rx="12" fill="rgba(148,163,184,0.08)" stroke="rgba(148,163,184,0.4)"/>
+          <text x="530" y="242" text-anchor="middle" fill="currentColor" font-size="14" font-weight="700">2. 裁决与评分内核（open-octagon-evals）</text>
+          <text x="530" y="266" text-anchor="middle" fill="#94a3b8" font-size="11.5">L1/L2硬校验 · L3受约束取证 · 只读 verdict.json</text>
+
+          <rect x="720" y="214" width="320" height="74" rx="12" fill="rgba(148,163,184,0.08)" stroke="rgba(148,163,184,0.4)"/>
+          <text x="880" y="242" text-anchor="middle" fill="currentColor" font-size="14" font-weight="700">3. 场景与探针资产库（representative-envs）</text>
+          <text x="880" y="266" text-anchor="middle" fill="#94a3b8" font-size="11.5">真实业务场景 · 验收脚本 · Probe 好/坏探针</text>
+        </svg>
+        <div class="diagram-caption">图 2：能力拆分架构 —— 底层 3 个内核保持薄而稳，上层 4 个业务产品通过 3 个标准契约独立演进</div>
+      </div>
+
+      <div class="callout">
+        <strong>拆分第一步建议：</strong> ① 先清理主仓冻结代码（<code>rubric_evolution/</code> 等）并暴露干净的 Run API 与只读 Verdict 投影；② 优先将已成“城中之城”的 <code>skill_eval/</code> 拆出为独立 <strong>Skill Studio</strong>（独立进程与 DB），通过 HTTP 调底层内核跑评测，彻底终结 SQLite 抢锁。
+      </div>
+    </section>
+
+    <div class="footer-quote">
+      <p>“不要把 Octagon 做成更大的跑分场，要把它做成整个 Blade 矩阵里唯一不信 Agent、敢说不、且记得每一次失败的验收公证处。”</p>
+      <small>OpenAgentOctagon Strategic Evolution · Generated 2026-12-18 · 配套完整文本见 docs/reports/261218-octagon-strategic-evolution.md</small>
+    </div>
+
+  </main>
+
+  <script>
+    function toggleTheme() {
+      const html = document.documentElement;
+      const btn = document.getElementById('themeBtn');
+      const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      html.setAttribute('data-theme', next);
+      btn.textContent = next === 'dark' ? '切换浅色' : '切换深色';
+    }
+
+    function switchTab(id, btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + id).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    // Active nav link highlight on scroll
+    const sections = Array.from(document.querySelectorAll('main section[id]'));
+    const navLinks = Array.from(document.querySelectorAll('.nav-links a'));
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + entry.target.id));
+        }
+      });
+    }, { rootMargin: '-25% 0px -65% 0px' });
+    sections.forEach(s => observer.observe(s));
+  </script>
+</body>
+</html>

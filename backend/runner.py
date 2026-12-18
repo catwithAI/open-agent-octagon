@@ -639,25 +639,6 @@ async def _run_attempt_inner(
         ended_at=_now_iso(),
         **stats,
     )
-    # Derived Judge evidence is valid only after the official score transaction
-    # commits. Collection remains fail-open and can be reconciled independently.
-    try:
-        from .rubric_evolution.collector import record_evaluation_outcome_sync
-
-        await asyncio.to_thread(
-            record_evaluation_outcome_sync,
-            db_path=state.db_path,
-            attempt_id=attempt_id,
-            scores=outcome.scores,
-            evaluation_manifest=outcome.evaluation_manifest,
-            metadata={"source": "runner"},
-        )
-    except Exception:
-        logger.exception(
-            "rubric judge record collection failed after score commit attempt=%s",
-            attempt_id,
-        )
-
     try:
         from .experiments.leader import consume_score_outbox
 

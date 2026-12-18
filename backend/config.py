@@ -106,15 +106,28 @@ class OctagonSection(BaseModel):
         "metadata"
     )
     research_launch_stagger_ms: int = Field(default=300, ge=0, le=5000)
-    # Rubric Evolution is a production-derived loop but remains opt-in until an
-    # environment has a human-registered active Rubric and provider credentials.
-    rubric_evolution_enabled: bool = False
-    rubric_evolution_scan_interval_seconds: int = Field(default=300, ge=10, le=86400)
-    rubric_evolution_environment_threshold: int = Field(default=10, ge=1, le=10000)
-    rubric_evolution_cross_environment_threshold: int = Field(default=100, ge=1, le=100000)
-    rubric_evolution_process_threshold: int = Field(default=10, ge=1, le=10000)
-    rubric_evolution_association_threshold: int = Field(default=100, ge=1, le=100000)
-    rubric_evolution_overlap_ratio: float = Field(default=0.25, ge=0, le=0.5)
+    # DEPRECATED no-op (audit decision D1): `rubric_evolution` runtime hooks
+    # were detached from the main repository. These fields are kept only so
+    # legacy `octagon.yaml` files still parse; values have no runtime effect.
+    rubric_evolution_enabled: bool = Field(default=False, deprecated=True)
+    rubric_evolution_scan_interval_seconds: int = Field(
+        default=300, ge=10, le=86400, deprecated=True
+    )
+    rubric_evolution_environment_threshold: int = Field(
+        default=10, ge=1, le=10000, deprecated=True
+    )
+    rubric_evolution_cross_environment_threshold: int = Field(
+        default=100, ge=1, le=100000, deprecated=True
+    )
+    rubric_evolution_process_threshold: int = Field(
+        default=10, ge=1, le=10000, deprecated=True
+    )
+    rubric_evolution_association_threshold: int = Field(
+        default=100, ge=1, le=100000, deprecated=True
+    )
+    rubric_evolution_overlap_ratio: float = Field(
+        default=0.25, ge=0, le=0.5, deprecated=True
+    )
     # 磁盘护栏：可用空间低于该值就不再启动新 attempt。0 = 关闭。
     # 2026-09-18 的横评在第 336 个 attempt 处把盘写到 0 字节，之后连 stop 都
     # 失败（写状态也要落盘）；护栏的意义是永远不走到那一步。
@@ -436,6 +449,12 @@ class SkillEvalLimits(BaseModel):
 
 
 class SkillEvalSection(BaseModel):
+    # Skill Eval may live in its own SQLite file so it never competes with
+    # Octagon's execution/scoring writer lock. ``None`` resolves to the
+    # isolated ``<data_path>/skill_eval.db`` (or the legacy ``octagon.db``
+    # when only that database exists). Explicitly point this at octagon.db
+    # to preserve single-database deployments.
+    db_path: str | None = None
     # Asset editing stays available; this switch only gates agent execution.
     enabled: bool = False
     catalog_roots: list[Path] = Field(default_factory=list)
@@ -455,6 +474,10 @@ class SkillEvalSection(BaseModel):
     idle_session_retention_seconds: int | None = Field(default=None, gt=0)
     lease_seconds: int = Field(default=60, gt=0)
     recovery_poll_seconds: int = Field(default=5, gt=0)
+
+
+# Backward-compatible alias for callers using the conceptual config name.
+SkillEvalConfig = SkillEvalSection
 
 
 class Settings(BaseModel):
@@ -485,6 +508,11 @@ def _load_yaml(path: Path) -> dict[str, Any]:
 
 
 def _apply_env_overrides(data: dict[str, Any]) -> dict[str, Any]:
+    skill_eval = dict(data.get("skill_eval") or {})
+    if v := os.environ.get("OCTAGON_SKILL_EVAL_DB_PATH"):
+        skill_eval["db_path"] = v
+    data["skill_eval"] = skill_eval
+
     octagon = dict(data.get("octagon") or {})
     if v := os.environ.get("OCTAGON_DATA_PATH"):
         octagon["data_path"] = v
@@ -652,6 +680,37 @@ def _log_settings(settings: Settings) -> None:
         },
     }
     logger.info("octagon settings: %s", safe)
+
+
+def resolve_skill_eval_db_path(cfg: Settings | SkillEvalSection) -> Path:
+    """Resolve the SQLite path used by Skill Eval.
+
+    Resolution order:
+    1. Explicit ``skill_eval.db_path`` (or ``OCTAGON_SKILL_EVAL_DB_PATH``);
+    2. ``<data_path>/skill_eval.db`` for new deployments or once that file
+       exists;
+    3. Legacy ``<data_path>/octagon.db`` when it is the only database present,
+       preserving existing single-DB installations without manual config.
+
+    Passing ``db_path: <data_path>/octagon.db`` explicitly always keeps the
+    legacy shared database behavior.
+    """
+    if isinstance(cfg, SkillEvalSection):
+        skill_eval = cfg
+        data_path = Path("./data")
+    else:
+        skill_eval = cfg.skill_eval
+        data_path = Path(cfg.octagon.data_path)
+
+    explicit = skill_eval.db_path
+    if explicit is not None and str(explicit).strip():
+        return Path(explicit)
+
+    isolated = data_path / "skill_eval.db"
+    legacy = data_path / "octagon.db"
+    if isolated.exists() or not legacy.is_file():
+        return isolated
+    return legacy
 
 
 def resolve_management_key(settings: Settings) -> str | None:

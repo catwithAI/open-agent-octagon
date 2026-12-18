@@ -25,6 +25,7 @@ from .recovery import schedule_pending_blade_cleanup, schedule_startup_recovery
 from .research_api import register_routes as register_research_routes
 from .decision_fork import register_routes as register_decision_fork_routes
 from .selfcheck import register_routes as register_selfcheck_routes
+from .verdict import register_verdict_routes
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +82,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from .skill_eval.runs import RunService
 
     skill_limits = Limits(**cfg.skill_eval.limits.model_dump())
-    skill_service = RunService(resolve_db_path(cfg.octagon.data_path), cfg.octagon.data_path,
+    skill_service = RunService(__import__("backend.config", fromlist=["resolve_skill_eval_db_path"]).resolve_skill_eval_db_path(cfg), cfg.octagon.data_path,
         limits=skill_limits, input_max_bytes=cfg.skill_eval.input_max_bytes, text_edit_max_bytes=cfg.skill_eval.text_edit_max_bytes, settings=cfg)
     skill_capabilities = Capabilities(cfg,service=skill_service)
 
@@ -107,31 +108,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "；".join(f"{k}（{v}）" for k, v in BACKGROUND_WORK_SKIPPED.items()),
             )
         if not display_only:
-            # Pre-executor releases could activate model-generated Product Rubrics
-            # while official scoring still ran the native environment scorer. Repair
-            # those pointers before any Run can freeze an invalid version, even when
-            # the evolution scheduler is disabled on this deployment.
-            from .rubric_evolution.cross_layer import (
-                reconcile_unversioned_process_evidence_sync,
-            )
-            from .rubric_evolution.store import reconcile_unexecutable_active_rubrics_sync
-
-            repaired_rubrics = reconcile_unexecutable_active_rubrics_sync(
-                resolve_db_path(cfg.octagon.data_path)
-            )
-            if repaired_rubrics:
-                logger.error(
-                    "quarantined unexecutable Active Product Rubrics: %s",
-                    repaired_rubrics,
-                )
-            repaired_process_evidence = reconcile_unversioned_process_evidence_sync(
-                resolve_db_path(cfg.octagon.data_path)
-            )
-            if any(repaired_process_evidence.values()):
-                logger.error(
-                    "quarantined Process/Association evidence without version provenance: %s",
-                    repaired_process_evidence,
-                )
             synced = sync_blade_skills(cfg.octagon.envs_path, cfg.blade.skills_path)
             logger.info("synced blade skills: %s", synced)
         runtime_state.bind(
@@ -264,82 +240,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
             )
             logger.info("deadline sweeper scheduled")
-        if cfg.octagon.rubric_evolution_enabled and not display_only:
-            import asyncio as _asyncio_rubric
-
-            from .analysis.providers import configured_analysis_provider
-            from .rubric_evolution.bootstrap import bootstrap_environment_rubrics_sync
-            from .rubric_evolution.cross_layer import (
-                backfill_process_analysis_artifacts_sync,
-                register_process_rubric_v1_sync,
-            )
-            from .rubric_evolution.scheduler import run_scheduler_loop
-
-            process_rubric_version = register_process_rubric_v1_sync(
-                resolve_db_path(cfg.octagon.data_path)
-            )
-            logger.info("active Process Rubric: %s", process_rubric_version)
-            bootstrap_results = bootstrap_environment_rubrics_sync(
-                db_path=resolve_db_path(cfg.octagon.data_path),
-                envs=app.state.envs,
-            )
-            registered = [item for item in bootstrap_results if item.status == "registered"]
-            if registered:
-                logger.info(
-                    "bootstrapped %d active rubric(s) from environment judge contracts: %s",
-                    len(registered),
-                    [item.env_name for item in registered],
-                )
-
-            async def _backfill_cross_layer_records() -> None:
-                try:
-                    result = await _asyncio_rubric.to_thread(
-                        backfill_process_analysis_artifacts_sync,
-                        db_path=resolve_db_path(cfg.octagon.data_path),
-                        data_path=cfg.octagon.data_path,
-                    )
-                    logger.info("cross-layer analysis backfill completed: %s", result)
-                except Exception:
-                    logger.exception("cross-layer analysis backfill failed")
-
-            runtime_state.get().active_tasks.setdefault(
-                "rubric:cross-layer-backfill", []
-            ).append(_asyncio_rubric.create_task(
-                _backfill_cross_layer_records(),
-                name="rubric-cross-layer-backfill",
-            ))
-
-            app.state.rubric_evolution_stop = _asyncio_rubric.Event()
-            runtime_state.get().active_tasks.setdefault(
-                "rubric:evolution", []
-            ).append(
-                _asyncio_rubric.create_task(
-                    run_scheduler_loop(
-                        db_path=resolve_db_path(cfg.octagon.data_path),
-                        data_path=cfg.octagon.data_path,
-                        provider=configured_analysis_provider(cfg.insights),
-                        stop_event=app.state.rubric_evolution_stop,
-                        interval_seconds=(
-                            cfg.octagon.rubric_evolution_scan_interval_seconds
-                        ),
-                        environment_threshold=(
-                            cfg.octagon.rubric_evolution_environment_threshold
-                        ),
-                        cross_environment_threshold=(
-                            cfg.octagon.rubric_evolution_cross_environment_threshold
-                        ),
-                        process_threshold=(
-                            cfg.octagon.rubric_evolution_process_threshold
-                        ),
-                        association_threshold=(
-                            cfg.octagon.rubric_evolution_association_threshold
-                        ),
-                        overlap_ratio=cfg.octagon.rubric_evolution_overlap_ratio,
-                    ),
-                    name="rubric-evolution-scheduler",
-                )
-            )
-            logger.info("rubric evolution scheduler scheduled")
         # wire 观测的落盘状态收敛：与上面的 attempt 级恢复正交，
         # 只处理 in-progress wire manifest，失败不影响启动。
         #
@@ -634,6 +534,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_research_routes(app)
     register_decision_fork_routes(app)
     register_selfcheck_routes(app)
+    register_verdict_routes(app)
     register_skill_eval_routes(app,skill_service,SkillCatalog(cfg.skill_eval.catalog_roots,skill_limits),skill_capabilities)
     register_skill_run_routes(app,skill_service,skill_capabilities)
 
