@@ -1,12 +1,13 @@
 import type { Verdict } from '../../api/types';
 import { Badge } from '../Badges';
-import { EmptyState, ErrorNotice, LoadingState } from '../StateMessage';
+import { Notice, EmptyState, ErrorNotice, LoadingState } from '../StateMessage';
 import {
   checkStatusLabel,
   formatCost,
   formatDuration,
+  isRunningStatus,
+  normalizeStatus,
   statusTone,
-  verdictLabel,
   verdictTone,
 } from '../../lib/format';
 
@@ -14,6 +15,61 @@ interface VerdictTabProps {
   verdict: Verdict | null;
   loading: boolean;
   error: string | null;
+  attemptStatus?: string;
+}
+
+const DECISION_TITLES: Record<string, string> = {
+  pass: '通过 (PASS)',
+  warn: '需关注 (WARN)',
+  block: '未通过 (BLOCK)',
+  infra_error: '环境异常 (INFRA_ERROR)',
+};
+
+function decisionTitle(decision: string | undefined | null): string {
+  const normalized = normalizeStatus(decision ?? '');
+  return DECISION_TITLES[normalized] ?? (normalized ? normalized.toUpperCase() : 'UNKNOWN');
+}
+
+/**
+ * Gate ids come from the verdict contract; showing the raw id next to a plain
+ * Chinese label keeps the report readable without losing traceability.
+ */
+const GATE_LABELS: Record<string, string> = {
+  execution_completed: '执行完成',
+  runtime_artifact_readable: '产物与轨迹可读',
+  security_veto: '安全检查',
+  model_integrity: '模型一致性',
+};
+
+function gateLabel(id: string): string | null {
+  if (GATE_LABELS[id]) return GATE_LABELS[id];
+  const tail = id.split('.').pop() ?? id;
+  return GATE_LABELS[tail] ?? null;
+}
+
+interface HumanizedReason {
+  text: string;
+  raw: string | null;
+}
+
+const REASON_RULES: Array<{ match: RegExp; text: string }> = [
+  {
+    match: /hard gate failed without probe certification/i,
+    text: '存在未通过的检查项（暂未经过探针校验）',
+  },
+  { match: /execution_completed/i, text: '执行尚未完成或已中止' },
+  { match: /all hard gates passed/i, text: '所有硬性检查均已通过' },
+  { match: /probe certification|probe_certified/i, text: '部分检查项缺少探针校验' },
+];
+
+/** Turn the English decision_reason into plain Chinese when it is a known phrase. */
+function humanizeReason(reason: string | undefined | null): HumanizedReason {
+  const raw = (reason ?? '').trim();
+  if (!raw) return { text: '未记录评测理由。', raw: null };
+  for (const rule of REASON_RULES) {
+    if (rule.match.test(raw)) return { text: rule.text, raw };
+  }
+  return { text: raw, raw: null };
 }
 
 function severityTone(severity: string): 'block' | 'warn' | 'neutral' {
@@ -30,16 +86,25 @@ function priorityTone(priority: string): 'block' | 'warn' | 'neutral' {
   return 'neutral';
 }
 
-export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
-  if (loading && !verdict) return <LoadingState label="正在生成判决…" />;
+export function VerdictTab({ verdict, loading, error, attemptStatus }: VerdictTabProps) {
+  // An in-flight attempt has no meaningful verdict yet: never surface a
+  // premature hard-gate WARN while execution is still running.
+  if (isRunningStatus(attemptStatus ?? '')) {
+    return (
+      <section className="panel" data-testid="verdict-pending">
+        <div className="card-head">
+          <h2 className="card-title">评测结果</h2>
+          <Badge tone="running">执行中</Badge>
+        </div>
+        <Notice tone="neutral">任务正在执行中，完成后将自动生成评测结果。</Notice>
+      </section>
+    );
+  }
+
+  if (loading && !verdict) return <LoadingState label="正在加载评测结果…" />;
   if (error && !verdict) return <ErrorNotice message={error} />;
   if (!verdict) {
-    return (
-      <EmptyState
-        title="判决不可用"
-        detail="该 Attempt 尚未生成判决。"
-      />
-    );
+    return <EmptyState title="评测结果不可用" detail="该 Attempt 尚未生成评测结果。" />;
   }
 
   const tone = verdictTone(verdict.decision);
@@ -47,15 +112,19 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
   const softFindings = verdict.soft_findings ?? [];
   const requestedChanges = verdict.requested_changes ?? [];
   const diff = verdict.diff_vs_baseline;
+  const reason = humanizeReason(verdict.decision_reason);
 
   return (
     <div className="stack-sm">
-      <section className={`verdict-banner verdict-${tone}`} aria-label="判决结论">
+      <section className={`verdict-banner verdict-${tone}`} aria-label="评测结论">
         <div className="verdict-main">
           <span className="verdict-word" data-testid="verdict-decision">
-            {verdictLabel(verdict.decision)}
+            {decisionTitle(verdict.decision)}
           </span>
-          <p className="verdict-reason">{verdict.decision_reason || '未记录判决理由。'}</p>
+          <p className="verdict-reason">{reason.text}</p>
+          {reason.raw ? (
+            <p className="verdict-reason-raw small muted mono">{reason.raw}</p>
+          ) : null}
         </div>
         <div className="verdict-meta">
           <span className="small muted mono" title={verdict.verdict_id}>
@@ -67,45 +136,57 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
 
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">L1/L2 硬门禁</h2>
+          <h2 className="card-title">基础与硬性检查</h2>
           <Badge tone="neutral">{hardGates.length}</Badge>
         </div>
         {hardGates.length === 0 ? (
-          <p className="small muted">该 Attempt 未生成硬门禁。</p>
+          <p className="small muted">该 Attempt 未生成硬性检查项。</p>
         ) : (
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
-                  <th>门禁</th>
+                  <th>检查项</th>
                   <th>层级</th>
                   <th>状态</th>
-                  <th>探针认证</th>
+                  <th>探针校验</th>
                   <th>详情</th>
                 </tr>
               </thead>
               <tbody>
-                {hardGates.map((gate) => (
-                  <tr key={gate.id}>
-                    <td className="mono">{gate.id}</td>
-                    <td>
-                      <Badge tone="neutral">{gate.layer}</Badge>
-                    </td>
-                    <td>
-                      <Badge tone={statusTone(gate.status)}>
-                        {checkStatusLabel(gate.status)}
-                      </Badge>
-                    </td>
-                    <td>
-                      {gate.probe_certified ? (
-                        <Badge tone="ok">probe_certified</Badge>
-                      ) : (
-                        <Badge tone="neutral">未认证</Badge>
-                      )}
-                    </td>
-                    <td className="small">{gate.detail ?? '—'}</td>
-                  </tr>
-                ))}
+                {hardGates.map((gate) => {
+                  const label = gateLabel(gate.id);
+                  return (
+                    <tr key={gate.id}>
+                      <td>
+                        {label ? (
+                          <span className="gate-name">
+                            <span>{label}</span>
+                            <span className="small muted mono">{gate.id}</span>
+                          </span>
+                        ) : (
+                          <span className="mono">{gate.id}</span>
+                        )}
+                      </td>
+                      <td>
+                        <Badge tone="neutral">{gate.layer}</Badge>
+                      </td>
+                      <td>
+                        <Badge tone={statusTone(gate.status)}>
+                          {checkStatusLabel(gate.status)}
+                        </Badge>
+                      </td>
+                      <td>
+                        {gate.probe_certified ? (
+                          <Badge tone="ok">探针已校验</Badge>
+                        ) : (
+                          <span className="small muted">—</span>
+                        )}
+                      </td>
+                      <td className="small">{gate.detail ?? '—'}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -114,11 +195,11 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
 
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">L3 软发现</h2>
+          <h2 className="card-title">质量与维度评估</h2>
           <Badge tone="neutral">{softFindings.length}</Badge>
         </div>
         {softFindings.length === 0 ? (
-          <p className="small muted">暂无软发现。</p>
+          <p className="small muted">暂无质量与维度发现。</p>
         ) : (
           <ul className="finding-list">
             {softFindings.map((finding) => (
@@ -173,7 +254,7 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
       {diff ? (
         <section className="panel">
           <div className="card-head">
-            <h2 className="card-title">基线对比</h2>
+            <h2 className="card-title">与基线对比</h2>
             <span className="small muted mono">{diff.baseline_verdict_id}</span>
           </div>
           <div className="change-grid">

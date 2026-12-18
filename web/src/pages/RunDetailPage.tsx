@@ -18,14 +18,14 @@ import { ArtifactsTab } from '../components/run/ArtifactsTab';
 import { ContractsTab } from '../components/run/ContractsTab';
 import { isRunningStatus } from '../lib/format';
 
-type TabId = 'verdict' | 'trace' | 'wire' | 'artifacts' | 'contracts';
+type TabId = 'trace' | 'verdict' | 'artifacts' | 'wire' | 'contracts';
 
 const TABS: Array<{ id: TabId; label: string }> = [
-  { id: 'verdict', label: '判决书 (Verdict)' },
-  { id: 'trace', label: '轨迹与实时流' },
-  { id: 'wire', label: 'Wire 抓包' },
+  { id: 'trace', label: '执行过程' },
+  { id: 'verdict', label: '评测结果' },
   { id: 'artifacts', label: '产物文件' },
-  { id: 'contracts', label: '契约原文 (JSON)' },
+  { id: 'wire', label: 'Wire 抓包' },
+  { id: 'contracts', label: '契约原文' },
 ];
 
 export function RunDetailPage() {
@@ -37,7 +37,8 @@ export function RunDetailPage() {
   const [runError, setRunError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabId>('verdict');
+  // null = follow the status-derived default; set once the user clicks a tab.
+  const [manualTab, setManualTab] = useState<TabId | null>(null);
 
   const [evidence, setEvidence] = useState<EvidenceBundle | null>(null);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
@@ -83,6 +84,15 @@ export function RunDetailPage() {
   const selectedAttempt =
     attempts.find((attempt) => attempt.id === selectedAttemptId) ?? undefined;
   const attemptStatus = selectedAttempt?.status ?? run?.status ?? 'unknown';
+  const agentName =
+    evidence?.provenance?.agent ?? selectedAttempt?.agent ?? run?.agent ?? '';
+  const defaultTab: TabId = isRunningStatus(attemptStatus) ? 'trace' : 'verdict';
+  const tab: TabId = manualTab ?? defaultTab;
+
+  // A different attempt gets its own default tab; a manual choice is not carried over.
+  useEffect(() => {
+    setManualTab(null);
+  }, [selectedAttemptId]);
 
   useEffect(() => {
     let active = true;
@@ -218,7 +228,7 @@ export function RunDetailPage() {
             role="tab"
             aria-selected={tab === item.id}
             className={`tab ${tab === item.id ? 'is-active' : ''}`}
-            onClick={() => setTab(item.id)}
+            onClick={() => setManualTab(item.id)}
           >
             {item.label}
           </button>
@@ -232,7 +242,12 @@ export function RunDetailPage() {
         data-testid="tab-panel"
       >
         {tab === 'verdict' ? (
-          <VerdictTab verdict={verdict} loading={contractsLoading} error={verdictError} />
+          <VerdictTab
+            verdict={verdict}
+            loading={contractsLoading}
+            error={verdictError}
+            attemptStatus={attemptStatus}
+          />
         ) : null}
 
         {tab === 'trace' ? (
@@ -252,6 +267,7 @@ export function RunDetailPage() {
             <WireTab
               runId={runId}
               attemptId={selectedAttemptId}
+              agentName={agentName}
               wireSummary={evidence?.evidence?.wire_summary ?? evidence?.wire_summary}
             />
           ) : (

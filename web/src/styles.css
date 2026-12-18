@@ -1108,6 +1108,244 @@ select.input {
   gap: 5px;
 }
 
+/* Execution stream (ATIF + live events) -------------------------------- */
+
+.exec-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.exec-step {
+  padding: 13px 15px;
+  border: var(--b);
+  border-radius: 10px;
+  background: var(--sf);
+}
+
+.exec-step-compact {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.exec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.role-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.role-user {
+  background: var(--acs);
+  color: var(--ac);
+}
+
+.role-assistant {
+  background: var(--oks);
+  color: var(--ok);
+}
+
+.role-tool {
+  background: var(--s3);
+  color: var(--tx2);
+}
+
+.role-system {
+  background: var(--s2);
+  color: var(--mu);
+}
+
+.model-chip {
+  padding: 1px 7px;
+  border: var(--b);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--mu);
+}
+
+.exec-step-id {
+  margin-left: auto;
+}
+
+.exec-prose {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--tx);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.exec-details {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--bd);
+}
+
+.exec-details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--mu);
+  user-select: none;
+}
+
+.exec-details > summary:hover {
+  color: var(--tx2);
+}
+
+.exec-thinking {
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: var(--s2);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--tx2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tool-call-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: var(--b);
+  border-left: 3px solid var(--bd2);
+  border-radius: 8px;
+  background: var(--s2);
+}
+
+.tool-call-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tool-call-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--fa);
+}
+
+.tool-call-name {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.tool-call-body {
+  margin-top: 8px;
+}
+
+.milestone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding: 8px 12px;
+  background: var(--s2);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--mu);
+}
+
+.milestone-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ac);
+}
+
+.live-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ok);
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: live-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.raw-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.raw-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.raw-event {
+  padding: 6px 8px;
+  border: var(--b);
+  border-radius: 7px;
+  background: var(--s2);
+}
+
+.raw-event summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.raw-event-kind {
+  font-size: 11.5px;
+}
+
+.raw-event .json-view {
+  margin-top: 8px;
+}
+
+.gate-name {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.verdict-reason-raw {
+  margin-top: 2px;
+  opacity: 0.75;
+}
+
 /* Artifacts ------------------------------------------------------------- */
 
 .artifacts {

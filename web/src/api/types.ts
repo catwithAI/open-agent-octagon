@@ -84,6 +84,7 @@ export interface RunDetail extends RunSummary {
 
 export interface WireSummary {
   coverage: string;
+  manifest_status?: string | null;
   claims_checked: number;
   unverified_claims: number;
   security_events: Array<Record<string, unknown>>;
@@ -204,6 +205,22 @@ export interface AtifStep {
     results?: Array<Record<string, unknown>>;
   } | null;
   metrics?: Record<string, unknown> | null;
+  [key: string]: unknown;
+}
+
+export interface AttemptEvent {
+  kind?: string;
+  type?: string;
+  seq?: number;
+  timestamp?: string;
+  ts?: string | number;
+  source?: string;
+  raw?: {
+    type?: string;
+    payload?: Record<string, unknown>;
+    [key: string]: unknown;
+  };
+  payload?: Record<string, unknown>;
   [key: string]: unknown;
 }
 

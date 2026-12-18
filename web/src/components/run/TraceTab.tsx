@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
-import { describeError, getAtif } from '../../api/client';
-import type { AtifPayload, AtifStep } from '../../api/types';
+import { useEffect, useMemo, useState } from 'react';
+import { describeError, getAtif, getAttemptEvents } from '../../api/client';
+import type { AtifPayload, AtifStep, AttemptEvent } from '../../api/types';
 import { Badge } from '../Badges';
 import { JsonView } from '../JsonView';
 import { EmptyState, ErrorNotice, LoadingState, Notice } from '../StateMessage';
-import { extractSteps, isRunningStatus, messageText, prettyJson } from '../../lib/format';
+import { extractSteps, formatTime, isRunningStatus, messageText } from '../../lib/format';
 
 interface TraceTabProps {
   runId: string;
@@ -12,35 +12,398 @@ interface TraceTabProps {
   attemptStatus: string;
 }
 
-interface LiveEvent {
-  name: string;
-  data: string;
-  at: string;
+type JsonRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as JsonRecord)
+    : null;
 }
 
-function payloadPreview(raw: string): string {
+function firstString(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return '';
+}
+
+function asNumberish(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Event stream aggregation
+// ---------------------------------------------------------------------------
+
+function eventKind(event: AttemptEvent): string {
+  return firstString(event.kind, event.raw?.type, event.type);
+}
+
+function eventPayload(event: AttemptEvent): JsonRecord {
+  return asRecord(event.raw?.payload) ?? asRecord(event.payload) ?? {};
+}
+
+function eventTimestamp(event: AttemptEvent): string {
+  const payload = eventPayload(event);
+  const stamp = firstString(
+    event.timestamp,
+    event.ts,
+    payload.timestamp,
+    payload.ts,
+    event.raw?.timestamp,
+  );
+  if (!stamp) return '';
+  const formatted = formatTime(stamp);
+  return formatted === '—' ? '' : formatted;
+}
+
+type StreamItem =
+  | { key: string; kind: 'assistant'; text: string; turnId: string; at: string }
+  | { key: string; kind: 'thinking'; text: string; turnId: string; at: string }
+  | {
+      key: string;
+      kind: 'tool';
+      callId: string;
+      name: string;
+      displayName: string;
+      args: string;
+      at: string;
+    }
+  | { key: string; kind: 'compaction'; tokensBefore: number | null; at: string };
+
+/**
+ * Fold Blade Agent / CLI events into readable timeline items:
+ * consecutive content deltas become one prose card, consecutive thinking deltas
+ * one collapsible card, streamed tool_call fragments one tool card per call id.
+ * Housekeeping events (log:retract, turn:snapshot, …) never reach this view.
+ */
+function aggregateEvents(events: AttemptEvent[]): StreamItem[] {
+  const items: StreamItem[] = [];
+  const tools = new Map<string, Extract<StreamItem, { kind: 'tool' }>>();
+  let ordinal = 0;
+
+  const appendText = (kind: 'assistant' | 'thinking', text: string, turnId: string, at: string) => {
+    if (!text) return;
+    const last = items[items.length - 1];
+    if (
+      last &&
+      last.kind === kind &&
+      (!turnId || !last.turnId || last.turnId === turnId)
+    ) {
+      last.text += text;
+      if (!last.turnId && turnId) last.turnId = turnId;
+      return;
+    }
+    items.push({ key: `${kind}-${ordinal++}`, kind, text, turnId, at });
+  };
+
+  for (const event of events) {
+    const kind = eventKind(event);
+    if (!kind) continue;
+    const payload = eventPayload(event);
+    const turnId = firstString(payload.turn_id, payload.turnId);
+    const at = eventTimestamp(event);
+
+    if (kind === 'llm:content:delta') {
+      appendText(
+        'assistant',
+        firstString(payload.content, payload.text, payload.delta),
+        turnId,
+        at,
+      );
+      continue;
+    }
+
+    if (kind.includes('thinking') || kind.includes('reasoning')) {
+      appendText(
+        'thinking',
+        firstString(payload.content, payload.text, payload.delta),
+        turnId,
+        at,
+      );
+      continue;
+    }
+
+    if (kind === 'llm:tool_call:created') {
+      const callId = firstString(payload.id, payload.tool_call_id, payload.call_id);
+      const fn = asRecord(payload.function);
+      const name = firstString(fn?.name, payload.name, payload.tool_name);
+      const displayName = firstString(payload.display_name, payload.displayName);
+      const fragment = firstString(
+        fn?.arguments,
+        payload.arguments,
+        payload.arguments_delta,
+      );
+      const existing = callId ? tools.get(callId) : undefined;
+      if (existing) {
+        existing.args += fragment;
+        if (!existing.name) existing.name = name;
+        if (!existing.displayName) existing.displayName = displayName;
+      } else {
+        const item: StreamItem = {
+          key: `tool-${callId || ordinal++}`,
+          kind: 'tool',
+          callId,
+          name,
+          displayName,
+          args: fragment,
+          at,
+        };
+        if (callId) tools.set(callId, item);
+        items.push(item);
+      }
+      continue;
+    }
+
+    if (kind === 'compaction:start') {
+      items.push({
+        key: `compaction-${ordinal++}`,
+        kind: 'compaction',
+        tokensBefore: asNumberish(payload.tokens_before ?? payload.tokensBefore),
+        at,
+      });
+      continue;
+    }
+  }
+
+  return items;
+}
+
+// ---------------------------------------------------------------------------
+// Shared presentation
+// ---------------------------------------------------------------------------
+
+function ArgumentView({ value }: { value: unknown }) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    try {
+      return <JsonView value={JSON.parse(trimmed) as unknown} />;
+    } catch {
+      return <pre className="code-block">{value}</pre>;
+    }
+  }
+  return <JsonView value={value} />;
+}
+
+function resultContent(result: JsonRecord): string {
+  const raw = result.content ?? result.output ?? result.text ?? result.result ?? result.observation;
+  if (typeof raw === 'string') return raw;
+  if (raw === undefined || raw === null) return '';
   try {
-    return prettyJson(JSON.parse(raw));
+    return JSON.stringify(raw, null, 2) ?? '';
   } catch {
-    return raw;
+    return String(raw);
   }
 }
 
-function stepPreview(step: AtifStep): string {
-  const text = messageText(step.message).replace(/\s+/g, ' ').trim();
-  if (text) return text.slice(0, 160);
-  const calls = step.tool_calls?.length ?? 0;
-  if (calls > 0) return `${calls} 次工具调用`;
-  return '无消息';
+/** ATIF role → plain Chinese speaker label. */
+function stepRole(step: AtifStep): { label: string; className: string } {
+  const source = firstString(step.source).toLowerCase();
+  if (source.includes('user') || source.includes('human')) {
+    return { label: '用户', className: 'role-user' };
+  }
+  if (
+    source.includes('tool') ||
+    source.includes('observation') ||
+    source.includes('function') ||
+    source.includes('result')
+  ) {
+    return { label: '工具', className: 'role-tool' };
+  }
+  if (source.includes('system')) {
+    return { label: '系统', className: 'role-system' };
+  }
+  return { label: '助手', className: 'role-assistant' };
 }
+
+function findResult(
+  call: JsonRecord,
+  results: JsonRecord[],
+  index: number,
+): JsonRecord | undefined {
+  const callId = firstString(call.id, call.tool_call_id, call.call_id);
+  if (callId) {
+    const match = results.find(
+      (result) =>
+        firstString(result.tool_call_id, result.call_id, result.id) === callId,
+    );
+    if (match) return match;
+  }
+  return results[index];
+}
+
+function ToolCallCard({
+  call,
+  result,
+  label,
+  name,
+  args,
+}: {
+  call?: JsonRecord;
+  result?: JsonRecord;
+  label: string;
+  name: string;
+  args: unknown;
+}) {
+  const content = result ? resultContent(result) : '';
+  return (
+    <div className="tool-call-card">
+      <div className="tool-call-head">
+        <span className="tool-call-label">{label}</span>
+        <span className="mono tool-call-name">{name || '未知工具'}</span>
+        {call && typeof call.id === 'string' ? (
+          <span className="small muted mono">{call.id}</span>
+        ) : null}
+      </div>
+      {args !== undefined && args !== null && args !== '' ? (
+        <details className="exec-details">
+          <summary>参数</summary>
+          <div className="tool-call-body">
+            <ArgumentView value={args} />
+          </div>
+        </details>
+      ) : null}
+      {content ? (
+        <details className="exec-details">
+          <summary>观测结果</summary>
+          <div className="exec-thinking">{content}</div>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+function StepCard({ step, index }: { step: AtifStep; index: number }) {
+  const role = stepRole(step);
+  const text = messageText(step.message).trim();
+  const reasoning =
+    typeof step.reasoning_content === 'string' ? step.reasoning_content.trim() : '';
+  const modelName = firstString(step.model_name);
+  const timestamp = firstString(step.timestamp);
+  const calls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
+  const rawResults = step.observation?.results;
+  const results = Array.isArray(rawResults)
+    ? rawResults.map((item) => asRecord(item)).filter((item): item is JsonRecord => item !== null)
+    : [];
+
+  return (
+    <article className="exec-step">
+      <header className="exec-head">
+        <span className={`role-chip ${role.className}`}>{role.label}</span>
+        {timestamp ? (
+          <span className="small muted">{formatTime(timestamp)}</span>
+        ) : null}
+        {modelName ? (
+          <span className="model-chip mono" title={modelName}>
+            {modelName}
+          </span>
+        ) : null}
+        <span className="small muted mono exec-step-id">#{step.step_id ?? index + 1}</span>
+      </header>
+
+      {text ? <p className="exec-prose">{text}</p> : null}
+
+      {reasoning ? (
+        <details className="exec-details">
+          <summary>思考过程</summary>
+          <div className="exec-thinking">{reasoning}</div>
+        </details>
+      ) : null}
+
+      {calls.map((rawCall, callIndex) => {
+        const call = asRecord(rawCall) ?? {};
+        const fn = asRecord(call.function);
+        const name = firstString(fn?.name, call.name, call.tool_name, call.tool);
+        const args = fn?.arguments ?? call.arguments ?? call.input ?? call.parameters;
+        return (
+          <ToolCallCard
+            key={`${firstString(call.id, call.tool_call_id) || callIndex}`}
+            call={call}
+            result={findResult(call, results, callIndex)}
+            label="工具调用"
+            name={name}
+            args={args}
+          />
+        );
+      })}
+
+      {calls.length === 0 && results.length > 0 ? (
+        <details className="exec-details">
+          <summary>观测结果</summary>
+          <div className="exec-thinking">
+            {results.map((result) => resultContent(result)).filter(Boolean).join('\n\n')}
+          </div>
+        </details>
+      ) : null}
+    </article>
+  );
+}
+
+function EventStreamItem({ item }: { item: StreamItem }) {
+  if (item.kind === 'assistant') {
+    return (
+      <article className="exec-step">
+        <header className="exec-head">
+          <span className="role-chip role-assistant">助手</span>
+          {item.at ? <span className="small muted">{item.at}</span> : null}
+        </header>
+        <p className="exec-prose">{item.text}</p>
+      </article>
+    );
+  }
+
+  if (item.kind === 'thinking') {
+    return (
+      <article className="exec-step exec-step-compact">
+        <details className="exec-details">
+          <summary>思考过程</summary>
+          <div className="exec-thinking">{item.text}</div>
+        </details>
+      </article>
+    );
+  }
+
+  if (item.kind === 'tool') {
+    const title = [item.displayName, item.name].filter(Boolean).join(' · ');
+    return (
+      <ToolCallCard
+        label="工具调用"
+        name={title}
+        args={item.args}
+      />
+    );
+  }
+
+  return (
+    <div className="milestone">
+      <span className="milestone-dot" aria-hidden="true" />
+      <span>上下文压缩</span>
+      {item.tokensBefore !== null ? (
+        <span className="small muted mono">tokens_before {item.tokensBefore}</span>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tab
+// ---------------------------------------------------------------------------
 
 export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
   const [steps, setSteps] = useState<AtifStep[]>([]);
   const [atifStatus, setAtifStatus] = useState('loading');
   const [atifReason, setAtifReason] = useState<string | null>(null);
   const [atifError, setAtifError] = useState<string | null>(null);
-  const [events, setEvents] = useState<LiveEvent[]>([]);
-  const [connected, setConnected] = useState(false);
+  const [events, setEvents] = useState<AttemptEvent[]>([]);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [showRaw, setShowRaw] = useState(false);
 
   const running = isRunningStatus(attemptStatus);
 
@@ -68,159 +431,129 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
     };
   }, [runId, attemptId]);
 
+  // Live view: poll the raw event stream while the attempt is running.
   useEffect(() => {
-    if (!running || typeof EventSource === 'undefined') {
-      setConnected(false);
-      return;
-    }
-    const source = new EventSource(
-      `/api/runs/${encodeURIComponent(runId)}/stream`,
-    );
-    const names = ['run:update', 'attempt:update', 'stream:end', 'stream:error'];
-    const handlers: Array<[string, EventListener]> = [];
+    let active = true;
+    let timer: ReturnType<typeof setInterval> | null = null;
 
-    const push = (name: string, raw: string) => {
-      setEvents((current) => [
-        ...current.slice(-149),
-        { name, data: raw, at: new Date().toLocaleTimeString() },
-      ]);
+    const load = () => {
+      void getAttemptEvents(runId, attemptId)
+        .then((next) => {
+          if (!active) return;
+          setEvents(next);
+          setEventsError(null);
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          setEventsError(describeError(error));
+        });
     };
 
-    for (const name of names) {
-      const handler: EventListener = (event) => {
-        const message = event as MessageEvent<string>;
-        push(name, typeof message.data === 'string' ? message.data : String(message.data));
-        if (name === 'stream:end') {
-          source.close();
-          setConnected(false);
-        }
-      };
-      source.addEventListener(name, handler);
-      handlers.push([name, handler]);
-    }
-    source.onopen = () => setConnected(true);
-    source.onerror = () => setConnected(false);
+    load();
+    if (running) timer = setInterval(load, 2500);
 
     return () => {
-      for (const [name, handler] of handlers) source.removeEventListener(name, handler);
-      source.close();
+      active = false;
+      if (timer) clearInterval(timer);
     };
   }, [runId, attemptId, running]);
+
+  const items = useMemo(() => aggregateEvents(events), [events]);
+  const hasSteps = steps.length > 0;
+  const hasItems = items.length > 0;
 
   return (
     <div className="stack-sm">
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">实时事件流</h2>
+          <h2 className="card-title">执行过程</h2>
           <div className="inline-actions">
-            <Badge tone={running ? (connected ? 'ok' : 'warn') : 'neutral'}>
-              {running ? (connected ? '已连接' : '等待中') : '执行已结束'}
-            </Badge>
+            {running ? (
+              <span className="live-indicator">
+                <span className="live-dot" aria-hidden="true" />
+                实时刷新中…
+              </span>
+            ) : (
+              <Badge tone="neutral">执行已结束</Badge>
+            )}
             <span className="small muted mono">attempt {attemptId}</span>
+            <label className="small muted raw-toggle">
+              <input
+                type="checkbox"
+                checked={showRaw}
+                onChange={(event) => setShowRaw(event.target.checked)}
+              />
+              显示原始事件
+            </label>
           </div>
         </div>
-        {running ? (
-          events.length === 0 ? (
-            <p className="small muted">正在等待内核事件…</p>
+
+        {!running && atifReason ? <Notice tone="warn">{atifReason}</Notice> : null}
+        {!running && atifError && !hasSteps && !hasItems ? (
+          <ErrorNotice message={atifError} />
+        ) : null}
+
+        {hasSteps ? (
+          <div className="exec-stream">
+            {steps.map((step, index) => (
+              <StepCard key={String(step.step_id ?? index)} step={step} index={index} />
+            ))}
+          </div>
+        ) : hasItems ? (
+          <div className="exec-stream">
+            {items.map((item) => (
+              <EventStreamItem key={item.key} item={item} />
+            ))}
+          </div>
+        ) : running ? (
+          atifStatus === 'loading' && events.length === 0 ? (
+            <LoadingState label="正在加载执行过程…" />
           ) : (
-            <ul className="event-log">
+            <p className="small muted">正在接收执行事件…</p>
+          )
+        ) : !atifError ? (
+          <EmptyState
+            title="暂无执行过程"
+            detail={
+              eventsError
+                ? describeError(eventsError)
+                : '该 Attempt 没有可用的轨迹或事件记录。'
+            }
+          />
+        ) : null}
+      </section>
+
+      {showRaw ? (
+        <section className="panel" data-testid="raw-events">
+          <div className="card-head">
+            <h2 className="card-title">原始事件</h2>
+            <Badge tone="neutral">{events.length}</Badge>
+          </div>
+          {events.length === 0 ? (
+            <p className="small muted">
+              {eventsError ? `事件读取失败：${eventsError}` : '暂无原始事件。'}
+            </p>
+          ) : (
+            <ul className="raw-events">
               {events.map((event, index) => (
-                <li key={`${event.at}-${index}`} className="event-row">
-                  <div className="event-head">
-                    <span className="mono event-name">{event.name}</span>
-                    <span className="small muted mono">{event.at}</span>
-                  </div>
+                <li key={`raw-${index}`} className="raw-event">
                   <details>
-                    <summary className="small muted">载荷</summary>
-                    <pre className="code-block">{payloadPreview(event.data)}</pre>
+                    <summary>
+                      <span className="mono raw-event-kind">
+                        {eventKind(event) || `event ${index + 1}`}
+                      </span>
+                      {eventTimestamp(event) ? (
+                        <span className="small muted mono">{eventTimestamp(event)}</span>
+                      ) : null}
+                    </summary>
+                    <JsonView value={event} />
                   </details>
                 </li>
               ))}
             </ul>
-          )
-        ) : (
-          <p className="small muted">
-            仅当 Attempt 运行中才会连接 SSE 流，下方为已记录的轨迹。
-          </p>
-        )}
-      </section>
-
-      <section className="panel">
-        <div className="card-head">
-          <h2 className="card-title">ATIF 轨迹</h2>
-          <div className="inline-actions">
-            <Badge tone="neutral">{steps.length} 步</Badge>
-            <span className="small muted mono">{atifStatus}</span>
-          </div>
-        </div>
-
-        {atifStatus === 'loading' ? <LoadingState label="正在加载轨迹…" /> : null}
-        {atifError ? <ErrorNotice message={atifError} /> : null}
-        {!atifError && atifStatus !== 'loading' && atifReason ? (
-          <Notice tone="warn">{atifReason}</Notice>
-        ) : null}
-        {!atifError && atifStatus !== 'loading' && steps.length === 0 ? (
-          <EmptyState
-            title="暂无轨迹步骤"
-            detail="该 Attempt 没有可用的 ATIF 数据。"
-          />
-        ) : null}
-
-        {steps.length > 0 ? (
-          <ol className="timeline">
-            {steps.map((step, index) => {
-              const text = messageText(step.message);
-              const calls = step.tool_calls ?? [];
-              const results = step.observation?.results ?? [];
-              return (
-                <li key={step.step_id ?? index} className="timeline-step">
-                  <details className="step">
-                    <summary>
-                      <span className="mono step-id">#{step.step_id ?? index + 1}</span>
-                      <Badge tone="neutral">{step.source ?? '未知'}</Badge>
-                      {calls.length > 0 ? (
-                        <Badge tone="neutral">{calls.length} 次调用</Badge>
-                      ) : null}
-                      <span className="step-preview">{stepPreview(step)}</span>
-                    </summary>
-                    <div className="step-body">
-                      <div className="small muted mono">
-                        {step.timestamp ?? '无时间戳'}
-                        {step.model_name ? ` · ${step.model_name}` : ''}
-                      </div>
-                      {text ? <pre className="code-block">{text}</pre> : null}
-                      {step.reasoning_content ? (
-                        <div className="step-block">
-                          <span className="prov-label">推理内容</span>
-                          <pre className="code-block">{step.reasoning_content}</pre>
-                        </div>
-                      ) : null}
-                      {calls.length > 0 ? (
-                        <div className="step-block">
-                          <span className="prov-label">工具调用</span>
-                          <JsonView value={calls} />
-                        </div>
-                      ) : null}
-                      {results.length > 0 ? (
-                        <div className="step-block">
-                          <span className="prov-label">观测结果</span>
-                          <JsonView value={results} />
-                        </div>
-                      ) : null}
-                      {step.metrics ? (
-                        <div className="step-block">
-                          <span className="prov-label">指标</span>
-                          <JsonView value={step.metrics} />
-                        </div>
-                      ) : null}
-                    </div>
-                  </details>
-                </li>
-              );
-            })}
-          </ol>
-        ) : null}
-      </section>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

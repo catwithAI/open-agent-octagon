@@ -428,19 +428,33 @@ describe('Octagon 执行内核控制台', () => {
     renderAt('/runs/run_1');
 
     expect(await screen.findByRole('heading', { name: 'run_1' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      '执行过程',
+      '评测结果',
+      '产物文件',
+      'Wire 抓包',
+      '契约原文',
+    ]);
     await waitFor(() =>
-      expect(screen.getByTestId('verdict-decision')).toHaveTextContent('PASS'),
+      expect(screen.getByRole('tab', { name: '评测结果' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('verdict-decision')).toHaveTextContent('通过 (PASS)'),
     );
     expect(screen.getByText('L1.schema')).toBeInTheDocument();
-    expect(screen.getByText('L1/L2 硬门禁')).toBeInTheDocument();
-    expect(screen.getByText('L3 软发现')).toBeInTheDocument();
+    expect(screen.getByText('基础与硬性检查')).toBeInTheDocument();
+    expect(screen.getByText('质量与维度评估')).toBeInTheDocument();
     expect(screen.getByText('改进建议')).toBeInTheDocument();
-    expect(screen.getByText('probe_certified')).toBeInTheDocument();
+    expect(screen.getByText('探针已校验')).toBeInTheDocument();
+    expect(screen.getByText('所有硬性检查均已通过')).toBeInTheDocument();
     expect(screen.getByText(/复制复现命令/)).toBeInTheDocument();
     expect(screen.getByText('full')).toBeInTheDocument();
     expect(screen.getByText('← 返回执行记录')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: '契约原文 (JSON)' }));
+    fireEvent.click(screen.getByRole('tab', { name: '契约原文' }));
 
     const evidenceJson = await screen.findByTestId('evidence-json');
     const verdictJson = screen.getByTestId('verdict-json');
@@ -448,6 +462,179 @@ describe('Octagon 执行内核控制台', () => {
     expect(evidenceJson.textContent).toContain('abcdef1234567890abcdef');
     expect(verdictJson.textContent).toContain('octagon-verdict-v1');
     expect(verdictJson.textContent).toContain('All hard gates passed.');
+  });
+
+  it('defaults a running attempt to 执行过程 and never shows a premature WARN verdict', async () => {
+    installFetch({
+      '/api/healthz': ok(health),
+      '/api/v1/runs/run_live': ok({
+        id: 'run_live',
+        env_name: 'demo',
+        task_id: 'task_a',
+        status: 'running',
+        created_at: '2026-12-18T12:00:00Z',
+        attempts: [
+          { id: 'att_live', agent_name: 'blade-agent', model: 'blade-1', status: 'running' },
+        ],
+      }),
+      '/api/v1/attempts/att_live/evidence': ok({
+        ...evidenceBundle,
+        attempt_id: 'att_live',
+        run_id: 'run_live',
+        execution_status: 'running',
+      }),
+      // A stale/premature verdict that must not be rendered while running.
+      '/api/v1/attempts/att_live/verdict': ok({
+        ...passVerdict,
+        attempt_id: 'att_live',
+        decision: 'warn',
+        decision_reason: 'Hard gate failed without probe certification: execution_completed',
+      }),
+      '/api/runs/run_live/attempts/att_live/atif': ok({
+        status: 'pending',
+        reason: 'attempt still running',
+        steps: [],
+      }),
+      '/api/runs/run_live/attempts/att_live/events': ok([]),
+    });
+
+    renderAt('/runs/run_live');
+
+    expect(await screen.findByRole('heading', { name: 'run_live' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '执行过程' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByText('实时刷新中…')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '评测结果' }));
+
+    expect(
+      await screen.findByText('任务正在执行中，完成后将自动生成评测结果。'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('verdict-decision')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Hard gate failed without probe certification/),
+    ).not.toBeInTheDocument();
+  });
+
+  it('renders finalized ATIF steps as a readable conversation stream', async () => {
+    installFetch({
+      '/api/healthz': ok(health),
+      '/api/v1/runs/run_atif': ok({
+        id: 'run_atif',
+        env_name: 'demo',
+        task_id: 'task_a',
+        status: 'completed',
+        attempts: [
+          { id: 'att_atif', agent_name: 'blade-agent', model: 'blade-1', status: 'completed' },
+        ],
+      }),
+      '/api/v1/attempts/att_atif/evidence': ok({
+        ...evidenceBundle,
+        attempt_id: 'att_atif',
+        run_id: 'run_atif',
+      }),
+      '/api/v1/attempts/att_atif/verdict': ok({ ...passVerdict, attempt_id: 'att_atif' }),
+      '/api/runs/run_atif/attempts/att_atif/atif': ok({
+        status: 'ready',
+        trajectory: {
+          steps: [
+            {
+              step_id: 1,
+              source: 'user',
+              timestamp: '2026-12-18T12:00:00Z',
+              message: '请读取说明文件。',
+            },
+            {
+              step_id: 2,
+              source: 'assistant',
+              timestamp: '2026-12-18T12:00:05Z',
+              model_name: 'blade-1',
+              message: '我先读取该技能的说明文件。',
+              reasoning_content: '先看说明，再决定下一步。',
+              tool_calls: [
+                {
+                  id: 'call_1',
+                  function: {
+                    name: 'Read',
+                    arguments: '{"file_path":"/sandbox/SKILL.md"}',
+                  },
+                },
+              ],
+              observation: {
+                results: [{ tool_call_id: 'call_1', content: 'name: probe-skill' }],
+              },
+            },
+          ],
+        },
+      }),
+      '/api/runs/run_atif/attempts/att_atif/events': ok([]),
+    });
+
+    renderAt('/runs/run_atif');
+
+    await screen.findByRole('heading', { name: 'run_atif' });
+    fireEvent.click(screen.getByRole('tab', { name: '执行过程' }));
+
+    expect(await screen.findByText('请读取说明文件。')).toBeInTheDocument();
+    expect(screen.getByText('我先读取该技能的说明文件。')).toBeInTheDocument();
+    expect(screen.getByText('用户')).toBeInTheDocument();
+    expect(screen.getByText('思考过程')).toBeInTheDocument();
+    expect(screen.getByText('工具调用')).toBeInTheDocument();
+    expect(screen.getByText('Read')).toBeInTheDocument();
+    expect(screen.getByText('观测结果')).toBeInTheDocument();
+    expect(screen.queryByText('实时刷新中…')).not.toBeInTheDocument();
+  });
+
+  it('explains why a remote Blade Agent attempt has no Wire capture', async () => {
+    installFetch({
+      '/api/healthz': ok(health),
+      '/api/v1/runs/run_ba': ok({
+        id: 'run_ba',
+        env_name: 'demo',
+        task_id: 'task_a',
+        status: 'completed',
+        attempts: [
+          { id: 'att_ba', agent_name: 'blade-agent', model: 'blade-1', status: 'completed' },
+        ],
+      }),
+      '/api/v1/attempts/att_ba/evidence': ok({
+        ...evidenceBundle,
+        attempt_id: 'att_ba',
+        run_id: 'run_ba',
+        provenance: { ...evidenceBundle.provenance, agent: 'blade-agent' },
+        evidence: {
+          ...evidenceBundle.evidence,
+          wire_summary: {
+            coverage: 'none',
+            claims_checked: 0,
+            unverified_claims: 0,
+            security_events: [],
+            manifest_status: 'not_available',
+          },
+        },
+      }),
+      '/api/v1/attempts/att_ba/verdict': ok({ ...passVerdict, attempt_id: 'att_ba' }),
+      '/api/runs/run_ba/attempts/att_ba/wire': ok({
+        items: [],
+        next_cursor: null,
+        manifest_status: 'not_available',
+      }),
+      '/api/runs/run_ba/attempts/att_ba/wire/trajectory': ok({
+        status: 'not_available',
+        steps: [],
+      }),
+    });
+
+    renderAt('/runs/run_ba');
+
+    await screen.findByRole('heading', { name: 'run_ba' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Wire 抓包' }));
+
+    expect(
+      await screen.findByText(/当前为远端 Blade Agent 会话/),
+    ).toBeInTheDocument();
   });
 
   it('opens scenario details, previews inputs and links to a new run', async () => {

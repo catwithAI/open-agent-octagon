@@ -1,6 +1,7 @@
 import type {
   AgentInfo,
   ArtifactFile,
+  AttemptEvent,
   AttemptSummary,
   EnvMeta,
   EnvSummary,
@@ -587,6 +588,31 @@ export function getVerdict(attemptId: string): Promise<Verdict> {
 export function getAtif(runId: string, attemptId: string): Promise<unknown> {
   return apiJson<unknown>(
     `/api/runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(attemptId)}/atif`,
+  );
+}
+
+export function normalizeAttemptEvents(raw: unknown): AttemptEvent[] {
+  const list = Array.isArray(raw) ? raw : asArray(asRecord(raw)?.events);
+  const events: AttemptEvent[] = [];
+  for (const entry of list) {
+    const record = asRecord(entry);
+    if (record) events.push(record as unknown as AttemptEvent);
+  }
+  return events;
+}
+
+/**
+ * Raw per-attempt event stream (events.jsonl / blade_events.jsonl).
+ * Used by the execution trace as the live view before ATIF finalizes.
+ */
+export async function getAttemptEvents(
+  runId: string,
+  attemptId: string,
+): Promise<AttemptEvent[]> {
+  return normalizeAttemptEvents(
+    await apiJson<unknown>(
+      `/api/runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(attemptId)}/events`,
+    ),
   );
 }
 

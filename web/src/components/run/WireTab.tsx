@@ -10,6 +10,7 @@ interface WireTabProps {
   runId: string;
   attemptId: string;
   wireSummary?: WireSummary | null;
+  agentName?: string;
 }
 
 type WireRecord = Record<string, unknown>;
@@ -31,6 +32,12 @@ function wireItems(payload: unknown): WireRecord[] {
     : [];
 }
 
+function wireManifestStatus(payload: unknown): string {
+  const record = asRecord(payload);
+  const status = record?.manifest_status;
+  return typeof status === 'string' ? status : '';
+}
+
 function recordParts(record: WireRecord) {
   const data = asRecord(record.data) ?? {};
   return {
@@ -42,8 +49,9 @@ function recordParts(record: WireRecord) {
   };
 }
 
-export function WireTab({ runId, attemptId, wireSummary }: WireTabProps) {
+export function WireTab({ runId, attemptId, wireSummary, agentName }: WireTabProps) {
   const [records, setRecords] = useState<WireRecord[]>([]);
+  const [manifestStatusFromApi, setManifestStatusFromApi] = useState('');
   const [trajectory, setTrajectory] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +65,7 @@ export function WireTab({ runId, attemptId, wireSummary }: WireTabProps) {
         if (!active) return;
         if (wireResult.status === 'fulfilled') {
           setRecords(wireItems(wireResult.value));
+          setManifestStatusFromApi(wireManifestStatus(wireResult.value));
         } else {
           setError(describeError(wireResult.reason));
         }
@@ -74,6 +83,15 @@ export function WireTab({ runId, attemptId, wireSummary }: WireTabProps) {
 
   const steps = extractSteps(trajectory);
   const coverage = wireSummary?.coverage ?? 'none';
+  const manifestStatus = manifestStatusFromApi || wireSummary?.manifest_status || '';
+  const wireEmpty = !loading && !error && records.length === 0;
+  const explainEmpty =
+    wireEmpty && (coverage === 'none' || manifestStatus === 'not_available');
+  const isRemoteBladeAgent = agentName === 'blade-agent';
+  const emptyTitle = isRemoteBladeAgent ? '远端 Agent 无本机抓包' : '暂无 Wire 记录';
+  const emptyDetail = isRemoteBladeAgent
+    ? '当前为远端 Blade Agent 会话，模型请求由 BA 服务端直接发起，不经过本机 Wire 代理，因此无抓包记录。Wire 抓包适用于本机 CLI Agent（如 claude-code、codex）。'
+    : '本次执行未启用 Wire 抓包代理，或代理尚未捕获到 LLM 请求。';
 
   return (
     <div className="stack-sm">
@@ -111,8 +129,8 @@ export function WireTab({ runId, attemptId, wireSummary }: WireTabProps) {
         {error ? <ErrorNotice message={error} /> : null}
         {!loading && !error && records.length === 0 ? (
           <EmptyState
-            title="暂无 Wire 记录"
-            detail="该 Attempt 没有可用的 Wire 抓包。"
+            title={explainEmpty ? emptyTitle : '暂无 Wire 记录'}
+            detail={explainEmpty ? emptyDetail : '该 Attempt 没有可用的 Wire 抓包。'}
           />
         ) : null}
         {records.length > 0 ? (
