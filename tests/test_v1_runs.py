@@ -461,5 +461,118 @@ def test_create_app_registers_v1_runs_route(tmp_path: Path) -> None:
     )
     route_paths = {getattr(route, "path", "") for route in app.routes}
     assert "/api/v1/runs" in route_paths
+    assert "/api/v1/runs/{run_id}" in route_paths
+    assert "/api/v1/runs/{run_id}/stop" in route_paths
     assert "/api/v1/attempts/{attempt_id}/evidence" in route_paths
     assert "/api/v1/attempts/{attempt_id}/verdict" in route_paths
+    # Kernel routes remain mounted
+    assert "/api/healthz" in route_paths
+    assert "/api/envs" in route_paths
+    assert "/api/runs" in route_paths
+    assert "/api/runs/{run_id}/attempts/{attempt_id}/wire" in route_paths
+    # Legacy non-kernel routes are isolated by default
+    assert "/api/rubrics" not in route_paths
+    assert "/api/experiments" not in route_paths
+    assert "/api/runs/{run_id}/decision-forks" not in route_paths
+    assert "/api/skill-eval/capabilities" not in route_paths
+
+
+def test_legacy_api_flag_mounts_legacy_routes(tmp_path: Path) -> None:
+    from backend.main import create_app
+
+    app = create_app(
+        Settings(
+            octagon=OctagonSection(
+                data_path=tmp_path,
+                envs_path=ENVS_DIR,
+                display_only=True,
+                legacy_api=True,
+            )
+        )
+    )
+    route_paths = {getattr(route, "path", "") for route in app.routes}
+    assert "/api/rubrics" in route_paths
+    assert "/api/experiments" in route_paths
+    assert "/api/runs/{run_id}/decision-forks" in route_paths
+
+
+def test_v1_runs_list_get_and_stop(tmp_path: Path) -> None:
+    client, _app = _make_app(tmp_path)
+
+    empty = client.get("/api/v1/runs")
+    assert empty.status_code == 200
+    assert empty.json() == {"items": [], "total": 0}
+
+    create_resp = client.post(
+        "/api/v1/runs",
+        json=_run_spec_payload(run_id="run_list_1"),
+    )
+    assert create_resp.status_code == 201
+
+    listed = client.get("/api/v1/runs")
+    assert listed.status_code == 200
+    data = listed.json()
+    assert data["total"] == 1
+    assert len(data["items"]) == 1
+    assert data["items"][0]["id"] == "run_list_1"
+    assert len(data["items"][0]["attempts"]) == 1
+
+    detail = client.get("/api/v1/runs/run_list_1")
+    assert detail.status_code == 200
+    assert detail.json()["id"] == "run_list_1"
+    assert len(detail.json()["attempts"]) == 1
+
+    missing = client.get("/api/v1/runs/run_missing")
+    assert missing.status_code == 404
+
+    stop_missing = client.post("/api/v1/runs/run_missing/stop")
+    assert stop_missing.status_code == 404
+
+    stop_ok = client.post("/api/v1/runs/run_list_1/stop")
+    assert stop_ok.status_code == 200
+    assert stop_ok.json()["run_id"] == "run_list_1"
+
+
+def test_v1_runs_real_agent_dispatch_when_runtime_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.main import create_app
+    import backend.run_service as run_service
+
+    dispatched: list[tuple[str, list[dict[str, Any]]]] = []
+
+    async def _fake_dispatch_all(run_id: str, jobs: list[dict[str, Any]], *, legacy: bool = True) -> None:
+        dispatched.append((run_id, jobs))
+
+    monkeypatch.setattr(run_service, "_dispatch_all", _fake_dispatch_all)
+    monkeypatch.setattr(run_service, "_dispatch_serial", _fake_dispatch_all)
+
+    app = create_app(
+        Settings(
+            octagon=OctagonSection(
+                data_path=tmp_path,
+                envs_path=ENVS_DIR,
+                display_only=False,
+                min_free_disk_gb=0,
+            )
+        )
+    )
+    with TestClient(app) as client:
+        payload = _run_spec_payload(
+            run_id="run_real_dispatch_1",
+            agent="claude-code",
+            env_name="example-coding",
+            task_ids=["sum_of_squares"],
+        )
+        resp = client.post("/api/v1/runs", json=payload)
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        assert body["run_id"] == "run_real_dispatch_1"
+        assert body["status"] == "running"
+        assert len(body["attempt_ids"]) == 1
+        assert len(dispatched) == 1
+        assert dispatched[0][0] == "run_real_dispatch_1"
+
+        fetched = client.get("/api/v1/runs/run_real_dispatch_1")
+        assert fetched.status_code == 200
+        assert fetched.json()["id"] == "run_real_dispatch_1"

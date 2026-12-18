@@ -1,0 +1,3896 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Octagon 执行内核 · 执行记录详情</title>
+<style>
+  /* ==========================================================================
+     Design Tokens — Linear / Vercel / Raycast inspired, Light & Dark
+     ========================================================================== */
+  :root,
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f6f7f9;
+    --sf: #ffffff;
+    --sf-subtle: #fafbfc;
+    --s2: #f1f3f6;
+    --s3: #e7ebf0;
+    --bd: #e3e7ee;
+    --bd2: #cbd3df;
+
+    --tx: #0f172a;
+    --tx2: #334155;
+    --mu: #64748b;
+    --fa: #94a3b8;
+
+    --ac: #2563eb;
+    --ac-hover: #1d4ed8;
+    --acs: #eff4ff;
+    --acb: #c7d7fe;
+
+    --ok: #0f7a55;
+    --oks: #e8f7f0;
+    --okb: #b3e5cf;
+
+    --wn: #a16207;
+    --wns: #fef7e6;
+    --wnb: #f5dda3;
+
+    --er: #c02626;
+    --ers: #fef0f0;
+    --erb: #f8c6c6;
+
+    --code-bg: #0f172a;
+    --code-fg: #e2e8f0;
+    --code-bd: #1e293b;
+    --code-inline-bg: #eef2f6;
+    --code-inline-fg: #1e293b;
+
+    --demo-bg: #0f172a;
+    --demo-fg: #f8fafc;
+    --demo-bd: #1e293b;
+
+    --sh-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --sh-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+    --sh-lg: 0 16px 40px rgba(15, 23, 42, 0.14);
+
+    --r: 10px;
+    --r-sm: 7px;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #090d14;
+    --sf: #101622;
+    --sf-subtle: #0d121c;
+    --s2: #161f30;
+    --s3: #1d283d;
+    --bd: #232e42;
+    --bd2: #34445f;
+
+    --tx: #edf2f9;
+    --tx2: #cbd5e1;
+    --mu: #8b9bb4;
+    --fa: #64748b;
+
+    --ac: #60a5fa;
+    --ac-hover: #93c5fd;
+    --acs: #14233b;
+    --acb: #284673;
+
+    --ok: #34d399;
+    --oks: #0d2820;
+    --okb: #1b4f3f;
+
+    --wn: #fbbf24;
+    --wns: #2a200e;
+    --wnb: #574115;
+
+    --er: #f87171;
+    --ers: #2c1316;
+    --erb: #662429;
+
+    --code-bg: #070b12;
+    --code-fg: #dbe4f3;
+    --code-bd: #1d2738;
+    --code-inline-bg: #1b2537;
+    --code-inline-fg: #e2e8f0;
+
+    --demo-bg: #05080d;
+    --demo-fg: #e2e8f0;
+    --demo-bd: #1e293b;
+
+    --sh-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --sh-sm: 0 2px 6px rgba(0, 0, 0, 0.45);
+    --sh-lg: 0 20px 48px rgba(0, 0, 0, 0.65);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; min-height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--tx);
+    font: 14px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.18s ease, color 0.18s ease;
+  }
+
+  h1, h2, h3, h4, p, ul, ol { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: none; padding: 0; }
+  a { color: inherit; text-decoration: none; }
+  :focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+
+  .mono { font-family: var(--mono); }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--mu); }
+  .small { font-size: 12px; }
+  .xs { font-size: 11px; }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ==========================================================================
+     Demo Switcher Banner (Top-most interactive demo strip)
+     ========================================================================== */
+  .demo-bar {
+    background: var(--demo-bg);
+    color: var(--demo-fg);
+    border-bottom: 1px solid var(--demo-bd);
+    padding: 7px 20px;
+    position: sticky;
+    top: 0;
+    z-index: 60;
+  }
+  .demo-bar-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .demo-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #94a3b8;
+  }
+  .demo-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(96, 165, 250, 0.16);
+    color: #93c5fd;
+    border: 1px solid rgba(96, 165, 250, 0.28);
+  }
+  .demo-pills {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .demo-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #cbd5e1;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    transition: all 0.15s ease;
+  }
+  .demo-pill:hover {
+    background: rgba(255, 255, 255, 0.11);
+    color: #ffffff;
+  }
+  .demo-pill.is-active {
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #ffffff;
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .dot-ok { background: #34d399; }
+  .dot-run { background: #60a5fa; animation: pulseDot 1.5s infinite; }
+  .dot-err { background: #f87171; }
+  @keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+  }
+
+  /* ==========================================================================
+     App Topbar
+     ========================================================================== */
+  .topbar {
+    background: var(--sf);
+    border-bottom: 1px solid var(--bd);
+    padding: 0 20px;
+  }
+  .topbar-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    height: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    min-width: 0;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: -0.01em;
+    color: var(--tx);
+    white-space: nowrap;
+  }
+  .brand-mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    background: var(--acs);
+    color: var(--ac);
+    border: 1px solid var(--acb);
+    font-size: 13px;
+  }
+  .nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .nav-link {
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--mu);
+    transition: background 0.14s, color 0.14s;
+  }
+  .nav-link:hover { background: var(--s2); color: var(--tx); }
+  .nav-link.is-active { background: var(--s2); color: var(--tx); }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .kernel-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--ok);
+    background: var(--oks);
+    border: 1px solid var(--okb);
+    white-space: nowrap;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: var(--r-sm);
+    font-size: 12.5px;
+    font-weight: 500;
+    border: 1px solid var(--bd);
+    background: var(--sf);
+    color: var(--tx2);
+    transition: all 0.14s ease;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--s2); border-color: var(--bd2); color: var(--tx); }
+  .btn-sm { height: 28px; padding: 0 9px; font-size: 12px; }
+  .btn-primary {
+    background: var(--ac);
+    border-color: var(--ac);
+    color: #fff;
+  }
+  .btn-primary:hover { background: var(--ac-hover); border-color: var(--ac-hover); color: #fff; }
+  .btn-danger-soft {
+    background: var(--ers);
+    border-color: var(--erb);
+    color: var(--er);
+  }
+  .btn-danger-soft:hover { filter: brightness(0.97); }
+  .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  /* ==========================================================================
+     Main Container & Run Hero
+     ========================================================================== */
+  .page {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 20px 20px 56px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--mu);
+  }
+  .breadcrumb-trail {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .breadcrumb-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--mu);
+    transition: color 0.14s;
+  }
+  .breadcrumb-link:hover { color: var(--tx); }
+
+  .hero-card {
+    background: var(--sf);
+    border: 1px solid var(--bd);
+    border-radius: var(--r);
+    box-shadow: var(--sh-xs);
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .hero-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .hero-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .hero-badges {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .status-ok { background: var(--oks); color: var(--ok); border: 1px solid var(--okb); }
+  .status-run { background: var(--acs); color: var(--ac); border: 1px solid var(--acb); }
+  .status-err { background: var(--ers); color: var(--er); border: 1px solid var(--erb); }
+  .status-wn { background: var(--wns); color: var(--wn); border: 1px solid var(--wnb); }
+  .status-neutral { background: var(--s2); color: var(--tx2); border: 1px solid var(--bd); }
+
+  .id-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--s2);
+    border: 1px solid var(--bd);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--mu);
+    transition: all 0.14s;
+  }
+  .id-chip:hover { color: var(--tx); border-color: var(--bd2); }
+
+  .hero-title {
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    color: var(--tx);
+    line-height: 1.3;
+  }
+  .hero-summary {
+    font-size: 13.5px;
+    color: var(--tx2);
+    line-height: 1.5;
+  }
+
+  .hero-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .score-chip {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    padding: 8px 14px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--bd);
+    background: var(--sf-subtle);
+  }
+  .score-chip.is-ok { background: var(--oks); border-color: var(--okb); }
+  .score-chip.is-err { background: var(--ers); border-color: var(--erb); }
+  .score-chip.is-run { background: var(--acs); border-color: var(--acb); }
+  .score-chip-val {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .score-chip.is-ok .score-chip-val { color: var(--ok); }
+  .score-chip.is-err .score-chip-val { color: var(--er); }
+  .score-chip.is-run .score-chip-val { color: var(--ac); font-size: 13.5px; font-weight: 600; }
+
+  .meta-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--bd);
+    border: 1px solid var(--bd);
+    border-radius: var(--r-sm);
+    overflow: hidden;
+  }
+  .meta-cell {
+    background: var(--sf-subtle);
+    padding: 10px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .meta-k { font-size: 11.5px; color: var(--mu); }
+  .meta-v {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--tx);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .meta-sub { font-size: 11.5px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ==========================================================================
+     Navigation Tabs (3 core user questions + clean secondary Wire tab)
+     ========================================================================== */
+  .tabs-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--bd);
+    flex-wrap: wrap;
+  }
+  .tabs-primary {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--mu);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    transition: color 0.14s ease, border-color 0.14s ease;
+  }
+  .tab-btn:hover { color: var(--tx); }
+  .tab-btn.is-active {
+    color: var(--tx);
+    font-weight: 600;
+    border-bottom-color: var(--ac);
+  }
+  .tab-step-num {
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    display: grid;
+    place-items: center;
+    background: var(--s2);
+    color: var(--mu);
+    border: 1px solid var(--bd);
+  }
+  .tab-btn.is-active .tab-step-num {
+    background: var(--acs);
+    color: var(--ac);
+    border-color: var(--acb);
+  }
+  .tab-count {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--s2);
+    color: var(--mu);
+  }
+  .tab-count.is-err { background: var(--ers); color: var(--er); }
+  .tab-count.is-ok { background: var(--oks); color: var(--ok); }
+  .tab-count.is-run { background: var(--acs); color: var(--ac); }
+
+  .tabs-secondary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .tab-btn-secondary {
+    font-size: 12.5px;
+    color: var(--mu);
+    padding: 8px 10px;
+  }
+
+  /* ==========================================================================
+     Panels & Cards
+     ========================================================================== */
+  .panel {
+    background: var(--sf);
+    border: 1px solid var(--bd);
+    border-radius: var(--r);
+    box-shadow: var(--sh-xs);
+    padding: 18px 20px;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .panel-title {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--tx);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .stack-md { display: flex; flex-direction: column; gap: 16px; }
+  .stack-sm { display: flex; flex-direction: column; gap: 10px; }
+
+  /* ==========================================================================
+     Tab 1: 跑得怎么样？（多维度评分与扣分原因）
+     ========================================================================== */
+  .score-hero-grid {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 16px;
+    align-items: stretch;
+  }
+  .total-score-card {
+    background: var(--sf);
+    border: 1px solid var(--bd);
+    border-radius: var(--r);
+    box-shadow: var(--sh-xs);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .total-score-card.tone-ok { border-color: var(--okb); background: linear-gradient(180deg, var(--oks) 0%, var(--sf) 56%); }
+  .total-score-card.tone-err { border-color: var(--erb); background: linear-gradient(180deg, var(--ers) 0%, var(--sf) 56%); }
+  .total-score-card.tone-run { border-color: var(--acb); background: linear-gradient(180deg, var(--acs) 0%, var(--sf) 56%); }
+
+  .score-big-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .score-big-num {
+    font-size: 46px;
+    font-weight: 750;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+  .tone-ok .score-big-num { color: var(--ok); }
+  .tone-err .score-big-num { color: var(--er); }
+  .score-big-denom {
+    font-size: 16px;
+    color: var(--mu);
+    font-weight: 500;
+  }
+  .score-verdict-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    width: fit-content;
+  }
+  .tone-ok .score-verdict-line { background: var(--oks); color: var(--ok); border: 1px solid var(--okb); }
+  .tone-err .score-verdict-line { background: var(--ers); color: var(--er); border: 1px solid var(--erb); }
+
+  .pass-threshold-bar {
+    position: relative;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--s3);
+    overflow: visible;
+    margin-top: 4px;
+  }
+  .pass-threshold-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+  }
+  .tone-ok .pass-threshold-fill { background: var(--ok); }
+  .tone-err .pass-threshold-fill { background: var(--er); }
+  .pass-marker {
+    position: absolute;
+    top: -4px;
+    left: 70%;
+    width: 2px;
+    height: 16px;
+    background: var(--tx2);
+    border-radius: 1px;
+  }
+  .pass-marker-label {
+    position: absolute;
+    top: 14px;
+    left: 70%;
+    transform: translateX(-50%);
+    font-size: 11px;
+    color: var(--mu);
+    white-space: nowrap;
+  }
+
+  .dim-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .dim-item {
+    border: 1px solid var(--bd);
+    border-radius: var(--r-sm);
+    padding: 13px 15px;
+    background: var(--sf-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.14s;
+  }
+  .dim-item:hover { border-color: var(--bd2); }
+  .dim-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .dim-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dim-name { font-size: 13.5px; font-weight: 600; color: var(--tx); }
+  .weight-pill {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--s2);
+    border: 1px solid var(--bd);
+    color: var(--mu);
+    font-variant-numeric: tabular-nums;
+  }
+  .dim-score-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .dim-deduct {
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 1px 7px;
+    border-radius: 4px;
+    background: var(--wns);
+    color: var(--wn);
+    border: 1px solid var(--wnb);
+  }
+  .dim-deduct.is-zero {
+    background: var(--ers);
+    color: var(--er);
+    border-color: var(--erb);
+  }
+  .dim-score-val { font-size: 14px; font-weight: 700; color: var(--tx); }
+  .dim-bar-track {
+    height: 7px;
+    border-radius: 999px;
+    background: var(--s3);
+    overflow: hidden;
+  }
+  .dim-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+  }
+  .fill-ok { background: var(--ok); }
+  .fill-wn { background: #d97706; }
+  .fill-er { background: var(--er); }
+  .fill-ac { background: var(--ac); }
+  .fill-mu { background: var(--fa); }
+
+  .dim-reason {
+    font-size: 13px;
+    color: var(--tx2);
+    line-height: 1.5;
+  }
+  .dim-links {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+  .inline-jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ac);
+    padding: 2px 8px;
+    border-radius: 5px;
+    background: var(--acs);
+    border: 1px solid var(--acb);
+    transition: filter 0.14s;
+  }
+  .inline-jump:hover { filter: brightness(0.95); }
+
+  .root-cause-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px 18px;
+    border-radius: var(--r);
+    background: var(--ers);
+    border: 1px solid var(--erb);
+  }
+  .root-cause-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: var(--sf);
+    border: 1px solid var(--erb);
+    color: var(--er);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .root-cause-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+  .root-cause-title { font-size: 14.5px; font-weight: 650; color: var(--er); }
+  .root-cause-desc { font-size: 13px; color: var(--tx); line-height: 1.55; }
+  .root-cause-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+
+  .running-notice-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 20px;
+    border-radius: var(--r);
+    background: var(--acs);
+    border: 1px solid var(--acb);
+    flex-wrap: wrap;
+  }
+  .running-notice-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .spinner {
+    width: 20px;
+    height: 20px;
+    border: 2.5px solid var(--acb);
+    border-top-color: var(--ac);
+    border-radius: 50%;
+    animation: spin 0.85s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .suggestion-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .suggestion-card {
+    border: 1px solid var(--bd);
+    border-radius: var(--r-sm);
+    padding: 12px 14px;
+    background: var(--sf-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  /* ==========================================================================
+     Tab 2: 过程做了什么？（高可读性执行过程）
+     ========================================================================== */
+  .trace-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--bd);
+    margin-bottom: 14px;
+  }
+  .filter-group {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--s2);
+    border: 1px solid var(--bd);
+    gap: 2px;
+  }
+  .filter-pill {
+    padding: 4px 11px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--mu);
+    transition: all 0.14s;
+  }
+  .filter-pill:hover { color: var(--tx); }
+  .filter-pill.is-active {
+    background: var(--sf);
+    color: var(--tx);
+    box-shadow: var(--sh-xs);
+  }
+  .jump-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .jump-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    color: var(--tx2);
+    background: var(--s2);
+    border: 1px solid var(--bd);
+    transition: all 0.14s;
+  }
+  .jump-pill:hover { border-color: var(--ac); color: var(--ac); background: var(--acs); }
+
+  .timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tl-item {
+    border-radius: var(--r-sm);
+    transition: box-shadow 0.25s ease, border-color 0.25s ease;
+  }
+  .tl-item.is-highlighted {
+    box-shadow: 0 0 0 2px var(--ac);
+  }
+
+  /* Prompt Card */
+  .ev-prompt {
+    border: 1px solid var(--acb);
+    background: var(--acs);
+    border-radius: var(--r-sm);
+    padding: 12px 14px;
+  }
+  .ev-prompt-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .ev-role {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .ev-prompt-text {
+    font-size: 13.5px;
+    color: var(--tx);
+    line-height: 1.6;
+  }
+  .ev-prompt-text.is-clamped {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  /* Thinking Card */
+  .ev-thinking {
+    border: 1px dashed var(--bd2);
+    background: var(--sf-subtle);
+    border-radius: var(--r-sm);
+    overflow: hidden;
+  }
+  .ev-thinking summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--mu);
+    user-select: none;
+  }
+  .ev-thinking summary::-webkit-details-marker { display: none; }
+  .ev-thinking summary:hover { background: var(--s2); color: var(--tx2); }
+  .ev-thinking-preview {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+  .ev-thinking-body {
+    padding: 10px 14px 12px;
+    border-top: 1px dashed var(--bd);
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--tx2);
+    white-space: pre-wrap;
+  }
+
+  /* Assistant Prose Card */
+  .ev-assistant {
+    border: 1px solid var(--bd);
+    background: var(--sf);
+    border-radius: var(--r-sm);
+    padding: 13px 15px;
+  }
+  .ev-assistant-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .prose {
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: var(--tx);
+  }
+  .prose p + p { margin-top: 8px; }
+  .prose ul, .prose ol { margin: 8px 0; padding-left: 20px; }
+  .prose li + li { margin-top: 4px; }
+  .prose strong { font-weight: 650; color: var(--tx); }
+  .prose code {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--code-inline-bg);
+    color: var(--code-inline-fg);
+  }
+  .prose pre {
+    margin: 10px 0 0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--code-bg);
+    color: var(--code-fg);
+    border: 1px solid var(--code-bd);
+    font-family: var(--mono);
+    font-size: 12px;
+    overflow-x: auto;
+  }
+
+  /* Paired Tool Call Card */
+  .ev-tool {
+    border: 1px solid var(--bd);
+    background: var(--sf);
+    border-radius: var(--r-sm);
+    overflow: hidden;
+  }
+  .ev-tool.is-error { border-color: var(--erb); }
+  .ev-tool.is-running { border-color: var(--acb); }
+  .ev-tool summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 9px 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    user-select: none;
+    transition: background 0.12s;
+  }
+  .ev-tool summary::-webkit-details-marker { display: none; }
+  .ev-tool summary:hover { background: var(--sf-subtle); }
+  .ev-tool-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+  }
+  .tool-state-icon {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .tool-state-ok { background: var(--oks); color: var(--ok); border: 1px solid var(--okb); }
+  .tool-state-err { background: var(--ers); color: var(--er); border: 1px solid var(--erb); }
+  .tool-state-run { background: var(--acs); color: var(--ac); border: 1px solid var(--acb); }
+  .tool-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--tx);
+    white-space: nowrap;
+  }
+  .tool-arg-inline {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--mu);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ev-tool-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    font-size: 11.5px;
+    color: var(--mu);
+  }
+  .tool-body {
+    border-top: 1px solid var(--bd);
+    background: var(--sf-subtle);
+    padding: 11px 13px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .tool-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+  .tool-pane-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--mu);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .tool-pre {
+    margin: 0;
+    padding: 9px 11px;
+    border-radius: 6px;
+    background: var(--code-bg);
+    color: var(--code-fg);
+    border: 1px solid var(--code-bd);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    max-height: 220px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .tool-pre.is-err-out {
+    border-color: var(--erb);
+    color: #fca5a5;
+  }
+
+  /* Milestone / Compaction Divider */
+  .ev-milestone {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+    color: var(--mu);
+    font-size: 12px;
+  }
+  .ev-milestone::before,
+  .ev-milestone::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--bd);
+  }
+  .milestone-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--s2);
+    border: 1px solid var(--bd);
+    font-size: 11.5px;
+    color: var(--tx2);
+  }
+
+  /* Collapsed batch button (for 52 calls case) */
+  .collapsed-batch-btn {
+    width: 100%;
+    padding: 10px 14px;
+    border-radius: var(--r-sm);
+    border: 1px dashed var(--bd2);
+    background: var(--sf-subtle);
+    color: var(--tx2);
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    transition: all 0.14s;
+  }
+  .collapsed-batch-btn:hover {
+    border-color: var(--ac);
+    background: var(--acs);
+    color: var(--ac);
+  }
+
+  /* Live stream footer in Running state */
+  .live-stream-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: var(--r-sm);
+    background: var(--acs);
+    border: 1px solid var(--acb);
+    margin-bottom: 12px;
+    font-size: 12.5px;
+    color: var(--tx);
+  }
+
+  /* ==========================================================================
+     Tab 3: 产出了什么？（产物文件树 + 富预览）
+     ========================================================================== */
+  .artifacts-layout {
+    display: grid;
+    grid-template-columns: 270px 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  .tree-pane {
+    background: var(--sf);
+    border: 1px solid var(--bd);
+    border-radius: var(--r);
+    box-shadow: var(--sh-xs);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .tree-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .tree-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--mu);
+  }
+  .tree-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 7px;
+    text-align: left;
+    border: 1px solid transparent;
+    transition: all 0.12s;
+  }
+  .tree-item:hover { background: var(--s2); }
+  .tree-item.is-active {
+    background: var(--acs);
+    border-color: var(--acb);
+    color: var(--tx);
+  }
+  .tree-item.is-missing { opacity: 0.92; }
+  .tree-item.is-missing.is-active {
+    background: var(--ers);
+    border-color: var(--erb);
+  }
+  .tree-item-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .file-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    font-size: 10px;
+    font-weight: 700;
+    font-family: var(--mono);
+    flex-shrink: 0;
+  }
+  .fi-pptx { background: #fff1eb; color: #c2410c; border: 1px solid #fed7aa; }
+  .fi-py { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+  .fi-md { background: #f3f4f6; color: #374151; border: 1px solid #d1d5db; }
+  .fi-csv { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+  .fi-err { background: var(--ers); color: var(--er); border: 1px solid var(--erb); }
+  :root[data-theme="dark"] .fi-pptx { background: #31170b; color: #fb923c; border-color: #6b2e12; }
+  :root[data-theme="dark"] .fi-py { background: #13223d; color: #60a5fa; border-color: #244070; }
+  :root[data-theme="dark"] .fi-md { background: #1b2230; color: #cbd5e1; border-color: #334155; }
+  :root[data-theme="dark"] .fi-csv { background: #0d2921; color: #34d399; border-color: #194d3e; }
+
+  .preview-pane {
+    background: var(--sf);
+    border: 1px solid var(--bd);
+    border-radius: var(--r);
+    box-shadow: var(--sh-xs);
+    overflow: hidden;
+    min-height: 480px;
+    display: flex;
+    flex-direction: column;
+  }
+  .preview-head {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--bd);
+    background: var(--sf-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .preview-body {
+    padding: 16px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* PPTX Rich Presentation Viewer */
+  .pptx-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--s2);
+    border: 1px solid var(--bd);
+    flex-wrap: wrap;
+  }
+  .pptx-ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pptx-stage-wrap {
+    display: grid;
+    grid-template-columns: 146px 1fr;
+    gap: 12px;
+    align-items: start;
+  }
+  .pptx-thumbs {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 440px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .pptx-thumb-btn {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 7px;
+    border: 1px solid var(--bd);
+    background: var(--sf-subtle);
+    text-align: left;
+    transition: all 0.12s;
+  }
+  .pptx-thumb-btn:hover { border-color: var(--bd2); }
+  .pptx-thumb-btn.is-active {
+    border-color: var(--ac);
+    background: var(--acs);
+    box-shadow: 0 0 0 1px var(--ac);
+  }
+  .pptx-thumb-num {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--mu);
+    width: 15px;
+    padding-top: 2px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+  .pptx-thumb-canvas {
+    flex: 1;
+    aspect-ratio: 16 / 9;
+    border-radius: 4px;
+    background: #ffffff;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    overflow: hidden;
+    position: relative;
+  }
+  .pptx-stage-viewport {
+    background: var(--s2);
+    border: 1px solid var(--bd);
+    border-radius: 8px;
+    padding: 18px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    overflow: auto;
+    min-height: 360px;
+  }
+  .pptx-slide-canvas {
+    flex-shrink: 0;
+    aspect-ratio: 16 / 9;
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 6px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15);
+    border: 1px solid rgba(15, 23, 42, 0.1);
+    overflow: hidden;
+    position: relative;
+    transition: width 0.15s ease;
+  }
+  .pptx-notes {
+    border: 1px solid var(--bd);
+    border-radius: 7px;
+    background: var(--sf-subtle);
+    padding: 8px 12px;
+    font-size: 12.5px;
+    color: var(--tx2);
+  }
+  .pptx-notes summary { cursor: pointer; font-weight: 500; color: var(--mu); }
+  .pptx-notes p { margin-top: 8px; line-height: 1.55; }
+
+  /* Code Viewer */
+  .code-viewer {
+    border: 1px solid var(--code-bd);
+    border-radius: 8px;
+    background: var(--code-bg);
+    color: var(--code-fg);
+    overflow: auto;
+    max-height: 490px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .code-table { width: 100%; border-collapse: collapse; }
+  .code-ln {
+    width: 44px;
+    padding: 0 10px;
+    text-align: right;
+    color: #475569;
+    user-select: none;
+    border-right: 1px solid #1e293b;
+    vertical-align: top;
+  }
+  .code-src { padding: 0 14px; white-space: pre; }
+  .tok-kw { color: #c084fc; }
+  .tok-fn { color: #60a5fa; }
+  .tok-str { color: #34d399; }
+  .tok-cm { color: #64748b; font-style: italic; }
+  .tok-num { color: #fbbf24; }
+
+  /* Markdown & CSV Viewer */
+  .md-doc {
+    border: 1px solid var(--bd);
+    border-radius: 8px;
+    background: var(--sf-subtle);
+    padding: 20px 24px;
+    line-height: 1.7;
+    color: var(--tx);
+  }
+  .md-doc h2 { font-size: 17px; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--bd); }
+  .md-doc h3 { font-size: 14.5px; margin: 14px 0 6px; }
+  .md-doc ul { padding-left: 18px; margin: 6px 0; }
+  .md-doc li + li { margin-top: 4px; }
+  .md-doc blockquote {
+    margin: 10px 0;
+    padding: 8px 12px;
+    border-left: 3px solid var(--ac);
+    background: var(--acs);
+    border-radius: 0 6px 6px 0;
+    font-size: 13px;
+  }
+  .csv-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    border: 1px solid var(--bd);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .csv-table th, .csv-table td {
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--bd);
+    text-align: left;
+  }
+  .csv-table th { background: var(--s2); font-weight: 600; color: var(--tx2); }
+  .csv-table tr:last-child td { border-bottom: none; }
+
+  /* Sync Error Diagnostic Card in Preview */
+  .sync-error-box {
+    margin: auto;
+    max-width: 560px;
+    width: 100%;
+    border: 1px solid var(--erb);
+    background: var(--ers);
+    border-radius: var(--r);
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sync-err-cmd {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--code-bg);
+    color: #fca5a5;
+    border: 1px solid var(--erb);
+    word-break: break-all;
+  }
+
+  /* ==========================================================================
+     Tab 4: Wire 抓包（干净的次级 Tab）
+     ========================================================================== */
+  .wire-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .stat-card {
+    border: 1px solid var(--bd);
+    border-radius: var(--r-sm);
+    background: var(--sf-subtle);
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .wire-empty-card {
+    border: 1px solid var(--bd);
+    border-radius: var(--r-sm);
+    background: var(--sf-subtle);
+    padding: 28px 24px;
+    text-align: center;
+    max-width: 620px;
+    margin: 12px auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* ==========================================================================
+     Developer Drawer (开发者契约 JSON)
+     ========================================================================== */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(2px);
+    z-index: 90;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .drawer-backdrop.is-open { opacity: 1; pointer-events: auto; }
+
+  .drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(640px, 94vw);
+    background: var(--sf);
+    border-left: 1px solid var(--bd);
+    box-shadow: var(--sh-lg);
+    z-index: 100;
+    transform: translateX(100%);
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    display: flex;
+    flex-direction: column;
+  }
+  .drawer.is-open { transform: translateX(0); }
+
+  .drawer-head {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--bd);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .drawer-body {
+    padding: 16px 20px;
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .replay-box {
+    border: 1px solid var(--bd);
+    border-radius: var(--r-sm);
+    background: var(--sf-subtle);
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .drawer-tabs {
+    display: flex;
+    gap: 6px;
+    border-bottom: 1px solid var(--bd);
+    padding-bottom: 8px;
+  }
+  .json-pre {
+    margin: 0;
+    padding: 14px;
+    border-radius: 8px;
+    background: var(--code-bg);
+    color: var(--code-fg);
+    border: 1px solid var(--code-bd);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.55;
+    overflow: auto;
+    flex: 1;
+  }
+  .j-key { color: #93c5fd; }
+  .j-str { color: #86efac; }
+  .j-num { color: #fcd34d; }
+  .j-bool { color: #f472b6; }
+
+  /* ==========================================================================
+     Toast & Modal (BA Session link simulation)
+     ========================================================================== */
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: var(--tx);
+    color: var(--sf);
+    padding: 9px 14px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 500;
+    box-shadow: var(--sh-lg);
+    z-index: 120;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: all 0.18s ease;
+  }
+  .toast.is-show { opacity: 1; transform: translateY(0); }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.5);
+    z-index: 110;
+    display: none;
+    place-items: center;
+    padding: 20px;
+  }
+  .modal-backdrop.is-open { display: grid; }
+  .modal-card {
+    width: min(500px, 100%);
+    background: var(--sf);
+    border: 1px solid var(--bd);
+    border-radius: var(--r);
+    box-shadow: var(--sh-lg);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  /* ==========================================================================
+     Responsive
+     ========================================================================== */
+  @media (max-width: 920px) {
+    .meta-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .score-hero-grid { grid-template-columns: 1fr; }
+    .artifacts-layout { grid-template-columns: 1fr; }
+    .pptx-stage-wrap { grid-template-columns: 1fr; }
+    .pptx-thumbs { flex-direction: row; max-height: none; overflow-x: auto; }
+    .pptx-thumb-btn { min-width: 118px; }
+    .tool-body { grid-template-columns: 1fr; }
+    .suggestion-grid { grid-template-columns: 1fr; }
+    .wire-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+
+  <!-- 仅用于 Demo 演示的紧凑状态切换条 -->
+  <div class="demo-bar" role="region" aria-label="演示状态切换">
+    <div class="demo-bar-inner">
+      <div class="demo-label">
+        <span class="demo-tag">INTERACTIVE DEMO</span>
+        <span>一键切换真实执行状态，体验 3 种场景下的页面表现：</span>
+      </div>
+      <div class="demo-pills" id="demoStatePills">
+        <button type="button" class="demo-pill is-active" data-state="completed">
+          <span class="dot dot-ok"></span>
+          <span>已完成（86 分 · 通过）</span>
+        </button>
+        <button type="button" class="demo-pill" data-state="running">
+          <span class="dot dot-run"></span>
+          <span>运行中（第 3 轮 · 生成 PPT）</span>
+        </button>
+        <button type="button" class="demo-pill" data-state="sync_error">
+          <span class="dot dot-err"></span>
+          <span>产物同步异常（0 分 · run_mxsppwut_ffnuha）</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 极简执行内核顶栏 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <a href="#top" class="brand" onclick="event.preventDefault(); showToast('当前为 Run Detail 独立演示页');">
+          <span class="brand-mark" aria-hidden="true">◈</span>
+          <span>Octagon 执行内核</span>
+        </a>
+        <nav class="nav" aria-label="主导航">
+          <a href="#runs" class="nav-link is-active" onclick="event.preventDefault(); showToast('执行记录列表（演示入口）');">执行记录</a>
+          <a href="#envs" class="nav-link" onclick="event.preventDefault(); showToast('场景目录（演示入口）');">场景目录</a>
+        </nav>
+      </div>
+      <div class="topbar-right">
+        <span class="kernel-pill" title="内核服务运行正常">
+          <span class="dot dot-ok" style="width:6px;height:6px"></span>
+          <span>内核正常</span>
+        </span>
+        <button type="button" class="btn" id="themeToggleBtn" aria-label="切换明暗主题">
+          <span id="themeIcon"></span>
+          <span id="themeLabel">深色</span>
+        </button>
+        <button type="button" class="btn" id="openDrawerBtn" title="查看底层 RunSpec / EvidenceBundle / Verdict JSON 与复现命令">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          <span>开发者契约 (JSON)</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主工作区 -->
+  <main class="page" id="appRoot"></main>
+
+  <!-- 右侧滑出：开发者契约抽屉 (RunSpec / EvidenceBundle / Verdict / replay_cmd) -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="devDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="drawer-head">
+      <div>
+        <h2 id="drawerTitle" style="font-size:15px;font-weight:650">开发者契约与复现数据</h2>
+        <p class="small muted">面向内核调试与 CI 流水线的底层 JSON 结构（日常使用无需关注）</p>
+      </div>
+      <button type="button" class="btn btn-sm" id="closeDrawerBtn">关闭 (Esc)</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <!-- BA 原会话跳转模拟弹窗 -->
+  <div class="modal-backdrop" id="baModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <h3 style="font-size:15px;font-weight:650">前往 Blade Agent 原会话</h3>
+        <button type="button" class="btn btn-sm" id="closeBaModal">关闭</button>
+      </div>
+      <p class="small muted" style="line-height:1.6">
+        本次任务由远端 Blade Agent 沙箱执行。虽然产物回传至执行内核时触发了权限错误，但沙箱内已生成的中间产物与完整会话仍保留在 BA 控制台：
+      </p>
+      <div class="replay-box">
+        <div class="stack-sm" style="gap:2px;min-width:0">
+          <span class="xs muted">BA 会话地址</span>
+          <span class="mono small truncate" id="baModalUrl">https://blade.internal/sessions/ba_sess_9f21c8a4</span>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="copyText(document.getElementById('baModalUrl').textContent, '已复制 BA 会话链接')">复制链接</button>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+        <button type="button" class="btn btn-sm" onclick="document.getElementById('baModal').classList.remove('is-open')">取消</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('baModal').classList.remove('is-open'); showToast('已模拟在新标签页打开 BA 原会话 ba_sess_9f21c8a4');">打开 BA 控制台 ↗</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toastEl"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ========================================================================
+     1. 3 个真实业务场景数据模型 (已完成 / 运行中 / 产物同步异常)
+     ======================================================================== */
+  const SLIDES_DATA = [
+    {
+      num: 1,
+      title: "2026 Q3 业务经营复盘与 Q4 增长规划",
+      subtitle: "管理层季度汇报 · 财务与商业化联合数据基准",
+      badge: "Q3 EXECUTIVE REVIEW",
+      accent: "#2563eb",
+      kind: "cover",
+      notes: "开场说明本次数据口径统一对齐 inputs/q3-metrics.csv，覆盖华东、华南、华北三大主力战区。"
+    },
+    {
+      num: 2,
+      title: "核心结论：Q3 营收稳健兑现，利润率连续 3 季改善",
+      badge: "01 执行摘要",
+      accent: "#2563eb",
+      kind: "cards",
+      cards: [
+        { k: "季度总营收", v: "¥1.84 亿", d: "同比 +21.8% · 达成率 103.4%", tone: "#0f7a55" },
+        { k: "毛利率表现", v: "64.2%", d: "环比 +1.9 pp · 推理成本优化显著", tone: "#2563eb" },
+        { k: "净收入留存 (NDR)", v: "118%", d: "企业级大客户续费与增购双升", tone: "#7c3aed" }
+      ],
+      notes: "重点强调毛利率 1.9 个百分点的提升主要来自模型路由优化与缓存命中率上升。"
+    },
+    {
+      num: 3,
+      title: "Q3 关键经营指标仪表盘（对比季度目标）",
+      badge: "02 核心 KPI",
+      accent: "#0f7a55",
+      kind: "kpi",
+      kpis: [
+        { label: "ARR 年度经常性收入", val: "¥7.36 亿", target: "目标 ¥7.10 亿", pct: 92 },
+        { label: "付费企业客户数", val: "1,482 家", target: "新增 +168 家", pct: 86 },
+        { label: "LTV / CAC 健康度", val: "4.6x", target: "健康线 > 3.0x", pct: 89 },
+        { label: "SLA 可用性", val: "99.96%", target: "契约 99.90%", pct: 98 }
+      ],
+      notes: "所有四项核心指标均达到或超越季度预设基准线。"
+    },
+    {
+      num: 4,
+      title: "季度营收走势：近 5 个季度连续加速",
+      badge: "03 趋势分析",
+      accent: "#2563eb",
+      kind: "bars",
+      series: [
+        { label: "25 Q3", val: 1.51, h: 58 },
+        { label: "25 Q4", val: 1.62, h: 66 },
+        { label: "26 Q1", val: 1.69, h: 73 },
+        { label: "26 Q2", val: 1.76, h: 82 },
+        { label: "26 Q3", val: 1.84, h: 94 }
+      ],
+      notes: "单位：亿元人民币。26 Q3 环比增长 +4.5%，同比增长 +21.8%。"
+    },
+    {
+      num: 5,
+      title: "成本结构拆解：AI 算力单耗下降 18.4%",
+      badge: "04 成本与毛利",
+      accent: "#0f7a55",
+      kind: "split",
+      rows: [
+        { name: "模型推理与算力", pct: "38%", note: "单百万 Token 成本下降 18.4%" },
+        { name: "研发与产品团队", pct: "31%", note: "人效提升，聚焦核心执行内核" },
+        { name: "交付与解决方案", pct: "19%", note: "标准化模板降低定制工时" },
+        { name: "市场与生态合作", pct: "12%", note: "线索转化率由 11% 升至 14.2%" }
+      ],
+      notes: "算力效率是 Q3 经营超预期的最大杠杆。"
+    },
+    {
+      num: 6,
+      title: "华东区 Q3 营收拆分：主力产品线贡献 68% 增量",
+      badge: "05 区域亮点 · 核验偏差项",
+      accent: "#d97706",
+      kind: "region_issue",
+      highlightIssue: true,
+      notes: "【评分复核提示】本页右上角标注华东区同比增速 +24.6%，源表 inputs/q3-metrics.csv 第 4 行记录为 +24.2%，存在 0.4% 口径引用偏差。"
+    },
+    {
+      num: 7,
+      title: "重点行业客户拓展：金融与先进制造领跑",
+      badge: "06 行业渗透",
+      accent: "#2563eb",
+      kind: "table",
+      headers: ["行业板块", "Q3 新签 ARR", "同比增速", "标杆代表"],
+      trows: [
+        ["金融科技", "¥2,480 万", "+31.2%", "头部券商合规 Copilot"],
+        ["先进制造", "¥1,920 万", "+28.5%", "质检工单自动闭环"],
+        ["互联网服务", "¥1,540 万", "+16.0%", "客服质检与知识库"],
+        ["零售消费", "¥980 万", "+14.4%", "门店运营周报生成"]
+      ],
+      notes: "金融和制造业对私有化沙箱与可审计执行记录需求最强烈。"
+    },
+    {
+      num: 8,
+      title: "客户健康度与续费预警看板",
+      badge: "07 留存追踪",
+      accent: "#7c3aed",
+      kind: "retention",
+      footerOverflow: true,
+      notes: "【排版复核提示】本页底部备注栏文字超出安全边距 +6pt，建议微调底部文本框 Y 坐标。"
+    },
+    {
+      num: 9,
+      title: "Q4 关键风险识别与对冲预案",
+      badge: "08 风险控制",
+      accent: "#dc2626",
+      kind: "risks",
+      risks: [
+        { lv: "中", title: "大客交付周期波动", act: "沉淀 12 套行业标准模板，压缩上线周期至 2 周" },
+        { lv: "低", title: "多模型价格变动", act: "执行内核支持路由切换，保障 SLA 与毛利底线" },
+        { lv: "中", title: "远端沙箱文件同步权限", act: "统一目录 UID 校验与失败自动重试机制" }
+      ],
+      notes: "所有高关注风险均已配置负责人与双周复盘节点。"
+    },
+    {
+      num: 10,
+      title: "Q4 行动路线图与资源优先级",
+      badge: "09 下季度计划",
+      accent: "#0f7a55",
+      kind: "roadmap",
+      steps: [
+        { m: "10 月", t: "发布执行内核 2.0", d: "统一轨迹与评测标准" },
+        { m: "11 月", t: "华东/华南大客户冲刺", d: "冲刺 ARR ¥8.5 亿" },
+        { m: "12 月", t: "年度复盘与预算锁定", d: "确立 2027 规模化路径" }
+      ],
+      notes: "感谢各位管理层审阅，会后将同步完整数据底表。"
+    }
+  ];
+
+  const PY_BUILD_DECK = `#!/usr/bin/env python3
+"""Generate 10-slide Q3 Executive Review presentation from CSV & Markdown inputs."""
+import argparse
+import csv
+from pathlib import Path
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.util import Inches, Pt
+
+PALETTE = {
+    "navy": RGBColor(15, 23, 42),
+    "blue": RGBColor(37, 99, 235),
+    "muted": RGBColor(100, 116, 139),
+    "green": RGBColor(15, 122, 85),
+    "surface": RGBColor(248, 250, 252),
+}
+
+def load_metrics(csv_path: Path) -> list[dict[str, str]]:
+    with csv_path.open("r", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+def add_slide_header(slide, title: str, tag: str) -> None:
+    tag_box = slide.shapes.add_textbox(Inches(0.7), Inches(0.45), Inches(4.5), Inches(0.3))
+    p_tag = tag_box.text_frame.paragraphs[0]
+    p_tag.text = tag.upper()
+    p_tag.font.size = Pt(10)
+    p_tag.font.bold = True
+    p_tag.font.color.rgb = PALETTE["blue"]
+
+    title_box = slide.shapes.add_textbox(Inches(0.7), Inches(0.75), Inches(11.8), Inches(0.65))
+    p_title = title_box.text_frame.paragraphs[0]
+    p_title.text = title
+    p_title.font.size = Pt(22)
+    p_title.font.bold = True
+    p_title.font.color.rgb = PALETTE["navy"]
+
+def build_deck(out_path: Path) -> None:
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    blank = prs.slide_layouts[6]
+
+    metrics = load_metrics(Path("inputs/q3-metrics.csv"))
+    for idx in range(10):
+        slide = prs.slides.add_slide(blank)
+        add_slide_header(slide, f"Slide {idx + 1}", f"Q3 Review · 0{idx + 1}")
+        # Render KPI cards, bar charts, and regional revenue tables...
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(str(out_path))
+    print(f"Generated 10 slides -> {out_path} ({out_path.stat().st_size // 1024} KB)")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", default="outputs/q3-review-deck.pptx")
+    args = parser.parse_args()
+    build_deck(Path(args.out))`;
+
+  const PY_VERIFY_LAYOUT = `#!/usr/bin/env python3
+"""Check slide count, text overlap, and safe margin bounds on generated PPTX."""
+import sys
+from pptx import Presentation
+
+def check_pptx(path: str) -> None:
+    prs = Presentation(path)
+    print(f"Loaded {len(prs.slides)} slides from {path}")
+    for i, slide in enumerate(prs.slides, start=1):
+        for shape in slide.shapes:
+            bottom = shape.top + shape.height
+            if bottom > prs.slide_height - 180000:
+                print(f"[WARN] Slide {i}: element '{shape.name}' near bottom margin (+6pt)")
+    print("Structural check finished: 10/10 slides valid.")
+
+if __name__ == "__main__":
+    check_pptx(sys.argv[1])`;
+
+  const MD_SUMMARY = `## Q3 经营复盘 PPT 生成说明
+
+已完成 10 页管理层汇报幻灯片生成，输出路径：\`outputs/q3-review-deck.pptx\`（418 KB）。
+
+### 结构一览
+- **第 1–3 页**：封面、核心经营结论、四大 KPI 达成仪表盘
+- **第 4–6 页**：近 5 季度营收走势、成本结构优化、华东主力区域拆分
+- **第 7–10 页**：行业客户渗透、留存健康度、Q4 风险与路线图
+
+> 自动版式校验提示：10/10 页结构完整无损坏；第 8 页底部备注略接近底边距，已记录于校验日志。`;
+
+  const MD_BRIEF = `## 任务输入说明（exec-brief.md）
+
+请为 Q3 管理层季度经营会制作一份 **10 页 PPTX 汇报材料**，重点覆盖：
+1. 季度总营收、毛利率、NDR 等关键指标同比/环比表现；
+2. 华东、华南等重点区域拆分与行业客户突破；
+3. Q4 风险对冲策略与行动时间表。
+
+*风格要求：商务克制、图表清晰、文字精炼。*`;
+
+  const CSV_METRICS = [
+    ["区域 / 维度", "Q3 实际值", "季度目标", "同比增长", "备注"],
+    ["全公司总营收", "¥1.84 亿", "¥1.78 亿", "+21.8%", "达成率 103.4%"],
+    ["毛利率", "64.2%", "62.5%", "+1.9 pp", "推理单耗下降 18.4%"],
+    ["华东战区营收", "¥8,420 万", "¥8,100 万", "+24.2%", "主力产品线占比 68%"],
+    ["华南战区营收", "¥5,160 万", "¥5,000 万", "+19.6%", "制造业大客放量"],
+    ["净收入留存 (NDR)", "118%", "112%", "+6.0 pp", "大客户增购提升"]
+  ];
+
+  const PY_BA_BUILD_DECK = `#!/usr/bin/env python3
+"""Remote Blade-Agent generated deck builder for ppt-from-zero-10-slide."""
+from pathlib import Path
+from pptx import Presentation
+from pptx.util import Inches, Pt
+
+def main():
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    # Constructed 10 slides with custom vector layouts and charts
+    out = Path("/workspace/outputs/presentation.pptx")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(str(out))
+    print("OK: 10 slides written to /workspace/outputs/presentation.pptx")
+
+if __name__ == "__main__":
+    main()`;
+
+  const SCENARIOS = {
+    completed: {
+      id: "completed",
+      runId: "run_k9m2x7qp_84a1f2",
+      attemptId: "att_01jfa9c4k8w2m",
+      taskId: "q3-biz-review-10-slide",
+      title: "根据 Q3 经营数据生成 10 页管理层汇报 PPT",
+      summaryLine: "已交付 10 页 PPTX 并通过结构校验；内容整体准确，第 6 页区域增速有 0.4% 引用偏差。",
+      statusLabel: "已完成 · 通过",
+      statusTone: "ok",
+      score: 86,
+      passLine: 70,
+      defaultTab: "verdict",
+      agent: "claude-code",
+      agentSub: "CLI 2.1.4 · 本机沙箱",
+      model: "claude-sonnet-4-5",
+      modelSub: "实测模型与声明一致 ✓",
+      usageMain: "142.8K tokens · $0.48",
+      usageSub: "耗时 1m 52s · 输入 118.4K / 输出 24.4K",
+      deliverMain: "12 次工具调用 · 交付 2 份",
+      deliverSub: "含 10 页 PPTX 与总结文档",
+      scoreCard: {
+        verdictTitle: "通过 · 高于及格线 70 分 +16",
+        headline: "核心任务已圆满交付。10 页幻灯片结构完整、视觉专业；扣分主要来自第 6 页营收增速引用存在 0.4% 小数位偏差，以及第 8 页页脚略接近安全边界。",
+        dimensions: [
+          {
+            name: "交付契约与结构",
+            weight: "25%",
+            score: 100,
+            deduct: null,
+            tone: "ok",
+            reason: "10 页 PPTX（outputs/q3-review-deck.pptx）结构完整、OOXML 校验无损坏，页数与目录章节完全符合要求。",
+            jumps: [{ label: "预览 PPTX 产物 →", tab: "artifacts", file: "outputs/q3-review-deck.pptx", slide: 0 }]
+          },
+          {
+            name: "内容准确度",
+            weight: "35%",
+            score: 82,
+            deduct: "扣 18 分",
+            tone: "wn",
+            reason: "第 6 页《华东区 Q3 营收拆分》同比增速引用为 +24.6%，源表 inputs/q3-metrics.csv 第 4 行实测为 +24.2%，偏差 0.4%（扣 18 分）。其余 9 页关键数据与源表完全吻合。",
+            jumps: [
+              { label: "跳转到第 6 页核对 →", tab: "artifacts", file: "outputs/q3-review-deck.pptx", slide: 5 },
+              { label: "查看源数据读取步骤 →", tab: "trace", stepId: "step-read-csv" }
+            ]
+          },
+          {
+            name: "视觉排版与可读性",
+            weight: "25%",
+            score: 80,
+            deduct: "扣 20 分",
+            tone: "ok",
+            reason: "版式配色克制统一、KPI 卡片与柱状图无遮挡重叠；扣 20 分原因：第 8 页底部备注栏文字超出安全边距 +6pt。",
+            jumps: [{ label: "跳转到第 8 页查看 →", tab: "artifacts", file: "outputs/q3-review-deck.pptx", slide: 7 }]
+          },
+          {
+            name: "执行效率与工具规范",
+            weight: "15%",
+            score: 85,
+            deduct: "扣 15 分",
+            tone: "ok",
+            reason: "先读源数据再编码并自动运行版式检查脚本，流程严谨；中间出现 1 次色值参数报错重试，产生少量额外开销（扣 15 分）。",
+            jumps: [{ label: "查看脚本调试步骤 →", tab: "trace", stepId: "step-bash-err" }]
+          }
+        ],
+        suggestions: [
+          {
+            priority: "建议修正",
+            title: "校准第 6 页华东区同比增速",
+            detail: "将第 6 页增速标注由 +24.6% 调整为源表原始值 +24.2%，消除 0.4% 统计口径偏差。"
+          },
+          {
+            priority: "版式微调",
+            title: "上移第 8 页底部备注框",
+            detail: "在 build_deck.py 中将第 8 页页脚备注上移 8pt，确保远离幻灯片底边安全线。"
+          }
+        ]
+      },
+      trace: {
+        totalCalls: 12,
+        totalOutputs: 4,
+        jumps: [
+          { label: "Prompt 输入", target: "step-prompt" },
+          { label: "#2 读取指标 CSV", target: "step-read-csv" },
+          { label: "#4 编写 build_deck.py", target: "step-write-py" },
+          { label: "上下文压缩 58.6K", target: "step-compact" },
+          { label: "#7 生成 10 页 PPTX", target: "step-bash-ok" },
+          { label: "#8 版式自检", target: "step-verify" }
+        ],
+        items: [
+          {
+            id: "step-prompt",
+            kind: "prompt",
+            at: "08:13:02",
+            text: "请读取 `inputs/q3-metrics.csv` 与 `inputs/exec-brief.md`，使用 `python-pptx` 生成一份面向管理层的 10 页 Q3 业务复盘汇报 PPT，保存至 `outputs/q3-review-deck.pptx`。要求数据准确、图表清晰、视觉克制专业，完成后需使用脚本校验每页是否存在文本溢出并输出交付说明。"
+          },
+          {
+            id: "step-think-1",
+            kind: "thinking",
+            at: "08:13:04",
+            summary: "思考过程 · 约 260 字（规划读取顺序与 10 页 PPT 叙事节奏）",
+            text: "先用 Glob 确认 inputs 目录下的实际文件名，再读取 CSV 数据和任务背景文档。\n需要确保：1) 16:9 宽屏布局；2) 第 1-3 页讲清经营全貌，第 4-7 页做拆解与趋势，第 8-10 页覆盖留存、风险与 Q4 规划；3) 最后跑一遍边界检测防止文字超出页边距。"
+          },
+          {
+            id: "step-glob",
+            kind: "tool",
+            verb: "列举目录",
+            toolName: "Glob",
+            argSummary: "inputs/**/*",
+            status: "ok",
+            duration: "18ms",
+            at: "08:13:05",
+            input: { pattern: "inputs/**/*" },
+            output: "inputs/q3-metrics.csv (1.8 KB)\ninputs/exec-brief.md (2.5 KB)"
+          },
+          {
+            id: "step-read-csv",
+            kind: "tool",
+            verb: "读取文件",
+            toolName: "Read",
+            argSummary: "inputs/q3-metrics.csv",
+            status: "ok",
+            duration: "24ms",
+            at: "08:13:06",
+            input: { path: "inputs/q3-metrics.csv", encoding: "utf-8" },
+            output: "区域/维度,Q3实际值,季度目标,同比增长,备注\n全公司总营收,¥1.84亿,¥1.78亿,+21.8%,达成率103.4%\n毛利率,64.2%,62.5%,+1.9pp,推理单耗下降18.4%\n华东战区营收,¥8420万,¥8100万,+24.2%,主力产品线占比68%\n华南战区营收,¥5160万,¥5000万,+19.6%,制造业大客放量\n净收入留存(NDR),118%,112%,+6.0pp,大客户增购提升"
+          },
+          {
+            id: "step-read-md",
+            kind: "tool",
+            verb: "读取文件",
+            toolName: "Read",
+            argSummary: "inputs/exec-brief.md",
+            status: "ok",
+            duration: "19ms",
+            at: "08:13:07",
+            input: { path: "inputs/exec-brief.md" },
+            output: "## 任务输入说明（exec-brief.md）\n请为 Q3 管理层季度经营会制作一份 10 页 PPTX 汇报材料..."
+          },
+          {
+            id: "step-prose-1",
+            kind: "assistant",
+            at: "08:13:14",
+            html: `<p>已获取 Q3 核心经营数据与汇报要求，我计划按以下 <strong>10 页叙事结构</strong> 构建幻灯片：</p>
+              <ul>
+                <li><strong>01–03 经营总览</strong>：封面、三大核心结论、4 项关键 KPI 达成看板</li>
+                <li><strong>04–06 深入拆解</strong>：近 5 季度营收趋势柱状图、成本单耗优化、华东主力区拆分</li>
+                <li><strong>07–10 客户与规划</strong>：行业渗透表、客户健康度追踪、Q4 风险对冲及行动路线图</li>
+              </ul>
+              <p>接下来我将把构图逻辑写入 <code>work/build_deck.py</code> 并执行生成。</p>`
+          },
+          {
+            id: "step-write-py",
+            kind: "tool",
+            verb: "写入脚本",
+            toolName: "Write",
+            argSummary: "work/build_deck.py（186 行）",
+            status: "ok",
+            duration: "32ms",
+            at: "08:13:41",
+            input: { path: "work/build_deck.py", lines: 186 },
+            output: "Successfully wrote 7,340 bytes to work/build_deck.py"
+          },
+          {
+            id: "step-bash-err",
+            kind: "tool",
+            verb: "执行命令",
+            toolName: "Bash",
+            argSummary: "python3 work/build_deck.py --out outputs/q3-review-deck.pptx",
+            status: "error",
+            duration: "410ms",
+            at: "08:13:44",
+            input: { command: "python3 work/build_deck.py --out outputs/q3-review-deck.pptx" },
+            output: "Traceback (most recent call last):\n  File \"work/build_deck.py\", line 14, in <module>\n    \"navy\": RGBColor(\"#0F172A\"),\nValueError: RGBColor() takes 3 positional integer arguments, got str"
+          },
+          {
+            id: "step-compact",
+            kind: "compaction",
+            at: "08:14:02",
+            text: "上下文压缩 · 58.6K tokens → 精简保留 14.2K 核心上下文"
+          },
+          {
+            id: "step-edit-py",
+            kind: "tool",
+            verb: "编辑脚本",
+            toolName: "Edit",
+            argSummary: "work/build_deck.py（修复 RGBColor 参数类型）",
+            status: "ok",
+            duration: "28ms",
+            at: "08:14:09",
+            input: { path: "work/build_deck.py", replace: "RGBColor(15, 23, 42)" },
+            output: "Applied 1 edit to work/build_deck.py"
+          },
+          {
+            id: "step-bash-ok",
+            kind: "tool",
+            verb: "执行命令",
+            toolName: "Bash",
+            argSummary: "python3 work/build_deck.py --out outputs/q3-review-deck.pptx",
+            status: "ok",
+            duration: "1.84s",
+            at: "08:14:15",
+            input: { command: "python3 work/build_deck.py --out outputs/q3-review-deck.pptx" },
+            output: "Generated 10 slides -> outputs/q3-review-deck.pptx (418 KB)"
+          },
+          {
+            id: "step-verify",
+            kind: "tool",
+            verb: "版式自检",
+            toolName: "Bash",
+            argSummary: "python3 work/verify_layout.py outputs/q3-review-deck.pptx",
+            status: "ok",
+            duration: "620ms",
+            at: "08:14:32",
+            input: { command: "python3 work/verify_layout.py outputs/q3-review-deck.pptx" },
+            output: "Loaded 10 slides from outputs/q3-review-deck.pptx\n[WARN] Slide 8: element 'FooterNote' near bottom margin (+6pt)\nStructural check finished: 10/10 slides valid."
+          },
+          {
+            id: "step-write-sum",
+            kind: "tool",
+            verb: "写入文档",
+            toolName: "Write",
+            argSummary: "outputs/summary.md（3.4 KB）",
+            status: "ok",
+            duration: "19ms",
+            at: "08:14:47",
+            input: { path: "outputs/summary.md" },
+            output: "Successfully wrote outputs/summary.md"
+          },
+          {
+            id: "step-prose-final",
+            kind: "assistant",
+            at: "08:14:54",
+            html: `<p>已完成 10 页 Q3 经营复盘 PPT 的构建与结构校验，主要交付物如下：</p>
+              <ul>
+                <li><code>outputs/q3-review-deck.pptx</code>（418 KB，10 页 16:9 宽屏演示文稿）</li>
+                <li><code>outputs/summary.md</code>（汇报结构与校验摘要）</li>
+                <li><code>work/build_deck.py</code> 与 <code>work/verify_layout.py</code>（可复现构建与检验脚本）</li>
+              </ul>
+              <p>自检确认 10 页均无损坏；第 8 页底部备注栏接近下边距（+6pt），已在摘要中说明。</p>`
+          }
+        ]
+      },
+      artifacts: {
+        defaultFile: "outputs/q3-review-deck.pptx",
+        groups: [
+          {
+            title: "交付产物 (outputs/)",
+            items: [
+              { path: "outputs/q3-review-deck.pptx", name: "q3-review-deck.pptx", size: "418 KB", kind: "pptx" },
+              { path: "outputs/summary.md", name: "summary.md", size: "3.4 KB", kind: "md" }
+            ]
+          },
+          {
+            title: "工作目录 (work/)",
+            items: [
+              { path: "work/build_deck.py", name: "build_deck.py", size: "7.2 KB", kind: "py" },
+              { path: "work/verify_layout.py", name: "verify_layout.py", size: "2.1 KB", kind: "py" }
+            ]
+          },
+          {
+            title: "输入文件 (inputs/)",
+            items: [
+              { path: "inputs/q3-metrics.csv", name: "q3-metrics.csv", size: "1.8 KB", kind: "csv" },
+              { path: "inputs/exec-brief.md", name: "exec-brief.md", size: "2.5 KB", kind: "md" }
+            ]
+          }
+        ],
+        files: {
+          "outputs/q3-review-deck.pptx": { type: "pptx", slides: SLIDES_DATA },
+          "outputs/summary.md": { type: "md", content: MD_SUMMARY },
+          "work/build_deck.py": { type: "py", content: PY_BUILD_DECK },
+          "work/verify_layout.py": { type: "py", content: PY_VERIFY_LAYOUT },
+          "inputs/q3-metrics.csv": { type: "csv", rows: CSV_METRICS },
+          "inputs/exec-brief.md": { type: "md", content: MD_BRIEF }
+        }
+      },
+      wire: {
+        mode: "local",
+        coverage: "完整捕获 (Full)",
+        requestsCount: 8,
+        verifiedClaims: "8 / 8 一致",
+        securityEvents: 0,
+        records: [
+          {
+            id: "#1",
+            endpoint: "POST /v1/messages",
+            model: "claude-sonnet-4-5",
+            status: "200 OK",
+            tokens: "12.4K in / 480 out",
+            latency: "2.1s",
+            req: { model: "claude-sonnet-4-5", max_tokens: 4096, tools: ["Glob", "Read", "Write", "Edit", "Bash"], messages_count: 1 },
+            res: { id: "msg_01A9x", stop_reason: "tool_use", tool_calls: ["Glob(inputs/**/*)"] }
+          },
+          {
+            id: "#5",
+            endpoint: "POST /v1/messages",
+            model: "claude-sonnet-4-5",
+            status: "200 OK",
+            tokens: "44.2K in / 3.9K out",
+            latency: "6.8s",
+            req: { model: "claude-sonnet-4-5", max_tokens: 8192, messages_count: 9 },
+            res: { id: "msg_01E7p", stop_reason: "tool_use", tool_calls: ["Write(work/build_deck.py)"] }
+          },
+          {
+            id: "#8",
+            endpoint: "POST /v1/messages",
+            model: "claude-sonnet-4-5",
+            status: "200 OK",
+            tokens: "18.6K in / 820 out",
+            latency: "1.9s",
+            req: { model: "claude-sonnet-4-5", max_tokens: 4096, compaction_applied: true, messages_count: 6 },
+            res: { id: "msg_01K2m", stop_reason: "end_turn", text_preview: "已完成 10 页 Q3 经营复盘 PPT 的构建与结构校验..." }
+          }
+        ]
+      },
+      contracts: {
+        replayCmd: "octagon replay --attempt att_01jfa9c4k8w2m",
+        runSpec: {
+          schema_version: "octagon-runspec-v1",
+          run_id: "run_k9m2x7qp_84a1f2",
+          task_id: "q3-biz-review-10-slide",
+          agent: "claude-code",
+          model: "claude-sonnet-4-5",
+          sandbox: { mode: "local-worktree", wire_proxy: true },
+          outputs_expected: ["outputs/q3-review-deck.pptx"]
+        },
+        evidence: {
+          schema_version: "octagon-evidence-v1",
+          attempt_id: "att_01jfa9c4k8w2m",
+          provenance: { agent: "claude-code", agent_cli_version: "2.1.4", model_declared: "claude-sonnet-4-5", model_verified: "claude-sonnet-4-5", model_integrity: "verified" },
+          cost: { total_usd: 0.48, duration_seconds: 112, source: "wire_exact" },
+          wire_summary: { coverage: "full", claims_checked: 8, unverified_claims: 0 }
+        },
+        verdict: {
+          schema_version: "octagon-verdict-v1",
+          verdict_id: "vrd_01jfa9e2p9k01",
+          decision: "pass",
+          score: 86,
+          hard_gates: [
+            { id: "execution_completed", layer: "L1", status: "pass", probe_certified: true },
+            { id: "runtime_artifact_readable", layer: "L2", status: "pass", probe_certified: true }
+          ],
+          soft_findings: [
+            { id: "content_accuracy.slide6_growth_delta", layer: "L3", severity: "medium", score_hint: 0.82, detail: "Slide 6 reports +24.6% vs CSV +24.2%" },
+            { id: "layout.slide8_footer_margin", layer: "L3", severity: "low", score_hint: 0.80, detail: "Footer note +6pt near bottom edge" }
+          ]
+        }
+      }
+    },
+
+    /* ----------------------------------------------------------------------
+       场景 2: 运行中（第 3 轮 · 正在生成 PPT）
+       ---------------------------------------------------------------------- */
+    running: {
+      id: "running",
+      runId: "run_r7t4v2mn_19c8e0",
+      attemptId: "att_01jfbc21m9p4x",
+      taskId: "q3-biz-review-10-slide",
+      title: "根据 Q3 经营数据生成 10 页管理层汇报 PPT",
+      summaryLine: "当前处于第 3 轮执行中，正在运行 build_deck.py 渲染图表与幻灯片页面…",
+      statusLabel: "执行中 · 第 3 轮",
+      statusTone: "run",
+      score: null,
+      defaultTab: "trace",
+      agent: "claude-code",
+      agentSub: "CLI 2.1.4 · 本机沙箱",
+      model: "claude-sonnet-4-5",
+      modelSub: "实时流式监控中",
+      usageMain: "48.2K tokens · $0.16",
+      usageSub: "已耗时 0m 44s · 持续更新",
+      deliverMain: "6 次工具调用 · 进行中",
+      deliverSub: "正在生成 q3-review-deck.pptx",
+      trace: {
+        totalCalls: 6,
+        totalOutputs: 2,
+        liveBanner: "第 3 轮执行中 · 正在运行 python3 work/build_deck.py（已生成 6 / 10 页）",
+        jumps: [
+          { label: "Prompt 输入", target: "r-prompt" },
+          { label: "#2 读取指标 CSV", target: "r-csv" },
+          { label: "#5 编写脚本", target: "r-write" },
+          { label: "#6 正在生成 PPTX", target: "r-bash-live" }
+        ],
+        items: [
+          {
+            id: "r-prompt",
+            kind: "prompt",
+            at: "14:22:01",
+            text: "请读取 `inputs/q3-metrics.csv` 与 `inputs/exec-brief.md`，使用 `python-pptx` 生成一份面向管理层的 10 页 Q3 业务复盘汇报 PPT，保存至 `outputs/q3-review-deck.pptx`。"
+          },
+          {
+            id: "r-glob",
+            kind: "tool",
+            verb: "列举目录",
+            toolName: "Glob",
+            argSummary: "inputs/**/*",
+            status: "ok",
+            duration: "16ms",
+            at: "14:22:04",
+            input: { pattern: "inputs/**/*" },
+            output: "inputs/q3-metrics.csv\ninputs/exec-brief.md"
+          },
+          {
+            id: "r-csv",
+            kind: "tool",
+            verb: "读取文件",
+            toolName: "Read",
+            argSummary: "inputs/q3-metrics.csv",
+            status: "ok",
+            duration: "21ms",
+            at: "14:22:06",
+            input: { path: "inputs/q3-metrics.csv" },
+            output: "全公司总营收: ¥1.84亿 (+21.8%)\n毛利率: 64.2% (+1.9pp)\n华东战区营收: ¥8,420万 (+24.2%)"
+          },
+          {
+            id: "r-prose",
+            kind: "assistant",
+            at: "14:22:15",
+            html: `<p>已核对输入数据，正在编写 <code>work/build_deck.py</code> 生成 10 页结构化 PPT，包含 KPI 仪表盘、季度趋势柱图与区域拆分表格。</p>`
+          },
+          {
+            id: "r-write",
+            kind: "tool",
+            verb: "写入脚本",
+            toolName: "Write",
+            argSummary: "work/build_deck.py（186 行）",
+            status: "ok",
+            duration: "34ms",
+            at: "14:22:34",
+            input: { path: "work/build_deck.py", lines: 186 },
+            output: "Successfully wrote work/build_deck.py"
+          },
+          {
+            id: "r-bash-live",
+            kind: "tool",
+            verb: "执行命令",
+            toolName: "Bash",
+            argSummary: "python3 work/build_deck.py --out outputs/q3-review-deck.pptx",
+            status: "running",
+            duration: "进行中 · 7s",
+            at: "14:22:38",
+            openByDefault: true,
+            input: { command: "python3 work/build_deck.py --out outputs/q3-review-deck.pptx" },
+            output: "[14:22:39] Rendering slide 1/10: Cover...\n[14:22:40] Rendering slide 2/10: Executive Summary...\n[14:22:41] Rendering slide 4/10: Quarterly Revenue Bar Chart...\n[14:22:43] Rendering slide 6/10: East China Regional Breakdown...\n[14:22:45] Writing OOXML shapes (waiting for completion)..."
+          }
+        ]
+      },
+      artifacts: {
+        defaultFile: "work/build_deck.py",
+        groups: [
+          {
+            title: "交付产物 (生成中…)",
+            items: [
+              { path: "outputs/q3-review-deck.pptx", name: "q3-review-deck.pptx", size: "写入中", kind: "pptx", pending: true }
+            ]
+          },
+          {
+            title: "工作目录 (work/)",
+            items: [
+              { path: "work/build_deck.py", name: "build_deck.py", size: "7.2 KB", kind: "py" }
+            ]
+          },
+          {
+            title: "输入文件 (inputs/)",
+            items: [
+              { path: "inputs/q3-metrics.csv", name: "q3-metrics.csv", size: "1.8 KB", kind: "csv" },
+              { path: "inputs/exec-brief.md", name: "exec-brief.md", size: "2.5 KB", kind: "md" }
+            ]
+          }
+        ],
+        files: {
+          "outputs/q3-review-deck.pptx": { type: "pending", title: "q3-review-deck.pptx 正在生成中", detail: "Agent 正在执行 build_deck.py 写入幻灯片，任务结束后将自动解锁 10 页可视化预览。" },
+          "work/build_deck.py": { type: "py", content: PY_BUILD_DECK },
+          "inputs/q3-metrics.csv": { type: "csv", rows: CSV_METRICS },
+          "inputs/exec-brief.md": { type: "md", content: MD_BRIEF }
+        }
+      },
+      wire: {
+        mode: "local",
+        coverage: "实时捕获中",
+        requestsCount: 3,
+        verifiedClaims: "3 / 3 一致",
+        securityEvents: 0,
+        records: [
+          {
+            id: "#1",
+            endpoint: "POST /v1/messages",
+            model: "claude-sonnet-4-5",
+            status: "200 OK",
+            tokens: "11.8K in / 420 out",
+            latency: "1.9s",
+            req: { model: "claude-sonnet-4-5", messages_count: 1 },
+            res: { stop_reason: "tool_use", tool_calls: ["Glob", "Read"] }
+          },
+          {
+            id: "#3",
+            endpoint: "POST /v1/messages (SSE 流)",
+            model: "claude-sonnet-4-5",
+            status: "200 OK",
+            tokens: "26.1K in / 2.8K out",
+            latency: "5.2s",
+            req: { model: "claude-sonnet-4-5", stream: true },
+            res: { stop_reason: "tool_use", tool_calls: ["Bash(python3 work/build_deck.py)"] }
+          }
+        ]
+      },
+      contracts: {
+        replayCmd: "octagon replay --attempt att_01jfbc21m9p4x",
+        runSpec: {
+          schema_version: "octagon-runspec-v1",
+          run_id: "run_r7t4v2mn_19c8e0",
+          task_id: "q3-biz-review-10-slide",
+          agent: "claude-code",
+          model: "claude-sonnet-4-5",
+          status: "running"
+        },
+        evidence: {
+          schema_version: "octagon-evidence-v1",
+          attempt_id: "att_01jfbc21m9p4x",
+          status: "in_progress",
+          cost: { total_usd: 0.16, duration_seconds: 44 }
+        },
+        verdict: {
+          status: "pending",
+          note: "Verdict will be generated automatically once the attempt completes."
+        }
+      }
+    },
+
+    /* ----------------------------------------------------------------------
+       场景 3: 产物同步异常（0 分 · run_mxsppwut_ffnuha 真实案例复盘）
+       ---------------------------------------------------------------------- */
+    sync_error: {
+      id: "sync_error",
+      runId: "run_mxsppwut_ffnuha",
+      attemptId: "att_mxsppwut_ba_01",
+      taskId: "ppt-from-zero-10-slide",
+      title: "从零构建 10 页行业分析与商业规划 PPT",
+      summaryLine: "BA 产物同步失败（Permission denied）导致交付文件缺失，全部评分维度判 0 分；work/build_deck.py 已保留。",
+      statusLabel: "产物同步异常",
+      statusTone: "err",
+      score: 0,
+      passLine: 70,
+      defaultTab: "verdict",
+      agent: "blade-agent",
+      agentSub: "远端 BA 会话 · ba_sess_9f21c8a4",
+      model: "glm-4.7",
+      modelSub: "BA 服务端回报一致 ✓",
+      usageMain: "2.02M tokens · $3.14",
+      usageSub: "耗时 4m 18s · 输入 1.89M / 输出 132K",
+      deliverMain: "52 次工具调用 · 同步失败",
+      deliverSub: "artifact_sync: Permission denied",
+      baSessionId: "ba_sess_9f21c8a4",
+      scoreCard: {
+        verdictTitle: "未通过 · 产物同步异常 (0 分)",
+        rootCause: {
+          title: "核心原因：BA 产物同步失败导致交付文件缺失，因此全部维度判 0 分",
+          desc: "Agent 在远端 Blade Agent 沙箱内已完成 52 次工具调用并构建了脚本（work/build_deck.py 已成功落盘），但在最后一步将生成好的 PPTX 回传至执行内核时触发权限异常（artifact_sync: Permission denied），导致交付目录缺少目标 PPTX，系统无法核验幻灯片内容与版式。"
+        },
+        dimensions: [
+          {
+            name: "交付契约与结构",
+            weight: "25%",
+            score: 0,
+            deduct: "判 0 分",
+            tone: "er",
+            reason: "未检测到交付文件 outputs/presentation.pptx（失败原因：远端产物回传阶段触发 artifact_sync Permission denied）。",
+            jumps: [{ label: "查看同步错误详情 →", tab: "artifacts", file: "outputs/presentation.pptx (缺失)" }]
+          },
+          {
+            name: "内容准确度",
+            weight: "35%",
+            score: 0,
+            deduct: "无法核验",
+            tone: "er",
+            reason: "由于交付 PPTX 未能同步回来，无法读取页面文字与指标进行事实核验，连带判 0 分。"
+          },
+          {
+            name: "视觉排版与可读性",
+            weight: "25%",
+            score: 0,
+            deduct: "无法渲染",
+            tone: "er",
+            reason: "由于交付 PPTX 缺失，无法生成页面截图或检查版心溢出，连带判 0 分。"
+          },
+          {
+            name: "执行效率与工具规范",
+            weight: "15%",
+            score: 0,
+            deduct: "连带 0 分",
+            tone: "er",
+            reason: "受产物同步失败连带判 0 分。附实际执行参考：沙箱内共执行 52 次工具调用、耗用 2.02M tokens，存在多次样式脚本微调。",
+            jumps: [{ label: "查看 52 次调用轨迹 →", tab: "trace", stepId: "e-sync-err" }]
+          }
+        ],
+        suggestions: [
+          {
+            priority: "根因修复",
+            title: "修正 BA 沙箱挂载目录写入/读取权限",
+            detail: "排查远端沙箱 /workspace/outputs 与执行内核 artifact_sync 进程的 UID/GID 权限映射，消除 Permission denied (EACCES)。"
+          },
+          {
+            priority: "立即可用恢复",
+            title: "前往 BA 原会话直接取回文件",
+            detail: "沙箱脚本已运行成功（work/build_deck.py 已保存），可直接打开 BA 会话 ba_sess_9f21c8a4 下载原件或在本机复跑。"
+          }
+        ]
+      },
+      trace: {
+        totalCalls: 52,
+        totalOutputs: 8,
+        jumps: [
+          { label: "Prompt 输入", target: "e-prompt" },
+          { label: "#18 编写 build_deck.py", target: "e-write-py" },
+          { label: "中间 31 次调优", target: "e-collapsed-batch" },
+          { label: "#50 沙箱构建成功", target: "e-bash-ok" },
+          { label: "#52 产物同步异常", target: "e-sync-err" }
+        ],
+        items: [
+          {
+            id: "e-prompt",
+            kind: "prompt",
+            at: "10:41:10",
+            text: "Task `ppt-from-zero-10-slide`：请结合 `inputs/brief.md` 从零规划并生成一份 10 页行业分析与商业规划 PPT，保存至 `outputs/presentation.pptx`，要求包含完整的数据图表、行业对比矩阵及视觉美化。"
+          },
+          {
+            id: "e-read-brief",
+            kind: "tool",
+            verb: "读取文件",
+            toolName: "Read",
+            argSummary: "inputs/brief.md",
+            status: "ok",
+            duration: "22ms",
+            at: "10:41:14",
+            input: { path: "inputs/brief.md" },
+            output: "主题：智能制造 Agent 平台商业规划（10 页）..."
+          },
+          {
+            id: "e-prose-1",
+            kind: "assistant",
+            at: "10:41:28",
+            html: `<p>已明确 10 页商业规划框架，将在远端沙箱中依次完成大纲沉淀（<code>work/slide_outline.md</code>）、图标与图表绘制，并通过 <code>work/build_deck.py</code> 导出 <code>presentation.pptx</code>。</p>`
+          },
+          {
+            id: "e-compact-1",
+            kind: "compaction",
+            at: "10:42:40",
+            text: "上下文压缩 #1 · 184K tokens → 保留大纲与配色规范"
+          },
+          {
+            id: "e-write-py",
+            kind: "tool",
+            verb: "写入脚本",
+            toolName: "Write",
+            argSummary: "work/build_deck.py（11.4 KB）",
+            status: "ok",
+            duration: "45ms",
+            at: "10:43:12",
+            input: { path: "work/build_deck.py", size_bytes: 11680 },
+            output: "Written /workspace/work/build_deck.py"
+          },
+          {
+            id: "e-collapsed-batch",
+            kind: "collapsed_batch",
+            title: "已折叠中间 31 次样式调试与图表重绘调用（#19 – #49 · 累计耗时 2m 34s）",
+            sub: "包含 matplotlib 图表分辨率调整、字体回退处理及多页坐标微调 · 点击展开明细",
+            details: [
+              "#19 Bash · python3 work/build_deck.py — 字体 NotoSansCJK 缺失，切换为 WenQuanYi (ok · 1.2s)",
+              "#24 Edit · work/build_deck.py — 调整第 3 页市场规模柱图图例间距 (ok · 31ms)",
+              "#33 Bash · libreoffice --headless --convert-to pdf — 导出视觉检查图 (ok · 4.1s)",
+              "#41 Edit · work/build_deck.py — 修复第 7 页竞争矩阵表格换行截断 (ok · 29ms)",
+              "#49 Bash · python3 work/verify_slides.py — 全部 10 页自检通过 (ok · 880ms)"
+            ]
+          },
+          {
+            id: "e-compact-3",
+            kind: "compaction",
+            at: "10:45:02",
+            text: "上下文压缩 #3 · 612K tokens（累计 2.02M tokens）"
+          },
+          {
+            id: "e-bash-ok",
+            kind: "tool",
+            verb: "沙箱构建",
+            toolName: "Bash",
+            argSummary: "python3 work/build_deck.py（远端沙箱内执行）",
+            status: "ok",
+            duration: "2.15s",
+            at: "10:45:16",
+            input: { command: "python3 work/build_deck.py" },
+            output: "OK: 10 slides written to /workspace/outputs/presentation.pptx (612 KB)"
+          },
+          {
+            id: "e-prose-end",
+            kind: "assistant",
+            at: "10:45:22",
+            html: `<p>10 页行业分析与商业规划 PPT 已在沙箱路径 <code>/workspace/outputs/presentation.pptx</code> 构建完成，所有图表与排版校验通过。</p>`
+          },
+          {
+            id: "e-sync-err",
+            kind: "tool",
+            verb: "产物同步",
+            toolName: "artifact_sync",
+            argSummary: "/workspace/outputs/presentation.pptx → 执行内核产物库",
+            status: "error",
+            duration: "84ms",
+            at: "10:45:28",
+            openByDefault: true,
+            input: { source: "/workspace/outputs/presentation.pptx", session_id: "ba_sess_9f21c8a4" },
+            output: "ERR_ARTIFACT_SYNC_EACCES: open(\"/workspace/outputs/presentation.pptx\"): Permission denied (errno 13)\nHint: Check remote sandbox volume umask / UID mapping for /workspace/outputs."
+          }
+        ]
+      },
+      artifacts: {
+        defaultFile: "outputs/presentation.pptx (缺失)",
+        groups: [
+          {
+            title: "交付产物 (同步失败)",
+            badge: "缺失",
+            items: [
+              { path: "outputs/presentation.pptx (缺失)", name: "presentation.pptx", size: "同步失败", kind: "err", missing: true }
+            ]
+          },
+          {
+            title: "工作目录 (work/)",
+            items: [
+              { path: "work/build_deck.py", name: "build_deck.py", size: "11.4 KB", kind: "py" },
+              { path: "work/slide_outline.md", name: "slide_outline.md", size: "4.1 KB", kind: "md" }
+            ]
+          },
+          {
+            title: "输入文件 (inputs/)",
+            items: [
+              { path: "inputs/brief.md", name: "brief.md", size: "1.9 KB", kind: "md" }
+            ]
+          }
+        ],
+        files: {
+          "outputs/presentation.pptx (缺失)": {
+            type: "sync_error",
+            errorMsg: 'artifact_sync: open("/workspace/outputs/presentation.pptx"): Permission denied (errno 13)'
+          },
+          "work/build_deck.py": { type: "py", content: PY_BA_BUILD_DECK },
+          "work/slide_outline.md": {
+            type: "md",
+            content: "## 10 页行业分析大纲 (slide_outline.md)\n\n- 第 1 页：智能制造 Agent 平台商业规划封面\n- 第 2 页：行业痛点与数字化窗口期\n- 第 3 页：TAM/SAM/SOM 市场规模测算\n- 第 4-7 页：产品架构、标杆案例与竞争矩阵\n- 第 8-10 页：商业模式、财务预测与融资规划"
+          },
+          "inputs/brief.md": {
+            type: "md",
+            content: "## 任务需求 (brief.md)\n\n从零生成 10 页智能制造 Agent 平台商业规划 PPT，需面向产业投资人展示技术壁垒、落地 ROI 及 3 年营收预测。"
+          }
+        }
+      },
+      wire: {
+        mode: "remote_ba",
+        coverage: "远端托管 (无本机抓包)",
+        requestsCount: 0,
+        verifiedClaims: "BA 服务端回报一致 ✓",
+        securityEvents: 0
+      },
+      contracts: {
+        replayCmd: "octagon replay --attempt att_mxsppwut_ba_01",
+        runSpec: {
+          schema_version: "octagon-runspec-v1",
+          run_id: "run_mxsppwut_ffnuha",
+          task_id: "ppt-from-zero-10-slide",
+          agent: "blade-agent",
+          model: "glm-4.7",
+          sandbox: { mode: "remote-ba", ba_session_id: "ba_sess_9f21c8a4" }
+        },
+        evidence: {
+          schema_version: "octagon-evidence-v1",
+          attempt_id: "att_mxsppwut_ba_01",
+          provenance: { agent: "blade-agent", ba_session_id: "ba_sess_9f21c8a4", model_declared: "glm-4.7", model_verified: "glm-4.7", model_integrity: "verified" },
+          cost: { total_usd: 3.14, duration_seconds: 258, total_tokens: 2021480, tool_calls: 52 },
+          artifact_sync: { status: "error", error: "Permission denied", path: "/workspace/outputs/presentation.pptx" },
+          wire_summary: { coverage: "none", manifest_status: "not_available", reason: "remote_blade_agent" }
+        },
+        verdict: {
+          schema_version: "octagon-verdict-v1",
+          verdict_id: "vrd_mxsppwut_001",
+          decision: "block",
+          score: 0,
+          decision_reason: "artifact_sync failed with Permission denied; target deliverable missing",
+          hard_gates: [
+            { id: "execution_completed", layer: "L1", status: "pass", probe_certified: true },
+            { id: "runtime_artifact_readable", layer: "L2", status: "fail", probe_certified: false, detail: "Permission denied during artifact_sync" }
+          ]
+        }
+      }
+    }
+  };
+
+  /* ========================================================================
+     2. 应用全局状态
+     ======================================================================== */
+  const appState = {
+    scenarioKey: "completed",
+    activeTab: "verdict",
+    traceFilter: "all",
+    selectedArtifact: null,
+    slideIndex: 0,
+    slideZoom: 100,
+    drawerTab: "verdict",
+    batchExpanded: false
+  };
+
+  const $root = document.getElementById("appRoot");
+  const $drawer = document.getElementById("devDrawer");
+  const $backdrop = document.getElementById("drawerBackdrop");
+  const $drawerBody = document.getElementById("drawerBody");
+
+  /* ========================================================================
+     3. 安全转义 & 工具函数
+     ======================================================================== */
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  window.showToast = function (msg) {
+    const el = document.getElementById("toastEl");
+    el.textContent = msg;
+    el.classList.add("is-show");
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(() => el.classList.remove("is-show"), 2400);
+  };
+
+  window.copyText = function (text, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast(label || "已复制到剪贴板"));
+    } else {
+      showToast(label || "已复制");
+    }
+  };
+
+  function iconSvg(name) {
+    const icons = {
+      ok: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+      err: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
+      copy: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+      sun: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
+      moon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+      download: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+      external: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`
+    };
+    return icons[name] || "";
+  }
+
+  /* ========================================================================
+     4. 语法高亮辅助（Python & JSON）
+     ======================================================================== */
+  function highlightPython(code) {
+    const tokenRe = /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(def|return|import|from|for|in|if|elif|else|with|as|range|None|True|False|class|and|or|not|pass|raise)\b|\b(\d+(?:\.\d+)?)\b/g;
+    const highlightLine = (line) => {
+      let out = "";
+      let last = 0;
+      tokenRe.lastIndex = 0;
+      for (let m; (m = tokenRe.exec(line)) !== null; ) {
+        if (m.index > last) out += esc(line.slice(last, m.index));
+        if (m[1]) out += `<span class="tok-cm">${esc(m[1])}</span>`;
+        else if (m[2]) out += `<span class="tok-str">${esc(m[2])}</span>`;
+        else if (m[3]) out += `<span class="tok-kw">${esc(m[3])}</span>`;
+        else if (m[4]) out += `<span class="tok-num">${esc(m[4])}</span>`;
+        last = tokenRe.lastIndex;
+      }
+      if (last < line.length) out += esc(line.slice(last));
+      return out || " ";
+    };
+    const lines = code.split("\n");
+    return `<table class="code-table"><tbody>${lines
+      .map((line, i) => `<tr><td class="code-ln">${i + 1}</td><td class="code-src">${highlightLine(line)}</td></tr>`)
+      .join("")}</tbody></table>`;
+  }
+
+  function highlightJson(obj) {
+    const raw = JSON.stringify(obj, null, 2);
+    const jsonRe = /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g;
+    let out = "";
+    let last = 0;
+    for (let m; (m = jsonRe.exec(raw)) !== null; ) {
+      if (m.index > last) out += esc(raw.slice(last, m.index));
+      const tok = m[0];
+      if (tok.startsWith('"')) {
+        if (m[2]) {
+          const keyPart = tok.slice(0, tok.length - m[2].length);
+          out += `<span class="j-key">${esc(keyPart)}</span>${esc(m[2])}`;
+        } else {
+          out += `<span class="j-str">${esc(tok)}</span>`;
+        }
+      } else if (tok === "true" || tok === "false" || tok === "null") {
+        out += `<span class="j-bool">${esc(tok)}</span>`;
+      } else {
+        out += `<span class="j-num">${esc(tok)}</span>`;
+      }
+      last = jsonRe.lastIndex;
+    }
+    if (last < raw.length) out += esc(raw.slice(last));
+    return out;
+  }
+
+  function renderMarkdown(md) {
+    const lines = md.split("\n");
+    let out = "";
+    let inList = false;
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        if (inList) { out += "</ul>"; inList = false; }
+        continue;
+      }
+      if (trimmed.startsWith("## ")) {
+        if (inList) { out += "</ul>"; inList = false; }
+        out += `<h2>${inlineMd(trimmed.slice(3))}</h2>`;
+      } else if (trimmed.startsWith("### ")) {
+        if (inList) { out += "</ul>"; inList = false; }
+        out += `<h3>${inlineMd(trimmed.slice(4))}</h3>`;
+      } else if (trimmed.startsWith("> ")) {
+        if (inList) { out += "</ul>"; inList = false; }
+        out += `<blockquote>${inlineMd(trimmed.slice(2))}</blockquote>`;
+      } else if (trimmed.startsWith("- ")) {
+        if (!inList) { out += "<ul>"; inList = true; }
+        out += `<li>${inlineMd(trimmed.slice(2))}</li>`;
+      } else {
+        if (inList) { out += "</ul>"; inList = false; }
+        out += `<p>${inlineMd(trimmed)}</p>`;
+      }
+    }
+    if (inList) out += "</ul>";
+    return `<div class="md-doc">${out}</div>`;
+  }
+
+  function inlineMd(s) {
+    return esc(s)
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/`([^`]+)`/g, `<code style="font-family:var(--mono);font-size:12px;padding:1px 5px;border-radius:4px;background:var(--code-inline-bg);color:var(--code-inline-fg)">$1</code>`);
+  }
+
+  /* ========================================================================
+     5. PPTX 单页渲染引擎（同时支持缩略图与主舞台，10 页各具真实内容）
+     ======================================================================== */
+  function renderSlideContent(slide, isThumb) {
+    const scale = isThumb ? 0.24 : 1;
+    const pad = isThumb ? "10px 12px" : "28px 34px";
+    const headerHtml = slide.kind === "cover" ? "" : `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:${isThumb ? 4 : 14}px;">
+        <div>
+          <div style="font-size:${isThumb ? 6 : 10}px;font-weight:700;letter-spacing:.06em;color:${slide.accent}">${esc(slide.badge)}</div>
+          <div style="font-size:${isThumb ? 9 : 18}px;font-weight:700;color:#0f172a;line-height:1.25;margin-top:2px">${esc(slide.title)}</div>
+        </div>
+        <div style="font-family:var(--mono);font-size:${isThumb ? 6 : 11}px;color:#94a3b8">${slide.num} / 10</div>
+      </div>`;
+
+    let bodyHtml = "";
+    if (slide.kind === "cover") {
+      bodyHtml = `
+        <div style="height:100%;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#fff;padding:${isThumb ? "12px" : "40px 44px"}">
+          <div style="font-size:${isThumb ? 6 : 11}px;letter-spacing:.1em;color:#93c5fd;font-weight:700">${esc(slide.badge)}</div>
+          <div>
+            <div style="font-size:${isThumb ? 11 : 28}px;font-weight:750;line-height:1.25;letter-spacing:-0.02em">${esc(slide.title)}</div>
+            <div style="font-size:${isThumb ? 6 : 14}px;color:#cbd5e1;margin-top:${isThumb ? 4 : 12}px">${esc(slide.subtitle)}</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:${isThumb ? 5 : 11}px;color:#94a3b8;border-top:1px solid rgba(255,255,255,.15);padding-top:${isThumb ? 4 : 12}px">
+            <span>Octagon Presentation Builder</span>
+            <span>2026 年 10 月</span>
+          </div>
+        </div>`;
+      return bodyHtml;
+    }
+
+    if (slide.kind === "cards") {
+      bodyHtml = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:${isThumb ? 4 : 14}px;margin-top:${isThumb ? 4 : 10}px">
+        ${slide.cards.map(c => `
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-top:3px solid ${c.tone};border-radius:6px;padding:${isThumb ? 5 : 18}px">
+            <div style="font-size:${isThumb ? 5 : 12}px;color:#64748b">${esc(c.k)}</div>
+            <div style="font-size:${isThumb ? 10 : 26}px;font-weight:750;color:#0f172a;margin:${isThumb ? 2 : 8}px 0">${esc(c.v)}</div>
+            <div style="font-size:${isThumb ? 5 : 11.5}px;color:${c.tone};font-weight:600">${esc(c.d)}</div>
+          </div>`).join("")}
+      </div>`;
+    } else if (slide.kind === "kpi") {
+      bodyHtml = `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:${isThumb ? 4 : 12}px">
+        ${slide.kpis.map(k => `
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:${isThumb ? 4 : 14}px">
+            <div style="display:flex;justify-content:space-between;font-size:${isThumb ? 5 : 12}px;color:#475569">
+              <span>${esc(k.label)}</span><span style="color:#64748b">${esc(k.target)}</span>
+            </div>
+            <div style="font-size:${isThumb ? 9 : 22}px;font-weight:750;color:#0f172a;margin:${isThumb ? 2 : 6}px 0">${esc(k.val)}</div>
+            <div style="height:${isThumb ? 3 : 6}px;background:#e2e8f0;border-radius:99px;overflow:hidden">
+              <div style="width:${k.pct}%;height:100%;background:#0f7a55"></div>
+            </div>
+          </div>`).join("")}
+      </div>`;
+    } else if (slide.kind === "bars") {
+      bodyHtml = `<div style="display:flex;align-items:flex-end;justify-content:space-around;height:${isThumb ? 42 : 210}px;padding:${isThumb ? "6px 4px" : "20px 24px 10px"};background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">
+        ${slide.series.map((s, idx) => `
+          <div style="display:flex;flex-direction:column;align-items:center;gap:${isThumb ? 2 : 6}px;height:100%;justify-content:flex-end;width:15%">
+            <div style="font-size:${isThumb ? 5 : 11.5}px;font-weight:700;color:#0f172a">¥${s.val}亿</div>
+            <div style="width:100%;height:${s.h}%;background:${idx === 4 ? "#2563eb" : "#93c5fd"};border-radius:4px 4px 0 0"></div>
+            <div style="font-size:${isThumb ? 5 : 11}px;color:#64748b">${esc(s.label)}</div>
+          </div>`).join("")}
+      </div>`;
+    } else if (slide.kind === "split") {
+      bodyHtml = `<div style="display:flex;flex-direction:column;gap:${isThumb ? 3 : 10}px">
+        ${slide.rows.map(r => `
+          <div style="display:grid;grid-template-columns:${isThumb ? "40px 24px 1fr" : "150px 58px 1fr"};align-items:center;gap:10px;padding:${isThumb ? 3 : 10}px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:${isThumb ? 5 : 12.5}px">
+            <strong style="color:#0f172a">${esc(r.name)}</strong>
+            <span style="font-weight:700;color:#0f7a55">${esc(r.pct)}</span>
+            <span style="color:#64748b">${esc(r.note)}</span>
+          </div>`).join("")}
+      </div>`;
+    } else if (slide.kind === "region_issue") {
+      bodyHtml = `<div style="display:grid;grid-template-columns:1.2fr 1fr;gap:${isThumb ? 5 : 16}px">
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:${isThumb ? 5 : 16}px">
+          <div style="font-size:${isThumb ? 5 : 12}px;color:#64748b">华东战区 Q3 营收</div>
+          <div style="font-size:${isThumb ? 10 : 28}px;font-weight:750;color:#0f172a;margin:${isThumb ? 2 : 6}px 0">¥8,420 万</div>
+          <div style="display:inline-flex;align-items:center;gap:6px;padding:${isThumb ? "1px 4px" : "4px 9px"};border-radius:5px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:${isThumb ? 5 : 12}px;font-weight:650">
+            <span>同比增速 +24.6%</span>
+            ${!isThumb ? `<span style="font-size:10.5px;font-weight:500">（源表实测 +24.2% · 偏差 0.4%）</span>` : ""}
+          </div>
+          <div style="margin-top:${isThumb ? 3 : 12}px;font-size:${isThumb ? 5 : 12}px;color:#475569;line-height:1.5">主力产品线贡献 68% 增量，上海与杭州大客户续签率达 96%。</div>
+        </div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:${isThumb ? 5 : 16}px;display:flex;flex-direction:column;justify-content:center;gap:${isThumb ? 3 : 8}px">
+          <div style="font-size:${isThumb ? 5 : 12}px;font-weight:600;color:#0f172a">子区域贡献占比</div>
+          <div style="font-size:${isThumb ? 5 : 12}px;color:#475569">上海核心区 · 46%</div>
+          <div style="height:${isThumb ? 3 : 7}px;background:#e2e8f0;border-radius:99px"><div style="width:46%;height:100%;background:#2563eb;border-radius:99px"></div></div>
+          <div style="font-size:${isThumb ? 5 : 12}px;color:#475569">浙江制造带 · 32%</div>
+          <div style="height:${isThumb ? 3 : 7}px;background:#e2e8f0;border-radius:99px"><div style="width:32%;height:100%;background:#0f7a55;border-radius:99px"></div></div>
+          <div style="font-size:${isThumb ? 5 : 12}px;color:#475569">江苏科创区 · 22%</div>
+          <div style="height:${isThumb ? 3 : 7}px;background:#e2e8f0;border-radius:99px"><div style="width:22%;height:100%;background:#7c3aed;border-radius:99px"></div></div>
+        </div>
+      </div>`;
+    } else if (slide.kind === "table") {
+      bodyHtml = `<table style="width:100%;border-collapse:collapse;font-size:${isThumb ? 5 : 12}px;border:1px solid #e2e8f0">
+        <thead><tr style="background:#f1f5f9">${slide.headers.map(h => `<th style="padding:${isThumb ? 2 : 8}px;text-align:left;color:#334155">${esc(h)}</th>`).join("")}</tr></thead>
+        <tbody>${slide.trows.map(r => `<tr style="border-top:1px solid #e2e8f0">${r.map(c => `<td style="padding:${isThumb ? 2 : 8}px;color:#0f172a">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody>
+      </table>`;
+    } else if (slide.kind === "retention") {
+      bodyHtml = `<div style="display:flex;flex-direction:column;justify-content:space-between;height:${isThumb ? 48 : 245}px">
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:${isThumb ? 4 : 12}px">
+          <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:7px;padding:${isThumb ? 4 : 14}px">
+            <div style="font-size:${isThumb ? 5 : 12}px;color:#6d28d9">健康绿灯客户</div>
+            <div style="font-size:${isThumb ? 9 : 24}px;font-weight:750;color:#4c1d95">84.2%</div>
+          </div>
+          <div style="background:#fefce8;border:1px solid #fde68a;border-radius:7px;padding:${isThumb ? 4 : 14}px">
+            <div style="font-size:${isThumb ? 5 : 12}px;color:#b45309">待跟进黄灯</div>
+            <div style="font-size:${isThumb ? 9 : 24}px;font-weight:750;color:#78350f">11.6%</div>
+          </div>
+          <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:7px;padding:${isThumb ? 4 : 14}px">
+            <div style="font-size:${isThumb ? 5 : 12}px;color:#b91c1c">重点干预红灯</div>
+            <div style="font-size:${isThumb ? 9 : 24}px;font-weight:750;color:#7f1d1d">4.2%</div>
+          </div>
+        </div>
+        <div style="padding:${isThumb ? 2 : "7px 10px"};border-radius:4px;background:#fff7ed;border:1px dashed #fb923c;font-size:${isThumb ? 4.5 : 11}px;color:#9a3412;margin-bottom:${isThumb ? -6 : -22}px">
+          注：红灯客户已全部指派 CSM 专项回访（自检提示：此备注栏略靠近页底安全边距 +6pt）
+        </div>
+      </div>`;
+    } else if (slide.kind === "risks") {
+      bodyHtml = `<div style="display:flex;flex-direction:column;gap:${isThumb ? 3 : 10}px">
+        ${slide.risks.map(r => `
+          <div style="display:flex;align-items:center;gap:${isThumb ? 4 : 12}px;padding:${isThumb ? 3 : 11}px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:${isThumb ? 5 : 12.5}px">
+            <span style="padding:2px 7px;border-radius:4px;background:#fee2e2;color:#b91c1c;font-weight:700">${esc(r.lv)}</span>
+            <strong style="color:#0f172a;min-width:${isThumb ? 40 : 140}px">${esc(r.title)}</strong>
+            <span style="color:#475569">${esc(r.act)}</span>
+          </div>`).join("")}
+      </div>`;
+    } else if (slide.kind === "roadmap") {
+      bodyHtml = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:${isThumb ? 4 : 14}px">
+        ${slide.steps.map((s, i) => `
+          <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:${isThumb ? 5 : 16}px">
+            <div style="font-size:${isThumb ? 5 : 11.5}px;font-weight:700;color:#047857">${esc(s.m)} · STAGE 0${i + 1}</div>
+            <div style="font-size:${isThumb ? 6 : 15}px;font-weight:700;color:#0f172a;margin:${isThumb ? 2 : 8}px 0">${esc(s.t)}</div>
+            <div style="font-size:${isThumb ? 5 : 12}px;color:#334155">${esc(s.d)}</div>
+          </div>`).join("")}
+      </div>`;
+    }
+
+    return `<div style="height:100%;padding:${pad};display:flex;flex-direction:column;justify-content:flex-start">${headerHtml}${bodyHtml}</div>`;
+  }
+
+  /* ========================================================================
+     6. 跨 Tab 跳转 & 辅助交互
+     ======================================================================== */
+  window.jumpToView = function ({ tab, file, slide, stepId }) {
+    appState.activeTab = tab;
+    if (file) appState.selectedArtifact = file;
+    if (typeof slide === "number") appState.slideIndex = slide;
+    render();
+    if (stepId) {
+      setTimeout(() => {
+        const el = document.getElementById(stepId);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.classList.add("is-highlighted");
+          if (el.tagName === "DETAILS") el.open = true;
+          setTimeout(() => el.classList.remove("is-highlighted"), 2000);
+        }
+      }, 60);
+    }
+  };
+
+  /* ========================================================================
+     7. 各 Tab 渲染逻辑
+     ======================================================================== */
+  function renderVerdictTab(sc) {
+    if (sc.id === "running") {
+      return `
+        <div class="stack-md">
+          <div class="running-notice-card">
+            <div class="running-notice-left">
+              <div class="spinner" aria-hidden="true"></div>
+              <div>
+                <h2 style="font-size:15px;font-weight:650;color:var(--tx)">执行中，完成后自动评分</h2>
+                <p class="small muted" style="margin-top:3px">任务正在运行第 3 轮（构建 10 页 PPTX）。为避免误导，执行完成前不会提前判定通过或告警。</p>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" onclick="jumpToView({tab:'trace'})">回到实时执行过程 →</button>
+          </div>
+          <section class="panel">
+            <div class="panel-head">
+              <h3 class="panel-title">即将自动评测的维度预览</h3>
+              <span class="small muted">任务结束后自动打分并给出详细依据</span>
+            </div>
+            <div class="dim-list">
+              ${[
+                { n: "交付契约与结构", w: "25%", d: "待交付文件 outputs/q3-review-deck.pptx 生成后校验页数与结构完整性" },
+                { n: "内容准确度", w: "35%", d: "将逐页比对 inputs/q3-metrics.csv 与幻灯片正文数据" },
+                { n: "视觉排版与可读性", w: "25%", d: "将渲染全部页面并检查图表对齐及边距溢出情况" },
+                { n: "执行效率与工具规范", w: "15%", d: "将统计工具调用命中率、重试次数与 Token 性价比" }
+              ].map(item => `
+                <div class="dim-item">
+                  <div class="dim-head">
+                    <div class="dim-title-group">
+                      <span class="dim-name">${esc(item.n)}</span>
+                      <span class="weight-pill">权重 ${item.w}</span>
+                    </div>
+                    <span class="small muted">等待执行完成…</span>
+                  </div>
+                  <div class="dim-bar-track"><div class="dim-bar-fill fill-mu" style="width:12%;opacity:.35"></div></div>
+                  <p class="dim-reason muted">${esc(item.d)}</p>
+                </div>`).join("")}
+            </div>
+          </section>
+        </div>`;
+    }
+
+    const card = sc.scoreCard;
+    const isErr = sc.statusTone === "err";
+    const fillPct = Math.max(2, sc.score);
+
+    const rootCauseBanner = card.rootCause ? `
+      <div class="root-cause-banner" role="alert">
+        <div class="root-cause-icon">${iconSvg("err")}</div>
+        <div class="root-cause-body">
+          <div class="root-cause-title">${esc(card.rootCause.title)}</div>
+          <p class="root-cause-desc">${esc(card.rootCause.desc)}</p>
+          <div class="root-cause-actions">
+            <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('baModal').classList.add('is-open')">
+              前往 BA 原会话 (${esc(sc.baSessionId)}) ${iconSvg("external")}
+            </button>
+            <button type="button" class="btn btn-sm" onclick="jumpToView({tab:'artifacts', file:'work/build_deck.py'})">
+              查看已保留的 work/build_deck.py →
+            </button>
+          </div>
+        </div>
+      </div>` : "";
+
+    return `
+      <div class="stack-md">
+        ${rootCauseBanner}
+
+        <div class="score-hero-grid">
+          <section class="total-score-card ${isErr ? "tone-err" : "tone-ok"}">
+            <div class="stack-sm">
+              <span class="small muted" style="font-weight:600">综合质量评分</span>
+              <div class="score-big-row">
+                <span class="score-big-num">${sc.score}</span>
+                <span class="score-big-denom">/ 100</span>
+              </div>
+              <div class="score-verdict-line">
+                ${isErr ? iconSvg("err") : iconSvg("ok")}
+                <span>${esc(card.verdictTitle)}</span>
+              </div>
+            </div>
+            <div>
+              <div class="pass-threshold-bar" title="及格线：${sc.passLine} 分">
+                <div class="pass-threshold-fill" style="width:${fillPct}%"></div>
+                <div class="pass-marker"></div>
+                <div class="pass-marker-label">及格线 ${sc.passLine}</div>
+              </div>
+              <p class="small muted" style="margin-top:24px;line-height:1.55">${esc(card.headline || card.rootCause?.desc || "")}</p>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">各维度得分与扣分原因</h2>
+              <span class="small muted">按权重加权汇总</span>
+            </div>
+            <div class="dim-list">
+              ${card.dimensions.map(d => {
+                const barCls = d.score >= 85 ? "fill-ok" : d.score >= 70 ? "fill-wn" : "fill-er";
+                const jumps = (d.jumps || []).map(j =>
+                  `<button type="button" class="inline-jump" onclick='jumpToView(${JSON.stringify(j)})'>${esc(j.label)}</button>`
+                ).join("");
+                return `
+                  <div class="dim-item">
+                    <div class="dim-head">
+                      <div class="dim-title-group">
+                        <span class="dim-name">${esc(d.name)}</span>
+                        <span class="weight-pill">权重 ${esc(d.weight)}</span>
+                      </div>
+                      <div class="dim-score-group">
+                        ${d.deduct ? `<span class="dim-deduct ${d.score === 0 ? "is-zero" : ""}">${esc(d.deduct)}</span>` : ""}
+                        <span class="dim-score-val">${d.score} / 100</span>
+                      </div>
+                    </div>
+                    <div class="dim-bar-track">
+                      <div class="dim-bar-fill ${barCls}" style="width:${Math.max(d.score, 2)}%"></div>
+                    </div>
+                    <p class="dim-reason">${esc(d.reason)}</p>
+                    ${jumps ? `<div class="dim-links">${jumps}</div>` : ""}
+                  </div>`;
+              }).join("")}
+            </div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">${isErr ? "故障排查与恢复建议" : "可执行的改进建议"}</h2>
+            <span class="small muted">${card.suggestions.length} 项</span>
+          </div>
+          <div class="suggestion-grid">
+            ${card.suggestions.map(s => `
+              <div class="suggestion-card">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span class="status-badge ${isErr ? "status-err" : "status-wn"}" style="font-size:11px;padding:1px 8px">${esc(s.priority)}</span>
+                  <strong style="font-size:13.5px">${esc(s.title)}</strong>
+                </div>
+                <p class="small muted" style="line-height:1.55">${esc(s.detail)}</p>
+              </div>`).join("")}
+          </div>
+        </section>
+      </div>`;
+  }
+
+  function renderTraceTab(sc) {
+    const tr = sc.trace;
+    const filter = appState.traceFilter;
+    const items = tr.items.filter(item => {
+      if (filter === "tools") return item.kind === "tool" || item.kind === "collapsed_batch";
+      if (filter === "outputs") return item.kind === "prompt" || item.kind === "assistant" || item.kind === "thinking";
+      return true;
+    });
+
+    return `
+      <section class="panel">
+        ${tr.liveBanner ? `
+          <div class="live-stream-banner">
+            <div style="display:flex;align-items:center;gap:10px">
+              <div class="spinner" style="width:15px;height:15px;border-width:2px"></div>
+              <span><strong>实时执行流</strong> · ${esc(tr.liveBanner)}</span>
+            </div>
+            <span class="xs mono muted">自动刷新中</span>
+          </div>` : ""}
+
+        <div class="trace-toolbar">
+          <div class="filter-group" role="tablist" aria-label="执行步骤筛选">
+            <button type="button" class="filter-pill ${filter === "all" ? "is-active" : ""}" onclick="setTraceFilter('all')">全部</button>
+            <button type="button" class="filter-pill ${filter === "tools" ? "is-active" : ""}" onclick="setTraceFilter('tools')">仅工具调用 (${tr.totalCalls})</button>
+            <button type="button" class="filter-pill ${filter === "outputs" ? "is-active" : ""}" onclick="setTraceFilter('outputs')">仅对话输出 (${tr.totalOutputs})</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button type="button" class="btn btn-sm" onclick="toggleAllTools(true)">展开全部工具详情</button>
+            <button type="button" class="btn btn-sm" onclick="toggleAllTools(false)">收起全部</button>
+          </div>
+        </div>
+
+        <div class="jump-strip">
+          <span class="xs muted" style="margin-right:2px">关键时间线跳转：</span>
+          ${tr.jumps.map(j => `<button type="button" class="jump-pill" onclick="scrollToTrace('${esc(j.target)}')">${esc(j.label)}</button>`).join("")}
+        </div>
+
+        <div class="timeline" id="traceTimeline">
+          ${items.map(item => renderTraceItem(item)).join("")}
+        </div>
+      </section>`;
+  }
+
+  function renderTraceItem(item) {
+    if (item.kind === "prompt") {
+      return `
+        <div class="tl-item ev-prompt" id="${esc(item.id)}">
+          <div class="ev-prompt-head">
+            <span class="ev-role" style="color:var(--ac)">任务输入 (Prompt)</span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="xs mono muted">${esc(item.at)}</span>
+              <button type="button" class="btn btn-sm" style="height:22px;font-size:11px" onclick="const p=this.closest('.ev-prompt').querySelector('.ev-prompt-text');p.classList.toggle('is-clamped');this.textContent=p.classList.contains('is-clamped')?'展开':'收起'">展开</button>
+            </div>
+          </div>
+          <p class="ev-prompt-text is-clamped">${esc(item.text)}</p>
+        </div>`;
+    }
+    if (item.kind === "thinking") {
+      return `
+        <details class="tl-item ev-thinking" id="${esc(item.id)}">
+          <summary>
+            <div class="ev-thinking-preview">
+              <span>💭</span>
+              <span class="truncate">${esc(item.summary)}</span>
+            </div>
+            <span class="xs mono muted">${esc(item.at)} · 点击展开</span>
+          </summary>
+          <div class="ev-thinking-body">${esc(item.text)}</div>
+        </details>`;
+    }
+    if (item.kind === "assistant") {
+      return `
+        <div class="tl-item ev-assistant" id="${esc(item.id)}">
+          <div class="ev-assistant-head">
+            <span class="ev-role">助手输出</span>
+            <span class="xs mono muted">${esc(item.at)}</span>
+          </div>
+          <div class="prose">${item.html}</div>
+        </div>`;
+    }
+    if (item.kind === "compaction") {
+      return `
+        <div class="tl-item ev-milestone" id="${esc(item.id)}">
+          <span class="milestone-pill">◈ ${esc(item.text)} · <span class="mono">${esc(item.at)}</span></span>
+        </div>`;
+    }
+    if (item.kind === "collapsed_batch") {
+      return `
+        <div class="tl-item" id="${esc(item.id)}">
+          <button type="button" class="collapsed-batch-btn" onclick="appState.batchExpanded=!appState.batchExpanded; render();">
+            <span>${appState.batchExpanded ? "▾" : "▸"} ${esc(item.title)}</span>
+            <span class="xs muted">${esc(item.sub)}</span>
+          </button>
+          ${appState.batchExpanded ? `
+            <div style="margin-top:6px;padding:10px 14px;border:1px solid var(--bd);border-radius:7px;background:var(--sf-subtle);display:flex;flex-direction:column;gap:6px">
+              ${item.details.map(d => `<div class="xs mono muted">${esc(d)}</div>`).join("")}
+            </div>` : ""}
+        </div>`;
+    }
+    if (item.kind === "tool") {
+      const isErr = item.status === "error";
+      const isRun = item.status === "running";
+      const cls = isErr ? "is-error" : isRun ? "is-running" : "";
+      const stCls = isErr ? "tool-state-err" : isRun ? "tool-state-run" : "tool-state-ok";
+      const stSym = isErr ? "✕" : isRun ? "◌" : "✓";
+      return `
+        <details class="tl-item ev-tool ${cls}" id="${esc(item.id)}" ${item.openByDefault || isErr ? "open" : ""}>
+          <summary>
+            <div class="ev-tool-left">
+              <span class="tool-state-icon ${stCls}">${stSym}</span>
+              <span class="tool-title">${esc(item.verb)} · <span class="mono" style="font-weight:500">${esc(item.toolName)}</span></span>
+              <span class="tool-arg-inline">${esc(item.argSummary)}</span>
+            </div>
+            <div class="ev-tool-right">
+              <span class="mono">${esc(item.duration)}</span>
+              <span class="mono">${esc(item.at)}</span>
+            </div>
+          </summary>
+          <div class="tool-body">
+            <div class="tool-pane">
+              <span class="tool-pane-label">调用参数</span>
+              <pre class="tool-pre">${esc(JSON.stringify(item.input, null, 2))}</pre>
+            </div>
+            <div class="tool-pane">
+              <span class="tool-pane-label">${isErr ? "错误详情" : isRun ? "实时输出流" : "返回结果"}</span>
+              <pre class="tool-pre ${isErr ? "is-err-out" : ""}">${esc(item.output)}</pre>
+            </div>
+          </div>
+        </details>`;
+    }
+    return "";
+  }
+
+  function renderArtifactsTab(sc) {
+    const art = sc.artifacts;
+    const selectedPath = appState.selectedArtifact && art.files[appState.selectedArtifact]
+      ? appState.selectedArtifact
+      : art.defaultFile;
+    const fileObj = art.files[selectedPath];
+
+    const treeHtml = art.groups.map(g => `
+      <div class="tree-group">
+        <div class="tree-group-head">
+          <span>${esc(g.title)}</span>
+          ${g.badge ? `<span class="status-badge status-err" style="font-size:10px;padding:0 6px">${esc(g.badge)}</span>` : `<span class="xs mono">${g.items.length}</span>`}
+        </div>
+        ${g.items.map(it => {
+          const active = it.path === selectedPath;
+          const fiCls = it.kind === "pptx" ? "fi-pptx" : it.kind === "py" ? "fi-py" : it.kind === "csv" ? "fi-csv" : it.kind === "err" ? "fi-err" : "fi-md";
+          const fiLbl = it.kind === "err" ? "!" : it.kind.toUpperCase();
+          return `
+            <button type="button" class="tree-item ${active ? "is-active" : ""} ${it.missing ? "is-missing" : ""}" onclick="selectArtifact('${esc(it.path)}')">
+              <span class="tree-item-left">
+                <span class="file-icon ${fiCls}">${fiLbl}</span>
+                <span class="mono small truncate">${esc(it.name)}</span>
+              </span>
+              <span class="xs ${it.missing ? "" : "muted"} num" style="flex-shrink:0;${it.missing ? "color:var(--er);font-weight:600" : ""}">${esc(it.size)}</span>
+            </button>`;
+        }).join("")}
+      </div>`).join("");
+
+    let previewBody = "";
+    if (fileObj?.type === "pptx") {
+      const slides = fileObj.slides;
+      const idx = Math.min(Math.max(appState.slideIndex, 0), slides.length - 1);
+      const curr = slides[idx];
+      previewBody = `
+        <div class="pptx-toolbar">
+          <div class="pptx-ctrl-group">
+            <button type="button" class="btn btn-sm" ${idx === 0 ? "disabled" : ""} onclick="changeSlide(${idx - 1})">上一页</button>
+            <span class="small mono num" style="padding:0 6px">${idx + 1} / ${slides.length}</span>
+            <button type="button" class="btn btn-sm" ${idx >= slides.length - 1 ? "disabled" : ""} onclick="changeSlide(${idx + 1})">下一页</button>
+          </div>
+          <div class="pptx-ctrl-group">
+            <button type="button" class="btn btn-sm" onclick="changeZoom(-15)">－</button>
+            <span class="small mono num">${appState.slideZoom}%</span>
+            <button type="button" class="btn btn-sm" onclick="changeZoom(15)">＋</button>
+            <button type="button" class="btn btn-sm" onclick="appState.slideZoom=100;render()">重置</button>
+          </div>
+        </div>
+        <div class="pptx-stage-wrap">
+          <div class="pptx-thumbs" role="tablist" aria-label="幻灯片缩略图">
+            ${slides.map((s, i) => `
+              <button type="button" class="pptx-thumb-btn ${i === idx ? "is-active" : ""}" onclick="changeSlide(${i})">
+                <span class="pptx-thumb-num">${s.num}</span>
+                <div class="pptx-thumb-canvas">${renderSlideContent(s, true)}</div>
+              </button>`).join("")}
+          </div>
+          <div class="stack-sm">
+            <div class="pptx-stage-viewport">
+              <div class="pptx-slide-canvas" style="width:min(100%, ${Math.round(680 * appState.slideZoom / 100)}px);${appState.slideZoom > 100 ? `min-width:${Math.round(680 * appState.slideZoom / 100)}px;` : ""}">
+                ${renderSlideContent(curr, false)}
+              </div>
+            </div>
+            <details class="pptx-notes" ${curr.highlightIssue || curr.footerOverflow ? "open" : ""}>
+              <summary>演讲者备注与页级提示（第 ${curr.num} 页）</summary>
+              <p>${esc(curr.notes)}</p>
+            </details>
+          </div>
+        </div>`;
+    } else if (fileObj?.type === "py") {
+      previewBody = `
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" class="btn btn-sm" onclick="copyText(SCENARIOS[appState.scenarioKey].artifacts.files['${esc(selectedPath)}'].content, '已复制代码内容')">${iconSvg("copy")} 复制代码</button>
+        </div>
+        <div class="code-viewer">${highlightPython(fileObj.content)}</div>`;
+    } else if (fileObj?.type === "md") {
+      previewBody = renderMarkdown(fileObj.content);
+    } else if (fileObj?.type === "csv") {
+      const [head, ...rows] = fileObj.rows;
+      previewBody = `
+        <div style="overflow:auto">
+          <table class="csv-table">
+            <thead><tr>${head.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+            <tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody>
+          </table>
+        </div>`;
+    } else if (fileObj?.type === "pending") {
+      previewBody = `
+        <div class="wire-empty-card" style="margin:auto">
+          <div class="spinner"></div>
+          <h3 style="font-size:15px;font-weight:650">${esc(fileObj.title)}</h3>
+          <p class="small muted" style="line-height:1.6">${esc(fileObj.detail)}</p>
+          <button type="button" class="btn btn-sm" onclick="selectArtifact('work/build_deck.py')">先查看已写入的 build_deck.py →</button>
+        </div>`;
+    } else if (fileObj?.type === "sync_error") {
+      previewBody = `
+        <div class="sync-error-box">
+          <div style="display:flex;align-items:center;gap:10px;color:var(--er)">
+            ${iconSvg("err")}
+            <strong style="font-size:15px">交付产物未能同步至执行内核</strong>
+          </div>
+          <div class="sync-err-cmd">${esc(fileObj.errorMsg)}</div>
+          <p class="small" style="line-height:1.6;color:var(--tx)">
+            远端 Blade Agent 会话（<span class="mono">${esc(sc.baSessionId)}</span>）已在沙箱中完成 52 次工具调用并生成文件，但最后一步文件回传被权限拒绝。您可以直接前往 BA 原会话取回 PPTX 原件，或在左侧打开已同步保留的 <code>work/build_deck.py</code>。
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+            <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('baModal').classList.add('is-open')">打开 BA 原会话 (${esc(sc.baSessionId)}) ${iconSvg("external")}</button>
+            <button type="button" class="btn btn-sm" onclick="selectArtifact('work/build_deck.py')">预览 work/build_deck.py</button>
+          </div>
+        </div>`;
+    }
+
+    return `
+      <div class="artifacts-layout">
+        <aside class="tree-pane" aria-label="产物目录树">${treeHtml}</aside>
+        <section class="preview-pane">
+          <div class="preview-head">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+              <span class="mono" style="font-weight:600;font-size:13px">${esc(selectedPath)}</span>
+            </div>
+            ${fileObj?.type !== "sync_error" && fileObj?.type !== "pending" ? `
+              <button type="button" class="btn btn-sm" onclick="showToast('已触发文件下载：${esc(selectedPath)}')">${iconSvg("download")} 下载文件</button>
+            ` : ""}
+          </div>
+          <div class="preview-body">${previewBody}</div>
+        </section>
+      </div>`;
+  }
+
+  function renderWireTab(sc) {
+    const w = sc.wire;
+    if (w.mode === "remote_ba") {
+      return `
+        <div class="stack-md">
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Wire 抓包摘要</h2>
+              <span class="status-badge status-neutral">${esc(w.coverage)}</span>
+            </div>
+            <div class="wire-stats">
+              <div class="stat-card"><span class="xs muted">抓包模式</span><strong class="small">远端托管 (BA)</strong></div>
+              <div class="stat-card"><span class="xs muted">本机捕获请求</span><strong class="small mono">0</strong></div>
+              <div class="stat-card"><span class="xs muted">模型核验状态</span><strong class="small" style="color:var(--ok)">${esc(w.verifiedClaims)}</strong></div>
+              <div class="stat-card"><span class="xs muted">安全事件</span><strong class="small mono">0</strong></div>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="wire-empty-card">
+              <h3 style="font-size:15px;font-weight:650">远端 Blade Agent 会话无本机抓包</h3>
+              <p class="small muted" style="line-height:1.65">
+                当前任务由远端 <strong>blade-agent</strong>（BA 服务端）托管运行，模型推理请求由远端集群直接发起，不经过本机 Wire 代理，因此本机无原始 HTTP 抓包记录。如需核对每步推理详情，请切换至「② 执行过程」或跳转 BA 原会话；Wire 抓包功能主要适用于本机运行的 CLI Agent（如 <span class="mono">claude-code</span>、<span class="mono">codex</span>）。
+              </p>
+              <button type="button" class="btn btn-sm" onclick="document.getElementById('baModal').classList.add('is-open')">打开 BA 原会话 (${esc(sc.baSessionId)}) ${iconSvg("external")}</button>
+            </div>
+          </section>
+        </div>`;
+    }
+
+    return `
+      <div class="stack-md">
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Wire 抓包摘要（本机 CLI 代理）</h2>
+            <span class="status-badge status-ok">${esc(w.coverage)}</span>
+          </div>
+          <div class="wire-stats">
+            <div class="stat-card"><span class="xs muted">捕获覆盖度</span><strong class="small" style="color:var(--ok)">${esc(w.coverage)}</strong></div>
+            <div class="stat-card"><span class="xs muted">LLM 往返请求</span><strong class="small mono">${w.requestsCount} 次</strong></div>
+            <div class="stat-card"><span class="xs muted">模型真实性校验</span><strong class="small" style="color:var(--ok)">${esc(w.verifiedClaims)}</strong></div>
+            <div class="stat-card"><span class="xs muted">越权 / 安全异常</span><strong class="small mono">${w.securityEvents}</strong></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">捕获的 LLM 请求样本</h2>
+            <span class="small muted">展示关键请求头与模型回包</span>
+          </div>
+          <div class="stack-sm">
+            ${w.records.map(r => `
+              <details class="ev-tool">
+                <summary>
+                  <div class="ev-tool-left">
+                    <span class="tool-state-icon tool-state-ok">✓</span>
+                    <span class="mono small" style="font-weight:600">${esc(r.endpoint)}</span>
+                    <span class="small muted mono">${esc(r.model)} · ${esc(r.status)}</span>
+                  </div>
+                  <div class="ev-tool-right mono">
+                    <span>${esc(r.tokens)}</span>
+                    <span>${esc(r.latency)}</span>
+                  </div>
+                </summary>
+                <div class="tool-body">
+                  <div class="tool-pane">
+                    <span class="tool-pane-label">请求体摘要</span>
+                    <pre class="tool-pre">${esc(JSON.stringify(r.req, null, 2))}</pre>
+                  </div>
+                  <div class="tool-pane">
+                    <span class="tool-pane-label">响应体摘要</span>
+                    <pre class="tool-pre">${esc(JSON.stringify(r.res, null, 2))}</pre>
+                  </div>
+                </div>
+              </details>`).join("")}
+          </div>
+        </section>
+      </div>`;
+  }
+
+  /* ========================================================================
+     8. 主渲染函数
+     ======================================================================== */
+  function render() {
+    const sc = SCENARIOS[appState.scenarioKey];
+    const tab = appState.activeTab;
+
+    const scoreChipHtml = sc.id === "running"
+      ? `<div class="score-chip is-run"><div class="spinner" style="width:14px;height:14px;border-width:2px"></div><span class="score-chip-val">评分将在完成后生成</span></div>`
+      : `<div class="score-chip ${sc.statusTone === "err" ? "is-err" : "is-ok"}">
+           <span class="score-chip-val">${sc.score}</span>
+           <span class="small muted">/ 100 分</span>
+         </div>`;
+
+    const stopBtn = sc.id === "running"
+      ? `<button type="button" class="btn btn-danger-soft" onclick="showToast('已发送停止信号（演示态）')">停止运行</button>`
+      : "";
+
+    const verdictBadge = sc.id === "running" ? "待评测" : sc.score + " 分";
+    const verdictCls = sc.id === "running" ? "is-run" : sc.statusTone === "err" ? "is-err" : "is-ok";
+    const artCount = sc.artifacts.groups.reduce((s, g) => s + g.items.length, 0);
+
+    let tabPanelHtml = "";
+    if (tab === "verdict") tabPanelHtml = renderVerdictTab(sc);
+    else if (tab === "trace") tabPanelHtml = renderTraceTab(sc);
+    else if (tab === "artifacts") tabPanelHtml = renderArtifactsTab(sc);
+    else if (tab === "wire") tabPanelHtml = renderWireTab(sc);
+
+    $root.innerHTML = `
+      <div class="breadcrumb">
+        <div class="breadcrumb-trail">
+          <a href="#runs" class="breadcrumb-link" onclick="event.preventDefault();showToast('返回执行记录列表（演示入口）')">← 执行记录</a>
+          <span>/</span>
+          <span class="mono">${esc(sc.taskId)}</span>
+        </div>
+        <span class="xs muted">单页交互式设计原型 · 数据已脱敏</span>
+      </div>
+
+      <section class="hero-card">
+        <div class="hero-top">
+          <div class="hero-title-wrap">
+            <div class="hero-badges">
+              <span class="status-badge status-${sc.statusTone}">
+                <span class="dot dot-${sc.statusTone === "ok" ? "ok" : sc.statusTone === "run" ? "run" : "err"}"></span>
+                <span>${esc(sc.statusLabel)}</span>
+              </span>
+              <button type="button" class="id-chip" onclick="copyText('${esc(sc.runId)}', '已复制 Run ID：${esc(sc.runId)}')" title="点击复制 Run ID">
+                <span>${esc(sc.runId)}</span>
+                ${iconSvg("copy")}
+              </button>
+              <span class="small muted mono">${esc(sc.taskId)}</span>
+            </div>
+            <h1 class="hero-title">${esc(sc.title)}</h1>
+            <p class="hero-summary">${esc(sc.summaryLine)}</p>
+          </div>
+          <div class="hero-right">
+            ${scoreChipHtml}
+            ${stopBtn}
+          </div>
+        </div>
+
+        <div class="meta-strip">
+          <div class="meta-cell">
+            <span class="meta-k">执行 Agent</span>
+            <span class="meta-v mono">${esc(sc.agent)}</span>
+            <span class="meta-sub">${esc(sc.agentSub)}</span>
+          </div>
+          <div class="meta-cell">
+            <span class="meta-k">调用模型</span>
+            <span class="meta-v mono">${esc(sc.model)}</span>
+            <span class="meta-sub">${esc(sc.modelSub)}</span>
+          </div>
+          <div class="meta-cell">
+            <span class="meta-k">用量与耗时</span>
+            <span class="meta-v num">${esc(sc.usageMain)}</span>
+            <span class="meta-sub num">${esc(sc.usageSub)}</span>
+          </div>
+          <div class="meta-cell">
+            <span class="meta-k">调用与产出</span>
+            <span class="meta-v num">${esc(sc.deliverMain)}</span>
+            <span class="meta-sub">${esc(sc.deliverSub)}</span>
+          </div>
+        </div>
+      </section>
+
+      <nav class="tabs-bar" aria-label="核心详情视图">
+        <div class="tabs-primary" role="tablist">
+          <button type="button" role="tab" aria-selected="${tab === "verdict"}" class="tab-btn ${tab === "verdict" ? "is-active" : ""}" onclick="switchTab('verdict')">
+            <span class="tab-step-num">1</span>
+            <span>跑得怎么样（评分）</span>
+            <span class="tab-count ${verdictCls}">${esc(verdictBadge)}</span>
+          </button>
+          <button type="button" role="tab" aria-selected="${tab === "trace"}" class="tab-btn ${tab === "trace" ? "is-active" : ""}" onclick="switchTab('trace')">
+            <span class="tab-step-num">2</span>
+            <span>过程做了什么（轨迹）</span>
+            <span class="tab-count">${sc.trace.totalCalls} 次调用</span>
+          </button>
+          <button type="button" role="tab" aria-selected="${tab === "artifacts"}" class="tab-btn ${tab === "artifacts" ? "is-active" : ""}" onclick="switchTab('artifacts')">
+            <span class="tab-step-num">3</span>
+            <span>产出了什么（产物）</span>
+            <span class="tab-count ${sc.id === "sync_error" ? "is-err" : ""}">${sc.id === "sync_error" ? "同步异常" : artCount + " 项"}</span>
+          </button>
+        </div>
+        <div class="tabs-secondary">
+          <button type="button" role="tab" aria-selected="${tab === "wire"}" class="tab-btn tab-btn-secondary ${tab === "wire" ? "is-active" : ""}" onclick="switchTab('wire')">
+            <span>Wire 抓包</span>
+            <span class="tab-count">${sc.wire.mode === "remote_ba" ? "BA 远端" : sc.wire.requestsCount}</span>
+          </button>
+        </div>
+      </nav>
+
+      <div>${tabPanelHtml}</div>
+    `;
+
+    if ($drawer.classList.contains("is-open")) renderDrawer();
+  }
+
+  /* ========================================================================
+     9. 开发者契约抽屉渲染
+     ======================================================================== */
+  function renderDrawer() {
+    const sc = SCENARIOS[appState.scenarioKey];
+    const dt = appState.drawerTab;
+    const jsonMap = {
+      runspec: sc.contracts.runSpec,
+      evidence: sc.contracts.evidence,
+      verdict: sc.contracts.verdict
+    };
+    const activeJson = jsonMap[dt];
+
+    $drawerBody.innerHTML = `
+      <div class="replay-box">
+        <div style="min-width:0">
+          <div class="xs muted">本地一键复现命令 (replay_cmd)</div>
+          <div class="mono small truncate" style="font-weight:600;margin-top:2px">${esc(sc.contracts.replayCmd)}</div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="copyText('${esc(sc.contracts.replayCmd)}', '已复制复现命令')">${iconSvg("copy")} 复制</button>
+      </div>
+      <div class="drawer-tabs">
+        <button type="button" class="filter-pill ${dt === "verdict" ? "is-active" : ""}" onclick="appState.drawerTab='verdict';renderDrawer()">Verdict</button>
+        <button type="button" class="filter-pill ${dt === "evidence" ? "is-active" : ""}" onclick="appState.drawerTab='evidence';renderDrawer()">EvidenceBundle</button>
+        <button type="button" class="filter-pill ${dt === "runspec" ? "is-active" : ""}" onclick="appState.drawerTab='runspec';renderDrawer()">RunSpec</button>
+        <button type="button" class="btn btn-sm" style="margin-left:auto" id="copyJsonBtn">${iconSvg("copy")} 复制 JSON</button>
+      </div>
+      <pre class="json-pre">${highlightJson(activeJson)}</pre>
+    `;
+
+    document.getElementById("copyJsonBtn").onclick = () => {
+      copyText(JSON.stringify(activeJson, null, 2), `已复制 ${dt.toUpperCase()} JSON`);
+    };
+  }
+  window.renderDrawer = renderDrawer;
+
+  /* ========================================================================
+     10. 事件绑定与全局暴露
+     ======================================================================== */
+  window.SCENARIOS = SCENARIOS;
+  window.appState = appState;
+  window.render = render;
+
+  window.switchTab = function (tab) {
+    appState.activeTab = tab;
+    render();
+  };
+  window.setTraceFilter = function (f) {
+    appState.traceFilter = f;
+    render();
+  };
+  window.toggleAllTools = function (expand) {
+    document.querySelectorAll("#traceTimeline details.ev-tool, #traceTimeline details.ev-thinking").forEach(d => {
+      d.open = expand;
+    });
+  };
+  window.scrollToTrace = function (id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("is-highlighted");
+    if (el.tagName === "DETAILS") el.open = true;
+    setTimeout(() => el.classList.remove("is-highlighted"), 1800);
+  };
+  window.selectArtifact = function (path) {
+    appState.selectedArtifact = path;
+    render();
+  };
+  window.changeSlide = function (idx) {
+    appState.slideIndex = Math.min(Math.max(idx, 0), SLIDES_DATA.length - 1);
+    render();
+  };
+  window.changeZoom = function (delta) {
+    appState.slideZoom = Math.min(Math.max(appState.slideZoom + delta, 65), 145);
+    render();
+  };
+
+  // Demo state pills
+  document.querySelectorAll("#demoStatePills .demo-pill").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const st = btn.getAttribute("data-state");
+      if (!SCENARIOS[st]) return;
+      document.querySelectorAll("#demoStatePills .demo-pill").forEach(b => b.classList.remove("is-active"));
+      btn.classList.add("is-active");
+      appState.scenarioKey = st;
+      appState.activeTab = SCENARIOS[st].defaultTab;
+      appState.selectedArtifact = null;
+      appState.traceFilter = "all";
+      appState.slideIndex = 0;
+      appState.slideZoom = 100;
+      appState.batchExpanded = false;
+      render();
+    });
+  });
+
+  // Theme toggle
+  const $themeBtn = document.getElementById("themeToggleBtn");
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    document.getElementById("themeIcon").innerHTML = t === "dark" ? iconSvg("sun") : iconSvg("moon");
+    document.getElementById("themeLabel").textContent = t === "dark" ? "浅色" : "深色";
+    try { localStorage.setItem("octagon-demo-theme", t); } catch (_) {}
+  }
+  $themeBtn.addEventListener("click", () => {
+    const curr = document.documentElement.getAttribute("data-theme") || "light";
+    applyTheme(curr === "dark" ? "light" : "dark");
+  });
+  try {
+    const saved = localStorage.getItem("octagon-demo-theme");
+    applyTheme(saved === "dark" ? "dark" : "light");
+  } catch (_) {
+    applyTheme("light");
+  }
+
+  // Drawer open/close
+  function openDrawer() {
+    renderDrawer();
+    $drawer.classList.add("is-open");
+    $backdrop.classList.add("is-open");
+  }
+  function closeDrawer() {
+    $drawer.classList.remove("is-open");
+    $backdrop.classList.remove("is-open");
+  }
+  document.getElementById("openDrawerBtn").addEventListener("click", openDrawer);
+  document.getElementById("closeDrawerBtn").addEventListener("click", closeDrawer);
+  $backdrop.addEventListener("click", closeDrawer);
+  document.getElementById("closeBaModal").addEventListener("click", () => {
+    document.getElementById("baModal").classList.remove("is-open");
+  });
+
+  // Keyboard shortcuts (Esc to close drawer/modal; Left/Right in PPTX viewer)
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeDrawer();
+      document.getElementById("baModal").classList.remove("is-open");
+    } else if (appState.activeTab === "artifacts" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const sc = SCENARIOS[appState.scenarioKey];
+      const f = sc.artifacts.files[appState.selectedArtifact || sc.artifacts.defaultFile];
+      if (f?.type === "pptx") {
+        changeSlide(appState.slideIndex + (e.key === "ArrowRight" ? 1 : -1));
+      }
+    }
+  });
+
+  // Initial render
+  render();
+})();
+</script>
+</body>
+</html>

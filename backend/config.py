@@ -132,10 +132,16 @@ class OctagonSection(BaseModel):
     # 2026-09-18 的横评在第 336 个 attempt 处把盘写到 0 字节，之后连 stop 都
     # 失败（写状态也要落盘）；护栏的意义是永远不走到那一步。
     min_free_disk_gb: float = Field(default=15.0, ge=0)
+    # 默认仅暴露执行与采集内核接口（/api/v1/*、/api/runs*、/api/envs*、
+    # /api/healthz、/api/agents、Wire 抓包等）。设为 True 或配置环境变量
+    # OCTAGON_LEGACY_API=1 时才挂载历史非内核路由（skill_eval、research_api、
+    # decision_fork、rubric-evolution、compare/attribute）。
+    legacy_api: bool = False
 
 
 class BladeSection(BaseModel):
     base_url: str = "http://localhost:8020"
+    public_web_url: str | None = None
     api_key: SecretStr | None = None
     skills_path: Path = Path("/tmp/octagon/blade-skills")
     keep_blade_session: bool = True
@@ -711,6 +717,14 @@ def resolve_skill_eval_db_path(cfg: Settings | SkillEvalSection) -> Path:
     if isolated.exists() or not legacy.is_file():
         return isolated
     return legacy
+
+
+def is_legacy_api_enabled(settings: Settings) -> bool:
+    """Return whether legacy non-kernel HTTP routes should be mounted."""
+    if getattr(settings.octagon, "legacy_api", False):
+        return True
+    raw = os.environ.get("OCTAGON_LEGACY_API", "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
 
 
 def resolve_management_key(settings: Settings) -> str | None:

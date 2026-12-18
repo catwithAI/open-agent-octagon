@@ -41,7 +41,7 @@ async def test_full_asset_http_flow_and_display_only(service):
 
 
 def test_real_application_registers_asset_routes_without_executing(tmp_path):
-    cfg=Settings(octagon={'data_path':tmp_path,'display_only':True},skill_eval={'catalog_roots':[str(tmp_path/'catalog')]})
+    cfg=Settings(octagon={'data_path':tmp_path,'display_only':True,'legacy_api':True},skill_eval={'catalog_roots':[str(tmp_path/'catalog')]})
     app=platform_app(cfg)
     paths={route.path for route in app.routes if hasattr(route,'path')}
     assert '/api/skill-eval/skills/import' in paths
