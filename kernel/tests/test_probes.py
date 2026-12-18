@@ -17,9 +17,10 @@ from backend.probes import (
     verify_env_probes,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+KERNEL_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 ENVS_DIR = REPO_ROOT / "envs"
-CLI_SCRIPT = REPO_ROOT / "scripts" / "verify_probes.py"
+CLI_SCRIPT = KERNEL_ROOT / "scripts" / "verify_probes.py"
 
 
 def test_builtin_example_coding_probes_all_green() -> None:

@@ -780,7 +780,7 @@ def evaluate_submission(*, attempt_id: str, workspace: Path, artifact_dir: Path,
 
 
 def test_real_checked_in_envs_load_isolated_and_in_process():
-    repo_envs = Path(__file__).resolve().parents[1] / "envs"
+    repo_envs = Path(__file__).resolve().parents[2] / "envs"
     iso_envs = EnvLoader(repo_envs).load_all(allow_unavailable_core=True, isolate=True)
     assert "example-tool-use" in iso_envs
     assert iso_envs["example-tool-use"].isolated is True

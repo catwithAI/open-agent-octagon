@@ -1,7 +1,7 @@
 """Monorepo 跨包架构边界守护测试。
 
-确保 packages/ 下的独立上层消费包（release-gate / skill-studio）
-严禁直接 import 主仓 backend.* 内部实现，只能通过 HTTP v1 契约交互。
+确保根目录并列的独立上层服务（release-gate / skill-studio）
+严禁直接 import 主内核 kernel/backend.* 内部实现，只能通过 HTTP v1 契约交互。
 """
 
 from __future__ import annotations
@@ -9,10 +9,10 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 ISOLATED_PACKAGES = (
-    REPO_ROOT / "packages" / "release-gate" / "release_gate",
-    REPO_ROOT / "packages" / "skill-studio" / "skill_studio",
+    REPO_ROOT / "release-gate" / "release_gate",
+    REPO_ROOT / "skill-studio" / "skill_studio",
 )
 
 
@@ -29,13 +29,17 @@ def _iter_imports(py_file: Path) -> list[str]:
 
 
 def test_monorepo_packages_exist() -> None:
-    for pkg_dir in (
-        REPO_ROOT / "packages" / "release-gate",
-        REPO_ROOT / "packages" / "skill-studio",
-        REPO_ROOT / "packages" / "octagon-go",
-        REPO_ROOT / "packages" / "evals",
+    for svc_dir in (
+        REPO_ROOT / "kernel",
+        REPO_ROOT / "release-gate",
+        REPO_ROOT / "skill-studio",
+        REPO_ROOT / "octagon-go",
+        REPO_ROOT / "evals",
     ):
-        assert pkg_dir.is_dir(), f"missing monorepo package: {pkg_dir}"
+        assert svc_dir.is_dir(), f"missing monorepo service dir: {svc_dir}"
+    assert not (REPO_ROOT / "packages").exists(), (
+        "legacy packages/ wrapper directory should not exist; services must live at repo root"
+    )
 
 
 def test_isolated_packages_do_not_import_backend() -> None:

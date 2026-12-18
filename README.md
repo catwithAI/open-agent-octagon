@@ -22,7 +22,22 @@ a quantitative anchor for locating those differences. Each comparison captures t
 2. **Reasoning** — task understanding, planning, decision forks, self-correction
 3. **Final artifacts** — business state, code files, test results, scores
 
-Stack: Python 3.12+ / FastAPI / SQLite / uv (backend) + React + Vite + TypeScript (frontend).
+Stack: Python 3.12+ / FastAPI / SQLite / uv (`kernel/`), React + Vite + TypeScript (`kernel/web/`), Go (`octagon-go/`).
+
+## Monorepo 目录结构
+
+各核心服务在仓库根目录**平级并列**，逻辑严格解耦、物理同仓演进，统一经由 `RunSpec / EvidenceBundle / Verdict` v1 契约通信（跨服务零耦合边界由 `kernel/tests/test_monorepo_boundaries.py` 通过 AST 自动守护）：
+
+| 目录 | 定位 | 独立测试命令 |
+| :--- | :--- | :--- |
+| [`kernel/`](kernel/) | **Python 执行与采集内核**（FastAPI 后端 `backend/` + 极简中文控制台 `web/` + 场景运行时 `octagon/`） | `cd kernel && uv run pytest -q` / `cd kernel/web && npm test` |
+| [`octagon-go/`](octagon-go/) | **Go 轻量执行面参考实现**（已通过跨语言 v1 契约一致性测试） | `cd octagon-go && go test ./...` |
+| [`release-gate/`](release-gate/) | **CI 发版门禁 CLI**（消费 `Verdict` API，支持红黄灯退出码、影子模式账本、带审计例外放行） | `cd release-gate && uv run --with pytest pytest -q` |
+| [`skill-studio/`](skill-studio/) | **独立 Skill Studio 服务**（独立 SQLite、HTTP 调任意内核、生成含对照组净增益的 `SkillPassport`） | `cd skill-studio && uv run --with pytest pytest -q` |
+| [`evals/`](evals/) | **独立裁决与评分服务**（原 `open-octagon-evals`） | `cd evals && pytest` |
+| [`envs/`](envs/) | 共享示例评测场景（真实业务场景库保持独立私仓挂载） | — |
+| [`docker/`](docker/) | 共享 Agent 运行时沙盒镜像（`docker/agent-runtime`） | `make sandbox-image` |
+| [`docs/`](docs/) | 共享架构、契约规格与调研报告 | — |
 
 ---
 

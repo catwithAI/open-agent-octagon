@@ -51,7 +51,7 @@ services:
       - ./data:/app/data
       - ./octagon.yaml:/app/octagon.yaml:ro
       # 场景目录：指向你的 agent-octagon-envs checkout（配 OCTAGON_ENVS_PATH）。
-      - ${OCTAGON_ENVS_HOST_DIR:-./envs}:/app/envs:ro
+      - ${OCTAGON_ENVS_HOST_DIR:-../envs}:/app/envs:ro
       # ---- agent CLI 从宿主机注入（不打进镜像，只读）----
       # 指向你宿主机上安装 agent CLI 的目录。
       - ${HOST_CLI_DIR:-/dev/null}:/host-cli/bin:ro

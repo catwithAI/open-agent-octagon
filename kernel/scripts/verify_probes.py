@@ -67,8 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--envs-path",
-        default="./envs",
-        help="包含各 env 目录的根路径（默认 ./envs）",
+        default=None,
+        help="包含各 env 目录的根路径（默认优先 ./envs，否则 ../envs）",
     )
     parser.add_argument(
         "--env",
@@ -84,7 +84,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    envs_path = Path(args.envs_path).resolve()
+    if args.envs_path is not None:
+        envs_path = Path(args.envs_path).resolve()
+    elif Path("./envs").is_dir():
+        envs_path = Path("./envs").resolve()
+    elif Path("../envs").is_dir():
+        envs_path = Path("../envs").resolve()
+    else:
+        envs_path = Path("./envs").resolve()
     env_dirs = discover_env_dirs(envs_path, args.envs)
 
     reports: list[ProbeReport] = []

@@ -94,8 +94,10 @@ def _resolve_envs_root(
         raw = getattr(octagon, "envs_path", None)
         if raw is not None and Path(raw).is_dir():
             return Path(raw)
-    default_envs = Path("envs")
-    return default_envs if default_envs.is_dir() else None
+    for default_envs in (Path("envs"), Path("../envs")):
+        if default_envs.is_dir():
+            return default_envs
+    return None
 
 
 def _find_env_dir(envs_root: Path | None, env_name: str) -> Path | None:
