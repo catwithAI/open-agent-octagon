@@ -173,7 +173,7 @@ async def _wait_for_chat_end_settle(seconds: float = _CHAT_END_SETTLE_SECONDS) -
 class BladeAdapterConfig:
     base_url: str
     skills_path: Path
-    keep_blade_session: bool = False
+    keep_blade_session: bool = True
     api_key: str | None = None
     model: str | None = None
     enable_thinking: bool | None = None
@@ -1236,6 +1236,7 @@ class BladeServiceAdapter:
                         external_refs["blade_thinking_fallback_error"] = str(exc)
 
                 # 5) 产物回收：递归拉取 blade workspace（scorer 只看本地 skill_workspace）
+                artifact_sync_errored = False
                 try:
                     external_refs["artifact_sync"] = await self._recover_workspace_artifacts(
                         client,
@@ -1245,8 +1246,13 @@ class BladeServiceAdapter:
                         overwrite_existing_files=resume_session_id is not None,
                     )
                 except Exception as exc:
+                    artifact_sync_errored = True
                     logger.warning("recover blade artifacts failed: %s", exc)
                     external_refs["artifact_sync"] = {"error": str(exc)}
+
+                if artifact_sync_errored or artifact_recovery_failed(external_refs):
+                    preserve_session = True
+                    external_refs["session_preserved_reason"] = "artifact_recovery_failed"
 
                 # 6) 清理
                 if not preserve_session:

@@ -70,3 +70,54 @@ def test_pinned_sdk_raw_event_round_trips_into_normalizer(tmp_path: Path) -> Non
     result = BladeNormalizer().normalize(attempt_id="attempt-1", attempt_dir=tmp_path)
     assert result.parse_errors == 0
     assert any(s.get("tool_call_id") == "call-1" for s in result.trajectory["steps"])
+
+
+@pytest.mark.asyncio
+async def test_recover_workspace_artifacts_handles_absolute_sandbox_paths(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from backend.adapters.base import AdapterRunInput
+    from backend.adapters.blade.artifacts import recover_workspace_artifacts
+
+    assert BladeAdapterConfig(base_url="https://blade.test", skills_path=tmp_path).keep_blade_session is True
+
+    class FakeClient:
+        async def list_dir(self, session_id: str, dir_path: str = "."):
+            if dir_path == ".":
+                return [
+                    SimpleNamespace(
+                        name="new_content.txt",
+                        path="/root/智能助手工作空间/2026-1218-0616-7f79992c/new_content.txt",
+                        is_dir=False,
+                    ),
+                    SimpleNamespace(
+                        name="output",
+                        path="/root/智能助手工作空间/2026-1218-0616-7f79992c/output",
+                        is_dir=True,
+                    ),
+                ]
+            if dir_path.endswith("/output"):
+                return [
+                    SimpleNamespace(
+                        name="deck.pptx",
+                        path="/root/智能助手工作空间/2026-1218-0616-7f79992c/output/deck.pptx",
+                        is_dir=False,
+                    ),
+                ]
+            return []
+
+        async def download_file(self, session_id: str, file_path: str) -> bytes:
+            if file_path.endswith("new_content.txt"):
+                return b"hello"
+            if file_path.endswith("deck.pptx"):
+                return b"PK\x03\x04pptx"
+            raise FileNotFoundError(file_path)
+
+    attempt_dir = tmp_path / "attempt"
+    attempt_dir.mkdir()
+    task = SimpleNamespace(task_context={})
+    sync = await recover_workspace_artifacts(FakeClient(), "2026-1218-0616-7f79992c", attempt_dir, task)
+    assert sync["errors"] == []
+    assert sorted(sync["downloaded"]) == ["new_content.txt", "output/deck.pptx"]
+    assert (attempt_dir / "skill_workspace" / "new_content.txt").read_bytes() == b"hello"
+    assert (attempt_dir / "skill_workspace" / "output" / "deck.pptx").read_bytes() == b"PK\x03\x04pptx"
+

@@ -138,7 +138,7 @@ class BladeSection(BaseModel):
     base_url: str = "http://localhost:8020"
     api_key: SecretStr | None = None
     skills_path: Path = Path("/tmp/octagon/blade-skills")
-    keep_blade_session: bool = False
+    keep_blade_session: bool = True
     # blade skill 工具在 docker 沙盒内回调 Env Attempt Server 时用的地址。
     # 沙盒视角与本机进程（CC/codex 的 mcp_server）视角不同：本机用
     # public_base_url（127.0.0.1 即可），沙盒要 host.docker.internal 或宿主机
