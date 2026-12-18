@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Sequence
 
+from backend.config import SkillEvalSection, Settings, resolve_skill_eval_db_path
 from backend.cost.estimate import compute_breakdown
 
 from .process import display, project
@@ -21,6 +22,46 @@ def _connect_readonly(db_path: Path) -> sqlite3.Connection | None:
     conn = sqlite3.connect(path, timeout=30.0)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _db_has_skill_tables(db_path: Path) -> bool:
+    conn = _connect_readonly(db_path)
+    if conn is None:
+        return False
+    try:
+        return _table_exists(conn, "skill_eval_versions") and _table_exists(
+            conn, "skill_eval_skills"
+        )
+    finally:
+        conn.close()
+
+
+def _resolve_bridge_db_path(
+    db_path: Path | str | Settings | SkillEvalSection | None = None,
+    *,
+    settings: Settings | SkillEvalSection | None = None,
+) -> Path:
+    """Resolve the Skill Eval DB for bridge reads.
+
+    Accepts an explicit path, a ``Settings``/``SkillEvalSection`` config
+    object, or ``settings=...``. When pointed at a legacy ``octagon.db`` that
+    has no Skill Eval tables yet, transparently falls back to a populated
+    sibling ``skill_eval.db`` (migration compatibility for callers that still
+    hold the main DB path).
+    """
+    if db_path is not None and not isinstance(db_path, (str, Path)):
+        path = resolve_skill_eval_db_path(db_path)
+    elif db_path is not None:
+        path = Path(db_path)
+    elif settings is not None:
+        path = resolve_skill_eval_db_path(settings)
+    else:
+        raise ValueError("db_path or settings is required")
+    if not _db_has_skill_tables(path) and path.name == "octagon.db":
+        sibling = path.with_name("skill_eval.db")
+        if _db_has_skill_tables(sibling):
+            return sibling
+    return path
 
 
 def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
@@ -88,11 +129,12 @@ def _fetch_releases_by_version(
 
 
 def list_bridge_snapshots(
-    db_path: Path,
+    db_path: Path | str | Settings | SkillEvalSection | None = None,
     *,
     limit: int = 200,
     scope: str | None = None,
     data_path: Path | None = None,
+    settings: Settings | SkillEvalSection | None = None,
 ) -> list[dict[str, Any]]:
     """List immutable Skill Eval snapshots and releases for Experiment Matrix selection.
 
@@ -101,7 +143,8 @@ def list_bridge_snapshots(
     """
     if limit < 1:
         raise ValueError("limit must be >= 1")
-    conn = _connect_readonly(Path(db_path))
+    resolved_db = _resolve_bridge_db_path(db_path, settings=settings)
+    conn = _connect_readonly(resolved_db)
     if conn is None:
         return []
     try:
@@ -150,7 +193,7 @@ def list_bridge_snapshots(
         file_count = _manifest_file_count(
             str(row["manifest_ref"]),
             data_path=data_path,
-            db_path=Path(db_path),
+            db_path=resolved_db,
         )
         items.append(
             {
@@ -168,10 +211,11 @@ def list_bridge_snapshots(
 
 
 def resolve_skill_snapshots(
-    db_path: Path,
-    snapshot_ids: Sequence[str],
+    db_path: Path | str | Settings | SkillEvalSection | None = None,
+    snapshot_ids: Sequence[str] = (),
     *,
     scope: str | None = None,
+    settings: Settings | SkillEvalSection | None = None,
 ) -> list[dict[str, Any]]:
     """Resolve immutable Skill Eval snapshot IDs in deterministic request order.
 
@@ -181,7 +225,8 @@ def resolve_skill_snapshots(
     requested = [str(sid) for sid in snapshot_ids]
     if not requested:
         return []
-    conn = _connect_readonly(Path(db_path))
+    resolved_db = _resolve_bridge_db_path(db_path, settings=settings)
+    conn = _connect_readonly(resolved_db)
     if conn is None:
         raise ValueError(f"unknown skill snapshot id(s): {', '.join(requested)}")
     try:
