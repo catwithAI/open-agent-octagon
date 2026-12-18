@@ -283,26 +283,34 @@ async def recover_workspace_artifacts(
     # 逐个扫会变成 O(n²)，这里固化成 set）。
     priority_done = set(priority_downloaded)
 
-    queue: list[tuple[str, int]] = [(".", 0)]
+    # BFS 同时维护 (remote_dir, local_dir, depth)：
+    # blade-agent-kit 2702+ 的 list_dir 可能返回沙盒绝对路径
+    # （如 /root/智能助手工作空间/<session>/foo.pptx）。在 Python pathlib 中
+    # `download_root / "/root/..."` 会直接丢弃 download_root 导致写宿主机 /root
+    # 报 PermissionError。因此远端 API 调用用 remote_path，本地落盘一律用
+    # 严格相对的 local_rel。
+    queue: list[tuple[str, str, int]] = [(".", "", 0)]
     seen_files = 0
     while queue:
-        dir_path, depth = queue.pop(0)
+        dir_path, local_dir, depth = queue.pop(0)
         try:
             entries = await client.list_dir(session_id, dir_path)
         except Exception as exc:
             errors.append(f"list {dir_path}: {exc}")
             continue
         for entry in entries:
-            rel = entry.path or (
-                entry.name if dir_path == "." else f"{dir_path}/{entry.name}"
+            name = Path(str(entry.name or "")).name
+            if not name or name in {".", ".."} or name.startswith("."):
+                continue
+            remote_path = entry.path or (
+                name if dir_path == "." else f"{dir_path}/{name}"
             )
+            rel = name if not local_dir else f"{local_dir}/{name}"
             if entry.is_dir:
-                if entry.name in _ARTIFACT_SKIP_DIRS or entry.name.startswith("."):
+                if name in _ARTIFACT_SKIP_DIRS:
                     continue
                 if depth + 1 <= _ARTIFACT_MAX_DEPTH:
-                    queue.append((rel, depth + 1))
-                continue
-            if entry.name.startswith("."):
+                    queue.append((remote_path, rel, depth + 1))
                 continue
             seen_files += 1
             if seen_files > _ARTIFACT_MAX_FILES:
@@ -325,7 +333,7 @@ async def recover_workspace_artifacts(
                 skipped_existing.append(rel)
                 continue
             try:
-                content = await client.download_file(session_id, rel)
+                content = await client.download_file(session_id, remote_path)
             except Exception as exc:
                 errors.append(f"download {rel}: {exc}")
                 continue

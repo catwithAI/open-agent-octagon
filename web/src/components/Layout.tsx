@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { getHealth } from '../api/client';
 import type { Health } from '../api/types';
 import { useTheme } from '../lib/theme';
@@ -43,6 +43,7 @@ export function Layout() {
   const [health, setHealth] = useState<Health | null>(null);
   const [offline, setOffline] = useState(false);
   const { theme, toggle } = useTheme();
+  const { pathname } = useLocation();
 
   useEffect(() => {
     let active = true;
@@ -95,7 +96,7 @@ export function Layout() {
         </Link>
 
         <nav className="nav" aria-label="主导航">
-          <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>
+          <NavLink to="/" end className={({ isActive }) => (isActive || pathname.startsWith('/runs') ? 'active' : '')}>
             执行记录
           </NavLink>
           <NavLink to="/envs" className={({ isActive }) => (isActive ? 'active' : '')}>

@@ -4,7 +4,12 @@ import type { AtifPayload, AtifStep, AttemptEvent } from '../../api/types';
 import { Badge } from '../Badges';
 import { JsonView } from '../JsonView';
 import { EmptyState, ErrorNotice, LoadingState, Notice } from '../StateMessage';
-import { extractSteps, formatTime, isRunningStatus, messageText } from '../../lib/format';
+import {
+  extractSteps,
+  formatClock,
+  isRunningStatus,
+  messageText,
+} from '../../lib/format';
 
 interface TraceTabProps {
   runId: string;
@@ -18,6 +23,10 @@ function asRecord(value: unknown): JsonRecord | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as JsonRecord)
     : null;
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
 }
 
 function firstString(...values: unknown[]): string {
@@ -36,59 +45,276 @@ function asNumberish(value: unknown): number | null {
   return null;
 }
 
-// ---------------------------------------------------------------------------
-// Event stream aggregation
-// ---------------------------------------------------------------------------
+function durationLabel(...values: unknown[]): string {
+  const ms = asNumberish(values.find((value) => asNumberish(value) !== null));
+  if (ms === null) return '';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  return `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`;
+}
+
+function safeStringify(value: unknown, spaces = 2): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return '';
+    try {
+      return JSON.stringify(JSON.parse(trimmed), null, spaces);
+    } catch {
+      return value;
+    }
+  }
+  if (value === undefined || value === null) return '';
+  try {
+    return JSON.stringify(value, null, spaces) ?? '';
+  } catch {
+    return String(value);
+  }
+}
+
+function argSummary(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '';
+  const text = typeof value === 'string' ? value : safeStringify(value, 0);
+  const compact = text.replace(/\s+/g, ' ').trim();
+  return compact.length > 96 ? `${compact.slice(0, 96)}…` : compact;
+}
+
+function resultTextOf(record: JsonRecord | undefined): string {
+  if (!record) return '';
+  const raw =
+    record.content ??
+    record.output ??
+    record.text ??
+    record.result ??
+    record.observation ??
+    record.error;
+  if (typeof raw === 'string') return raw;
+  if (raw === undefined || raw === null) return '';
+  return safeStringify(raw);
+}
+
+function isErrorResult(record: JsonRecord | undefined): boolean {
+  if (!record) return false;
+  const status = firstString(record.status).toLowerCase();
+  if (record.is_error === true || record.ok === false) return true;
+  if (status === 'error' || status === 'failed' || status === 'failure') return true;
+  if (record.error_code || record.error) return true;
+  return false;
+}
 
 function eventKind(event: AttemptEvent): string {
   return firstString(event.kind, event.raw?.type, event.type);
 }
 
+function eventRecord(event: AttemptEvent): JsonRecord {
+  return asRecord(event.raw) ?? (event as unknown as JsonRecord);
+}
+
 function eventPayload(event: AttemptEvent): JsonRecord {
-  return asRecord(event.raw?.payload) ?? asRecord(event.payload) ?? {};
+  const record = eventRecord(event);
+  return (
+    asRecord(record.payload) ??
+    asRecord(record.data) ??
+    asRecord(event.payload) ??
+    record
+  );
 }
 
 function eventTimestamp(event: AttemptEvent): string {
   const payload = eventPayload(event);
+  const record = eventRecord(event);
   const stamp = firstString(
     event.timestamp,
     event.ts,
     payload.timestamp,
     payload.ts,
-    event.raw?.timestamp,
+    record.ts,
   );
-  if (!stamp) return '';
-  const formatted = formatTime(stamp);
-  return formatted === '—' ? '' : formatted;
+  if (stamp) return formatClock(stamp);
+  const epoch = payload.time ?? record.time;
+  if (typeof epoch === 'number' && Number.isFinite(epoch)) {
+    return formatClock(new Date(epoch).toISOString());
+  }
+  return '';
 }
 
-type StreamItem =
-  | { key: string; kind: 'assistant'; text: string; turnId: string; at: string }
-  | { key: string; kind: 'thinking'; text: string; turnId: string; at: string }
-  | {
-      key: string;
-      kind: 'tool';
-      callId: string;
-      name: string;
-      displayName: string;
-      args: string;
-      at: string;
-    }
-  | { key: string; kind: 'compaction'; tokensBefore: number | null; at: string };
+// ---------------------------------------------------------------------------
+// Unified timeline items
+// ---------------------------------------------------------------------------
 
-/**
- * Fold Blade Agent / CLI events into readable timeline items:
- * consecutive content deltas become one prose card, consecutive thinking deltas
- * one collapsible card, streamed tool_call fragments one tool card per call id.
- * Housekeeping events (log:retract, turn:snapshot, …) never reach this view.
- */
-function aggregateEvents(events: AttemptEvent[]): StreamItem[] {
-  const items: StreamItem[] = [];
-  const tools = new Map<string, Extract<StreamItem, { kind: 'tool' }>>();
+interface PromptItem {
+  kind: 'prompt';
+  key: string;
+  text: string;
+  at: string;
+}
+
+interface ThinkingItem {
+  kind: 'thinking';
+  key: string;
+  text: string;
+  at: string;
+  turnId: string;
+}
+
+interface AssistantItem {
+  kind: 'assistant';
+  key: string;
+  text: string;
+  at: string;
+  turnId: string;
+}
+
+interface ToolItem {
+  kind: 'tool';
+  key: string;
+  callId: string;
+  name: string;
+  displayName: string;
+  args: unknown;
+  result: string;
+  status: 'ok' | 'error' | 'running';
+  duration: string;
+  at: string;
+  openByDefault: boolean;
+}
+
+interface CompactionItem {
+  kind: 'compaction';
+  key: string;
+  tokens: number | null;
+  at: string;
+}
+
+type TraceItem =
+  | PromptItem
+  | ThinkingItem
+  | AssistantItem
+  | ToolItem
+  | CompactionItem;
+
+function itemsFromSteps(steps: AtifStep[]): TraceItem[] {
+  const items: TraceItem[] = [];
   let ordinal = 0;
 
-  const appendText = (kind: 'assistant' | 'thinking', text: string, turnId: string, at: string) => {
+  steps.forEach((step, index) => {
+    const source = firstString(step.source).toLowerCase();
+    const at = formatClock(firstString(step.timestamp));
+    const text = messageText(step.message).trim();
+    const reasoning =
+      typeof step.reasoning_content === 'string' ? step.reasoning_content.trim() : '';
+    const isUser =
+      source.includes('user') ||
+      source.includes('human') ||
+      source.includes('prompt');
+    const isToolSource =
+      source.includes('tool') ||
+      source.includes('observation') ||
+      source.includes('function') ||
+      source.includes('result');
+
+    if (isUser && text) {
+      items.push({
+        kind: 'prompt',
+        key: `prompt-${step.step_id ?? index}`,
+        text,
+        at,
+      });
+    }
+
+    if (reasoning) {
+      items.push({
+        kind: 'thinking',
+        key: `thinking-${step.step_id ?? index}`,
+        text: reasoning,
+        at,
+        turnId: '',
+      });
+    }
+
+    if (text && !isUser && !isToolSource) {
+      items.push({
+        kind: 'assistant',
+        key: `assistant-${step.step_id ?? index}`,
+        text,
+        at,
+        turnId: '',
+      });
+    }
+
+    const calls = asArray(step.tool_calls).map(asRecord).filter(
+      (call): call is JsonRecord => call !== null,
+    );
+    const results = asArray(step.observation?.results)
+      .map(asRecord)
+      .filter((result): result is JsonRecord => result !== null);
+
+    calls.forEach((call, callIndex) => {
+      const fn = asRecord(call.function);
+      const callId = firstString(call.id, call.tool_call_id, call.call_id);
+      const name = firstString(fn?.name, call.name, call.tool_name, call.tool, '未知工具');
+      const displayName = firstString(call.display_name, call.displayName);
+      const args = fn?.arguments ?? call.arguments ?? call.input ?? call.parameters;
+      const matched =
+        (callId
+          ? results.find(
+              (result) =>
+                firstString(result.tool_call_id, result.call_id, result.id) === callId,
+            )
+          : undefined) ?? results[callIndex];
+      const error = isErrorResult(matched);
+      const result = resultTextOf(matched);
+      items.push({
+        kind: 'tool',
+        key: `tool-${callId || ordinal++}`,
+        callId,
+        name,
+        displayName,
+        args,
+        result,
+        status: error ? 'error' : 'ok',
+        duration: durationLabel(matched?.duration_ms, call.duration_ms),
+        at,
+        openByDefault: error,
+      });
+    });
+
+    if (calls.length === 0 && results.length > 0) {
+      const result = results[0];
+      const error = isErrorResult(result);
+      items.push({
+        kind: 'tool',
+        key: `result-${step.step_id ?? index}`,
+        callId: firstString(result.tool_call_id, result.call_id),
+        name: firstString(result.tool_name, result.name, '工具结果'),
+        displayName: firstString(result.display_name),
+        args: undefined,
+        result: results.map(resultTextOf).filter(Boolean).join('\n\n'),
+        status: error ? 'error' : 'ok',
+        duration: durationLabel(result.duration_ms),
+        at,
+        openByDefault: error,
+      });
+    }
+  });
+
+  return items;
+}
+
+function aggregateEvents(events: AttemptEvent[]): TraceItem[] {
+  const items: TraceItem[] = [];
+  const tools = new Map<string, ToolItem>();
+  const assistantTurns = new Set<string>();
+  const thinkingTurns = new Set<string>();
+  let ordinal = 0;
+
+  const appendText = (
+    kind: 'assistant' | 'thinking',
+    text: string,
+    turnId: string,
+    at: string,
+  ) => {
     if (!text) return;
+    if (kind === 'assistant' && turnId) assistantTurns.add(turnId);
+    if (kind === 'thinking' && turnId) thinkingTurns.add(turnId);
     const last = items[items.length - 1];
     if (
       last &&
@@ -99,15 +325,121 @@ function aggregateEvents(events: AttemptEvent[]): StreamItem[] {
       if (!last.turnId && turnId) last.turnId = turnId;
       return;
     }
-    items.push({ key: `${kind}-${ordinal++}`, kind, text, turnId, at });
+    items.push({
+      kind,
+      key: `${kind}-${ordinal++}`,
+      text,
+      turnId,
+      at,
+    });
+  };
+
+  const appendPrompt = (text: string, at: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (items.some((item) => item.kind === 'prompt' && item.text === trimmed)) return;
+    items.push({ kind: 'prompt', key: `prompt-${ordinal++}`, text: trimmed, at });
+  };
+
+  const upsertTool = (
+    callId: string,
+    name: string,
+    displayName: string,
+    args: unknown,
+    at: string,
+  ): ToolItem => {
+    const key = callId || `tool-${ordinal++}`;
+    const existing = tools.get(key);
+    if (existing) {
+      if (name && !existing.name) existing.name = name;
+      if (displayName && !existing.displayName) existing.displayName = displayName;
+      if (args !== undefined && args !== null && args !== '') existing.args = args;
+      return existing;
+    }
+    const item: ToolItem = {
+      kind: 'tool',
+      key,
+      callId,
+      name,
+      displayName,
+      args,
+      result: '',
+      status: 'running',
+      duration: '',
+      at,
+      openByDefault: false,
+    };
+    tools.set(key, item);
+    items.push(item);
+    return item;
+  };
+
+  const applyToolResult = (
+    callId: string,
+    name: string,
+    displayName: string,
+    result: string,
+    error: boolean,
+    duration: string,
+    at: string,
+  ) => {
+    const key = callId || `tool-result-${ordinal++}`;
+    const item = tools.get(key) ?? upsertTool(callId, name || '工具结果', displayName, undefined, at);
+    item.result = result;
+    item.status = error ? 'error' : 'ok';
+    if (duration) item.duration = duration;
+    if (error) item.openByDefault = true;
+  };
+
+  const handleBlock = (block: JsonRecord, turnId: string, at: string) => {
+    const type = firstString(block.type, block.kind).toLowerCase();
+    const content = firstString(block.content, block.text, block.delta);
+    const callId = firstString(block.tool_call_id, block.id, block.call_id);
+    const name = firstString(block.tool_name, block.name, block.function_name);
+    const displayName = firstString(block.display_name, block.displayName);
+    if (type === 'text' || type === 'assistant') {
+      if (!turnId || !assistantTurns.has(turnId)) appendText('assistant', content, turnId, at);
+      return;
+    }
+    if (type.includes('thinking') || type.includes('reasoning')) {
+      if (!turnId || !thinkingTurns.has(turnId)) appendText('thinking', content, turnId, at);
+      return;
+    }
+    if (type === 'tool_use' || type === 'tool_call' || type === 'function') {
+      upsertTool(callId, name, displayName, content, at);
+      return;
+    }
+    if (type === 'tool_result' || type === 'observation') {
+      const parsed = asRecord(block.result) ?? asRecord(block.observation);
+      applyToolResult(
+        callId,
+        name,
+        displayName,
+        content || resultTextOf(parsed ?? block),
+        isErrorResult(block) || isErrorResult(parsed ?? undefined),
+        durationLabel(block.duration_ms),
+        at,
+      );
+    }
   };
 
   for (const event of events) {
-    const kind = eventKind(event);
-    if (!kind) continue;
+    const record = eventRecord(event);
     const payload = eventPayload(event);
-    const turnId = firstString(payload.turn_id, payload.turnId);
+    const kind = eventKind(event) || firstString(record.role).toLowerCase();
+    if (!kind) continue;
     const at = eventTimestamp(event);
+    const turnId = firstString(
+      payload.turn_id,
+      payload.turnId,
+      asRecord(payload.turn)?.id,
+      asRecord(payload.turn)?.turn_id,
+    );
+
+    if (kind === 'task_started') {
+      appendPrompt(firstString(payload.prompt, payload.text, payload.message), at);
+      continue;
+    }
 
     if (kind === 'llm:content:delta') {
       appendText(
@@ -134,40 +466,216 @@ function aggregateEvents(events: AttemptEvent[]): StreamItem[] {
       const fn = asRecord(payload.function);
       const name = firstString(fn?.name, payload.name, payload.tool_name);
       const displayName = firstString(payload.display_name, payload.displayName);
-      const fragment = firstString(
-        fn?.arguments,
-        payload.arguments,
-        payload.arguments_delta,
-      );
-      const existing = callId ? tools.get(callId) : undefined;
-      if (existing) {
-        existing.args += fragment;
-        if (!existing.name) existing.name = name;
-        if (!existing.displayName) existing.displayName = displayName;
-      } else {
-        const item: StreamItem = {
-          key: `tool-${callId || ordinal++}`,
-          kind: 'tool',
-          callId,
-          name,
-          displayName,
-          args: fragment,
-          at,
-        };
-        if (callId) tools.set(callId, item);
-        items.push(item);
+      const fragment = firstString(fn?.arguments, payload.arguments, payload.arguments_delta);
+      upsertTool(callId, name, displayName, fragment, at);
+      continue;
+    }
+
+    if (kind === 'turn:snapshot' || kind === 'turn:end' || kind === 'turn:events') {
+      const turn = asRecord(payload.turn) ?? payload;
+      const blockTurnId = firstString(turn.id, turn.turn_id, turnId);
+      for (const rawBlock of asArray(turn.blocks)) {
+        const block = asRecord(rawBlock);
+        if (block) handleBlock(block, blockTurnId, at);
       }
       continue;
     }
 
-    if (kind === 'compaction:start') {
+    if (
+      kind === 'assistant' ||
+      kind === 'assistant/message' ||
+      kind === 'user' ||
+      kind === 'item.completed' ||
+      payload.part
+    ) {
+      // Claude Code: {type:"assistant"|"user", message:{content:[...]}}
+      const message = asRecord(payload.message) ?? asRecord(record.message);
+      if (message) {
+        for (const rawBlock of asArray(message.content)) {
+          const block = asRecord(rawBlock);
+          if (!block) continue;
+          if (
+            kind === 'user' &&
+            firstString(block.type, block.kind).toLowerCase() !== 'tool_result'
+          ) {
+            continue;
+          }
+          handleBlock(block, turnId, at);
+        }
+        continue;
+      }
+
+      // opencode / MiMo: {type:"text", part:{type:"text"|"reasoning"|"tool", ...}}
+      const part = asRecord(payload.part) ?? asRecord(record.part);
+      if (part) {
+        const partType = firstString(part.type).toLowerCase();
+        if (partType === 'text') {
+          const text = firstString(part.text, part.content);
+          appendText('assistant', text, turnId, at);
+        } else if (partType === 'reasoning' || partType === 'thinking') {
+          const text = firstString(part.text, part.content);
+          appendText('thinking', text, turnId, at);
+        } else if (partType === 'tool') {
+          const state = asRecord(part.state) ?? {};
+          const callId = firstString(part.callID, part.callId, part.id);
+          const name = firstString(part.tool, part.name, '工具调用');
+          const status = firstString(state.status).toLowerCase();
+          const tool = upsertTool(
+            callId,
+            name,
+            firstString(part.display_name),
+            state.input,
+            at,
+          );
+          if (status === 'completed' || status === 'success') {
+            applyToolResult(
+              callId,
+              name,
+              '',
+              safeStringify(state.output ?? state.result),
+              false,
+              durationLabel(state.duration_ms),
+              at,
+            );
+          } else if (status === 'error' || status === 'failed') {
+            applyToolResult(
+              callId,
+              name,
+              '',
+              safeStringify(state.error ?? state.output),
+              true,
+              durationLabel(state.duration_ms),
+              at,
+            );
+          } else {
+            tool.status = 'running';
+            tool.openByDefault = true;
+          }
+        }
+        continue;
+      }
+
+      // Codex: {type:"item.completed", item:{type:"command_execution"|...}}
+      const item = asRecord(payload.item) ?? asRecord(record.item);
+      if (item) {
+        const itemType = firstString(item.type, item.item_type).toLowerCase();
+        if (itemType.includes('message') || itemType === 'agent_message') {
+          appendText(
+            'assistant',
+            firstString(item.text, item.content, item.message),
+            turnId,
+            at,
+          );
+        } else if (itemType.includes('reasoning') || itemType.includes('thinking')) {
+          appendText(
+            'thinking',
+            firstString(item.text, item.content),
+            turnId,
+            at,
+          );
+        } else if (itemType.includes('command') || itemType.includes('tool') || itemType.includes('file')) {
+          const name =
+            itemType.startsWith('command')
+              ? 'Bash'
+              : firstString(item.name, item.tool, '工具调用');
+          const callId = firstString(item.id, item.call_id, item.callId);
+          const tool = upsertTool(
+            callId,
+            name,
+            '',
+            item.command ?? item.arguments ?? item.input ?? item.changes,
+            at,
+          );
+          const output = firstString(
+            item.output,
+            item.aggregated_output,
+            item.result,
+            item.text,
+          );
+          if (output) {
+            applyToolResult(callId, name, '', output, isErrorResult(item), '', at);
+          } else {
+            tool.status = 'running';
+          }
+        }
+        continue;
+      }
+
+      // Kimi Code: {"role":"assistant","content":"..."} (no structured type)
+      if (kind !== 'user') {
+        const directText = firstString(payload.content, payload.text, record.content);
+        if (directText) appendText('assistant', directText, turnId, at);
+      }
+      continue;
+    }
+
+    if (
+      kind === 'tool_call' ||
+      kind === 'tool_result' ||
+      kind === 'tool/call' ||
+      kind === 'tool/result'
+    ) {
+      const message = asRecord(payload.message);
+      const messageBlock = asRecord(asArray(message?.content)[0]);
+      const callId = firstString(
+        payload.callId,
+        payload.id,
+        payload.tool_call_id,
+        payload.call_id,
+        messageBlock?.toolCallId,
+        messageBlock?.tool_call_id,
+      );
+      const name = firstString(
+        payload.name,
+        payload.tool_name,
+        messageBlock?.name,
+        '工具调用',
+      );
+      const displayName = firstString(payload.display_name, payload.displayName);
+      const args = payload.arguments ?? payload.input;
+      const tool = upsertTool(callId, name, displayName, args, at);
+      const output = firstString(
+        payload.output,
+        payload.result,
+        payload.error,
+        payload.message,
+        messageBlock?.content,
+        messageBlock?.text,
+      );
+      const error =
+        isErrorResult(payload) ||
+        payload.ok === false ||
+        messageBlock?.isError === true;
+      if (output) {
+        applyToolResult(callId, name, displayName, output, error, durationLabel(payload.duration_ms), at);
+      } else if (kind === 'tool_result' || kind === 'tool/result') {
+        applyToolResult(callId, name, displayName, '', error, durationLabel(payload.duration_ms), at);
+      } else {
+        tool.status = error ? 'error' : tool.status;
+      }
+      continue;
+    }
+
+    if (kind.includes('compaction') || kind.includes('context_compact') || kind.includes('compress')) {
       items.push({
-        key: `compaction-${ordinal++}`,
         kind: 'compaction',
-        tokensBefore: asNumberish(payload.tokens_before ?? payload.tokensBefore),
+        key: `compaction-${ordinal++}`,
+        tokens: asNumberish(
+          payload.tokens_before ?? payload.tokensBefore ?? payload.tokens ?? payload.total_tokens,
+        ),
         at,
       });
       continue;
+    }
+
+    if (kind === 'file_written') {
+      const path = firstString(payload.path, payload.file);
+      if (path) {
+        const callId = `file-${path}`;
+        const tool = upsertTool(callId, 'Write', '写入文件', { path }, at);
+        applyToolResult(callId, 'Write', '写入文件', `已写入 ${path}`, false, '', at);
+        tool.openByDefault = false;
+      }
     }
   }
 
@@ -175,226 +683,117 @@ function aggregateEvents(events: AttemptEvent[]): StreamItem[] {
 }
 
 // ---------------------------------------------------------------------------
-// Shared presentation
+// Presentation
 // ---------------------------------------------------------------------------
 
-function ArgumentView({ value }: { value: unknown }) {
-  if (value === undefined || value === null || value === '') return null;
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-    try {
-      return <JsonView value={JSON.parse(trimmed) as unknown} />;
-    } catch {
-      return <pre className="code-block">{value}</pre>;
-    }
-  }
-  return <JsonView value={value} />;
-}
-
-function resultContent(result: JsonRecord): string {
-  const raw = result.content ?? result.output ?? result.text ?? result.result ?? result.observation;
-  if (typeof raw === 'string') return raw;
-  if (raw === undefined || raw === null) return '';
-  try {
-    return JSON.stringify(raw, null, 2) ?? '';
-  } catch {
-    return String(raw);
-  }
-}
-
-/** ATIF role → plain Chinese speaker label. */
-function stepRole(step: AtifStep): { label: string; className: string } {
-  const source = firstString(step.source).toLowerCase();
-  if (source.includes('user') || source.includes('human')) {
-    return { label: '用户', className: 'role-user' };
-  }
-  if (
-    source.includes('tool') ||
-    source.includes('observation') ||
-    source.includes('function') ||
-    source.includes('result')
-  ) {
-    return { label: '工具', className: 'role-tool' };
-  }
-  if (source.includes('system')) {
-    return { label: '系统', className: 'role-system' };
-  }
-  return { label: '助手', className: 'role-assistant' };
-}
-
-function findResult(
-  call: JsonRecord,
-  results: JsonRecord[],
-  index: number,
-): JsonRecord | undefined {
-  const callId = firstString(call.id, call.tool_call_id, call.call_id);
-  if (callId) {
-    const match = results.find(
-      (result) =>
-        firstString(result.tool_call_id, result.call_id, result.id) === callId,
-    );
-    if (match) return match;
-  }
-  return results[index];
-}
-
-function ToolCallCard({
-  call,
-  result,
-  label,
-  name,
-  args,
-}: {
-  call?: JsonRecord;
-  result?: JsonRecord;
-  label: string;
-  name: string;
-  args: unknown;
-}) {
-  const content = result ? resultContent(result) : '';
+function ToolCard({ item }: { item: ToolItem }) {
+  const argsText = safeStringify(item.args);
+  const error = item.status === 'error';
+  const running = item.status === 'running';
   return (
-    <div className="tool-call-card">
-      <div className="tool-call-head">
-        <span className="tool-call-label">{label}</span>
-        <span className="mono tool-call-name">{name || '未知工具'}</span>
-        {call && typeof call.id === 'string' ? (
-          <span className="small muted mono">{call.id}</span>
-        ) : null}
-      </div>
-      {args !== undefined && args !== null && args !== '' ? (
-        <details className="exec-details">
-          <summary>参数</summary>
-          <div className="tool-call-body">
-            <ArgumentView value={args} />
-          </div>
-        </details>
-      ) : null}
-      {content ? (
-        <details className="exec-details">
-          <summary>观测结果</summary>
-          <div className="exec-thinking">{content}</div>
-        </details>
-      ) : null}
-    </div>
-  );
-}
-
-function StepCard({ step, index }: { step: AtifStep; index: number }) {
-  const role = stepRole(step);
-  const text = messageText(step.message).trim();
-  const reasoning =
-    typeof step.reasoning_content === 'string' ? step.reasoning_content.trim() : '';
-  const modelName = firstString(step.model_name);
-  const timestamp = firstString(step.timestamp);
-  const calls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
-  const rawResults = step.observation?.results;
-  const results = Array.isArray(rawResults)
-    ? rawResults.map((item) => asRecord(item)).filter((item): item is JsonRecord => item !== null)
-    : [];
-
-  return (
-    <article className="exec-step">
-      <header className="exec-head">
-        <span className={`role-chip ${role.className}`}>{role.label}</span>
-        {timestamp ? (
-          <span className="small muted">{formatTime(timestamp)}</span>
-        ) : null}
-        {modelName ? (
-          <span className="model-chip mono" title={modelName}>
-            {modelName}
+    <details
+      className={`rd-tool${error ? ' is-error' : ''}${running ? ' is-running' : ''}`}
+      open={item.openByDefault || error}
+      id={item.callId || undefined}
+    >
+      <summary>
+        <div className="rd-tool-left">
+          <span
+            className={`rd-tool-state ${error ? 'is-err' : running ? 'is-run' : 'is-ok'}`}
+            aria-hidden="true"
+          >
+            {error ? '✕' : running ? '◌' : '✓'}
           </span>
-        ) : null}
-        <span className="small muted mono exec-step-id">#{step.step_id ?? index + 1}</span>
-      </header>
-
-      {text ? <p className="exec-prose">{text}</p> : null}
-
-      {reasoning ? (
-        <details className="exec-details">
-          <summary>思考过程</summary>
-          <div className="exec-thinking">{reasoning}</div>
-        </details>
-      ) : null}
-
-      {calls.map((rawCall, callIndex) => {
-        const call = asRecord(rawCall) ?? {};
-        const fn = asRecord(call.function);
-        const name = firstString(fn?.name, call.name, call.tool_name, call.tool);
-        const args = fn?.arguments ?? call.arguments ?? call.input ?? call.parameters;
-        return (
-          <ToolCallCard
-            key={`${firstString(call.id, call.tool_call_id) || callIndex}`}
-            call={call}
-            result={findResult(call, results, callIndex)}
-            label="工具调用"
-            name={name}
-            args={args}
-          />
-        );
-      })}
-
-      {calls.length === 0 && results.length > 0 ? (
-        <details className="exec-details">
-          <summary>观测结果</summary>
-          <div className="exec-thinking">
-            {results.map((result) => resultContent(result)).filter(Boolean).join('\n\n')}
-          </div>
-        </details>
-      ) : null}
-    </article>
+          <span className="rd-tool-title">
+            {item.displayName ? `${item.displayName} · ` : '工具调用 · '}
+            <span className="mono" style={{ fontWeight: 500 }}>
+              {item.name || '未知工具'}
+            </span>
+          </span>
+          {argSummary(item.args) ? (
+            <span className="rd-tool-arg-inline">{argSummary(item.args)}</span>
+          ) : null}
+        </div>
+        <div className="rd-tool-right">
+          {item.duration ? <span className="mono">{item.duration}</span> : null}
+          {item.at ? <span className="mono">{item.at}</span> : null}
+        </div>
+      </summary>
+      <div className="rd-tool-body">
+        <div className="rd-tool-pane">
+          <span className="rd-tool-pane-label">调用参数</span>
+          <pre className="rd-pre">{argsText || '（无参数）'}</pre>
+        </div>
+        <div className="rd-tool-pane">
+          <span className="rd-tool-pane-label">
+            {error ? '错误详情' : running ? '实时输出流' : '返回结果'}
+          </span>
+          <pre className={`rd-pre${error ? ' is-err' : ''}`}>
+            {item.result || (running ? '等待工具返回…' : '（无返回结果）')}
+          </pre>
+        </div>
+      </div>
+    </details>
   );
 }
 
-function EventStreamItem({ item }: { item: StreamItem }) {
-  if (item.kind === 'assistant') {
+function TraceItemView({ item }: { item: TraceItem }) {
+  if (item.kind === 'prompt') {
     return (
-      <article className="exec-step">
-        <header className="exec-head">
-          <span className="role-chip role-assistant">助手</span>
-          {item.at ? <span className="small muted">{item.at}</span> : null}
-        </header>
-        <p className="exec-prose">{item.text}</p>
-      </article>
+      <div className="rd-prompt">
+        <div className="rd-prompt-head">
+          <span className="rd-role" style={{ color: 'var(--ac)' }}>
+            任务输入 (Prompt)
+          </span>
+          {item.at ? <span className="small muted mono">{item.at}</span> : null}
+        </div>
+        <p className="rd-prompt-text">{item.text}</p>
+      </div>
     );
   }
 
   if (item.kind === 'thinking') {
+    const summary = item.text.replace(/\s+/g, ' ').slice(0, 70);
     return (
-      <article className="exec-step exec-step-compact">
-        <details className="exec-details">
-          <summary>思考过程</summary>
-          <div className="exec-thinking">{item.text}</div>
-        </details>
+      <details className="rd-thinking">
+        <summary>
+          <span className="rd-thinking-preview">
+            <span aria-hidden="true">💭</span>
+            <span className="truncate">思考过程{summary ? ` · ${summary}` : ''}</span>
+          </span>
+          <span className="small muted mono">{item.at ? `${item.at} · ` : ''}点击展开</span>
+        </summary>
+        <div className="rd-thinking-body">{item.text}</div>
+      </details>
+    );
+  }
+
+  if (item.kind === 'assistant') {
+    return (
+      <article className="rd-assistant">
+        <div className="rd-assistant-head">
+          <span className="rd-role">助手输出</span>
+          {item.at ? <span className="small muted mono">{item.at}</span> : null}
+        </div>
+        <div className="rd-prose">{item.text}</div>
       </article>
     );
   }
 
-  if (item.kind === 'tool') {
-    const title = [item.displayName, item.name].filter(Boolean).join(' · ');
+  if (item.kind === 'compaction') {
     return (
-      <ToolCallCard
-        label="工具调用"
-        name={title}
-        args={item.args}
-      />
+      <div className="rd-milestone">
+        <span className="rd-milestone-pill">
+          ◈ 上下文压缩
+          {item.tokens !== null ? ` · ${item.tokens.toLocaleString()} tokens` : ''}
+          {item.at ? ` · ${item.at}` : ''}
+        </span>
+      </div>
     );
   }
 
-  return (
-    <div className="milestone">
-      <span className="milestone-dot" aria-hidden="true" />
-      <span>上下文压缩</span>
-      {item.tokensBefore !== null ? (
-        <span className="small muted mono">tokens_before {item.tokensBefore}</span>
-      ) : null}
-    </div>
-  );
+  return <ToolCard item={item} />;
 }
-
-// ---------------------------------------------------------------------------
-// Tab
-// ---------------------------------------------------------------------------
 
 export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
   const [steps, setSteps] = useState<AtifStep[]>([]);
@@ -403,7 +802,9 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
   const [atifError, setAtifError] = useState<string | null>(null);
   const [events, setEvents] = useState<AttemptEvent[]>([]);
   const [eventsError, setEventsError] = useState<string | null>(null);
+  const [eventsLoading, setEventsLoading] = useState(true);
   const [showRaw, setShowRaw] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'tools' | 'outputs'>('all');
 
   const running = isRunningStatus(attemptStatus);
 
@@ -431,7 +832,6 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
     };
   }, [runId, attemptId]);
 
-  // Live view: poll the raw event stream while the attempt is running.
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -446,9 +846,13 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
         .catch((error: unknown) => {
           if (!active) return;
           setEventsError(describeError(error));
+        })
+        .finally(() => {
+          if (active) setEventsLoading(false);
         });
     };
 
+    setEventsLoading(true);
     load();
     if (running) timer = setInterval(load, 2500);
 
@@ -458,60 +862,88 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
     };
   }, [runId, attemptId, running]);
 
-  const items = useMemo(() => aggregateEvents(events), [events]);
-  const hasSteps = steps.length > 0;
-  const hasItems = items.length > 0;
+  const stepItems = useMemo(() => itemsFromSteps(steps), [steps]);
+  const eventItems = useMemo(() => aggregateEvents(events), [events]);
+  // Completed attempts prefer the canonical ATIF trajectory; live attempts use
+  // the polled raw event stream until ATIF finalizes.
+  const items = stepItems.length > 0 && !running ? stepItems : eventItems;
+  const visibleItems = items.filter((item) => {
+    if (filter === 'tools') return item.kind === 'tool';
+    if (filter === 'outputs') {
+      return item.kind === 'prompt' || item.kind === 'assistant' || item.kind === 'thinking';
+    }
+    return true;
+  });
+  const toolCount = items.filter((item) => item.kind === 'tool').length;
+  const outputCount = items.filter(
+    (item) => item.kind === 'prompt' || item.kind === 'assistant' || item.kind === 'thinking',
+  ).length;
 
   return (
-    <div className="stack-sm">
-      <section className="panel">
-        <div className="card-head">
-          <h2 className="card-title">执行过程</h2>
-          <div className="inline-actions">
-            {running ? (
-              <span className="live-indicator">
-                <span className="live-dot" aria-hidden="true" />
-                实时刷新中…
+    <div className="rd-stack">
+      <section className="rd-panel">
+        {running ? (
+          <div className="rd-live-banner">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="rd-spinner" style={{ width: 15, height: 15 }} aria-hidden="true" />
+              <span>
+                <strong>实时执行流</strong> · 正在接收 Agent 事件，页面每 2.5 秒自动刷新
               </span>
-            ) : (
-              <Badge tone="neutral">执行已结束</Badge>
-            )}
-            <span className="small muted mono">attempt {attemptId}</span>
-            <label className="small muted raw-toggle">
-              <input
-                type="checkbox"
-                checked={showRaw}
-                onChange={(event) => setShowRaw(event.target.checked)}
-              />
-              显示原始事件
-            </label>
+            </div>
+            <span className="xs mono muted">自动刷新中</span>
           </div>
+        ) : null}
+
+        <div className="rd-trace-toolbar">
+          <div className="rd-filter-group" role="group" aria-label="执行步骤筛选">
+            <button
+              type="button"
+              className={`rd-filter-pill${filter === 'all' ? ' is-active' : ''}`}
+              onClick={() => setFilter('all')}
+            >
+              全部
+            </button>
+            <button
+              type="button"
+              className={`rd-filter-pill${filter === 'tools' ? ' is-active' : ''}`}
+              onClick={() => setFilter('tools')}
+            >
+              仅工具调用 ({toolCount})
+            </button>
+            <button
+              type="button"
+              className={`rd-filter-pill${filter === 'outputs' ? ' is-active' : ''}`}
+              onClick={() => setFilter('outputs')}
+            >
+              仅对话输出 ({outputCount})
+            </button>
+          </div>
+          <label className="small muted rd-raw-toggle">
+            <input
+              type="checkbox"
+              checked={showRaw}
+              onChange={(event) => setShowRaw(event.target.checked)}
+            />
+            显示原始事件
+          </label>
         </div>
 
-        {!running && atifReason ? <Notice tone="warn">{atifReason}</Notice> : null}
-        {!running && atifError && !hasSteps && !hasItems ? (
+        {!running && atifReason && stepItems.length === 0 ? (
+          <Notice tone="warn">{atifReason}</Notice>
+        ) : null}
+        {!running && atifError && stepItems.length === 0 && eventItems.length === 0 ? (
           <ErrorNotice message={atifError} />
         ) : null}
 
-        {hasSteps ? (
-          <div className="exec-stream">
-            {steps.map((step, index) => (
-              <StepCard key={String(step.step_id ?? index)} step={step} index={index} />
+        {visibleItems.length > 0 ? (
+          <div className="rd-timeline">
+            {visibleItems.map((item, index) => (
+              <TraceItemView key={`${item.kind}-${item.key}-${index}`} item={item} />
             ))}
           </div>
-        ) : hasItems ? (
-          <div className="exec-stream">
-            {items.map((item) => (
-              <EventStreamItem key={item.key} item={item} />
-            ))}
-          </div>
-        ) : running ? (
-          atifStatus === 'loading' && events.length === 0 ? (
-            <LoadingState label="正在加载执行过程…" />
-          ) : (
-            <p className="small muted">正在接收执行事件…</p>
-          )
-        ) : !atifError ? (
+        ) : running || eventsLoading || atifStatus === 'loading' ? (
+          <LoadingState label="正在接收执行事件…" />
+        ) : (
           <EmptyState
             title="暂无执行过程"
             detail={
@@ -520,26 +952,27 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
                 : '该 Attempt 没有可用的轨迹或事件记录。'
             }
           />
-        ) : null}
+        )}
       </section>
 
       {showRaw ? (
-        <section className="panel" data-testid="raw-events">
-          <div className="card-head">
-            <h2 className="card-title">原始事件</h2>
+        <section className="rd-panel" data-testid="raw-events">
+          <div className="rd-panel-head">
+            <h2 className="rd-panel-title">原始事件</h2>
             <Badge tone="neutral">{events.length}</Badge>
+            <span className="small muted mono">attempt {attemptId}</span>
           </div>
           {events.length === 0 ? (
             <p className="small muted">
               {eventsError ? `事件读取失败：${eventsError}` : '暂无原始事件。'}
             </p>
           ) : (
-            <ul className="raw-events">
+            <ul className="rd-raw-events">
               {events.map((event, index) => (
-                <li key={`raw-${index}`} className="raw-event">
+                <li key={`raw-${index}`} className="rd-raw-event">
                   <details>
                     <summary>
-                      <span className="mono raw-event-kind">
+                      <span className="mono rd-raw-event-kind">
                         {eventKind(event) || `event ${index + 1}`}
                       </span>
                       {eventTimestamp(event) ? (

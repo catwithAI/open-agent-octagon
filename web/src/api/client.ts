@@ -1,13 +1,22 @@
 import type {
   AgentInfo,
   ArtifactFile,
+  ArtifactPreview,
+  ArtifactTree,
+  ArtifactTreeNode,
+  AttemptDetail,
   AttemptEvent,
+  AttemptExternalRefs,
+  AttemptScore,
   AttemptSummary,
+  AttemptTokenUsage,
   EnvMeta,
   EnvSummary,
   EvidenceBundle,
   Health,
   InputFile,
+  JudgeRun,
+  JudgeRunDimension,
   RunDetail,
   RunSpec,
   RunSummary,
@@ -543,6 +552,102 @@ export async function getRun(runId: string): Promise<RunDetail> {
   }
 }
 
+export function normalizeAttemptDetail(raw: unknown): AttemptDetail {
+  const record = asRecord(raw) ?? {};
+  const externalRefs = normalizeExternalRefs(record.external_refs);
+  const tokenUsage = asRecord(record.token_usage) ?? {};
+  const cost = asRecord(record.cost) ?? {};
+  const money = asRecord(record.money);
+  const estimate = asRecord(money?.estimate);
+  const scores: AttemptScore[] = asArray(record.scores)
+    .map((entry) => {
+      const score = asRecord(entry);
+      if (!score) return null;
+      return {
+        dimension: firstString(score.dimension, score.name, score.id, 'dimension'),
+        value: firstNumber(score.value, score.score) ?? 0,
+        detail: firstString(score.detail, score.reason, score.rationale),
+        scored_at: firstString(score.scored_at, score.scoredAt) || null,
+      };
+    })
+    .filter((score): score is AttemptScore => score !== null);
+
+  const model = firstString(record.model, record.model_used, '');
+  const modelUsed =
+    firstString(
+      externalRefs.model_used,
+      record.model_used,
+      record.model_used_name,
+    ) || null;
+  const costUsd = firstNumber(
+    cost.total_usd,
+    money?.audited_cost_usd,
+    money?.total_usd,
+    record.cost_usd,
+    record.cost_estimate,
+    estimate?.estimate_cost_usd,
+  );
+  const durationSeconds = firstNumber(record.duration_seconds);
+  const durationMs =
+    firstNumber(record.duration_ms) ??
+    (durationSeconds !== null ? durationSeconds * 1000 : null);
+
+  return {
+    id: firstString(record.id, record.attempt_id),
+    runId: firstString(record.run_id, record.runId),
+    taskId: firstString(record.task_id, record.taskId),
+    envName: firstString(record.env_name, record.envName),
+    agentName: firstString(record.agent_name, record.agent, record.agentName),
+    model,
+    modelUsed,
+    status: firstString(record.status, record.execution_status, 'unknown'),
+    currentStage:
+      firstString(record.current_stage, record.progress_message) || null,
+    scoreTotal: firstNumber(record.score_total, record.score),
+    durationMs,
+    costEstimate: firstNumber(record.cost_estimate),
+    costUsd,
+    errorCode: firstString(record.error_code, record.execution_error_code) || null,
+    errorMessage:
+      firstString(record.error_message, record.execution_error_message) || null,
+    failureKind: firstString(record.failure_kind, record.failureKind) || null,
+    scores,
+    externalRefs,
+    tokenUsage: tokenUsage as AttemptTokenUsage,
+    cost,
+    toolCallCount: firstNumber(record.tool_call_count) ?? 0,
+    thinkingCount: firstNumber(record.thinking_count) ?? 0,
+    eventCount: firstNumber(record.event_count) ?? 0,
+    modelIntegrity:
+      firstString(
+        record.model_integrity_status,
+        asRecord(record.model_integrity)?.status,
+      ) || null,
+  };
+}
+
+function normalizeExternalRefs(raw: unknown): AttemptExternalRefs {
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      return (asRecord(JSON.parse(raw)) ?? {}) as AttemptExternalRefs;
+    } catch {
+      return {};
+    }
+  }
+  return (asRecord(raw) ?? {}) as AttemptExternalRefs;
+}
+
+export async function getAttemptDetail(
+  runId: string,
+  attemptId: string,
+): Promise<AttemptDetail> {
+  return normalizeAttemptDetail(
+    await apiJson<unknown>(
+      `/api/runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(attemptId)}`,
+    ),
+  );
+}
+
 export async function createRun(spec: RunSpec): Promise<{ run_id: string }> {
   const payload = await apiJson<Record<string, unknown>>('/api/v1/runs', {
     method: 'POST',
@@ -616,6 +721,58 @@ export async function getAttemptEvents(
   );
 }
 
+export function normalizeJudgeRuns(raw: unknown): JudgeRun[] {
+  const record = asRecord(raw);
+  const items = asArray(record?.items ?? raw);
+  return items
+    .map((entry) => {
+      const item = asRecord(entry);
+      if (!item) return null;
+      const dimensions: JudgeRunDimension[] = asArray(item.dimensions)
+        .map((dimensionEntry) => {
+          const dimension = asRecord(dimensionEntry);
+          if (!dimension) return null;
+          return {
+            dimension: firstString(
+              dimension.dimension,
+              dimension.name,
+              dimension.id,
+              'dimension',
+            ),
+            value: firstNumber(dimension.value, dimension.score) ?? 0,
+            detail: firstString(
+              dimension.detail,
+              dimension.reason,
+              dimension.rationale,
+            ),
+          };
+        })
+        .filter((dimension): dimension is JudgeRunDimension => dimension !== null);
+      return {
+        id: firstString(item.id, item.judge_run_id),
+        scoreRevision: firstNumber(item.score_revision, item.revision),
+        scoreTotal: firstNumber(item.score_total, item.score) ?? 0,
+        status: firstString(item.status, 'completed'),
+        dimensions,
+        judgeModel: firstString(item.judge_model) || null,
+        rubricVersion: firstString(item.rubric_version) || null,
+        createdAt: firstString(item.created_at) || null,
+      };
+    })
+    .filter((run): run is JudgeRun => run !== null);
+}
+
+export async function getJudgeRuns(
+  runId: string,
+  attemptId: string,
+): Promise<JudgeRun[]> {
+  return normalizeJudgeRuns(
+    await apiJson<unknown>(
+      `/api/runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(attemptId)}/judge-runs`,
+    ),
+  );
+}
+
 export function getWire(runId: string, attemptId: string): Promise<unknown> {
   return apiJson<unknown>(
     `/api/runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(attemptId)}/wire`,
@@ -671,6 +828,162 @@ export function normalizeArtifacts(raw: unknown): ArtifactFile[] {
     }
   }
   return Array.from(files.values()).sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function normalizeArtifactFileEntry(
+  entry: unknown,
+  parent = '',
+): ArtifactFile | null {
+  const record = asRecord(entry);
+  if (!record) return null;
+  const rawName = firstString(record.name);
+  const rawPath = firstString(record.path);
+  const path = rawPath || (parent && rawName ? `${parent}/${rawName}` : rawName);
+  if (!path) return null;
+  return {
+    path,
+    name: rawName || path.split('/').pop() || path,
+    size: firstNumber(record.size) ?? 0,
+    type: firstString(record.type) || undefined,
+    mediaType: firstString(record.media_type, record.mediaType) || undefined,
+  };
+}
+
+function emptyArtifactNode(name = '', path = ''): ArtifactTreeNode {
+  return {
+    name,
+    path,
+    dirs: [],
+    files: [],
+    file_count: 0,
+    total_size: 0,
+  };
+}
+
+function finalizeArtifactNode(node: ArtifactTreeNode): void {
+  node.files.sort((left, right) => left.path.localeCompare(right.path));
+  node.dirs.sort((left, right) => left.name.localeCompare(right.name));
+  let fileCount = node.files.length;
+  let totalSize = node.files.reduce((sum, file) => sum + file.size, 0);
+  for (const child of node.dirs) {
+    finalizeArtifactNode(child);
+    fileCount += child.file_count;
+    totalSize += child.total_size;
+  }
+  node.file_count = fileCount;
+  node.total_size = totalSize;
+}
+
+function fillArtifactNode(
+  node: ArtifactTreeNode,
+  raw: Record<string, unknown>,
+  parentPath: string,
+): void {
+  const rawPath = firstString(raw.path);
+  const rawName = firstString(raw.name);
+  node.path = rawPath || parentPath;
+  node.name = rawName || node.path.split('/').pop() || '';
+  for (const fileEntry of asArray(raw.files)) {
+    const file = normalizeArtifactFileEntry(fileEntry, node.path);
+    if (file) node.files.push(file);
+  }
+  for (const dirEntry of asArray(raw.dirs)) {
+    const record = asRecord(dirEntry);
+    if (!record) continue;
+    const path =
+      firstString(record.path) ||
+      [node.path, firstString(record.name)].filter(Boolean).join('/');
+    const child = emptyArtifactNode(firstString(record.name), path);
+    fillArtifactNode(child, record, path);
+    node.dirs.push(child);
+  }
+}
+
+function flattenArtifactNode(
+  node: ArtifactTreeNode,
+  output: ArtifactFile[] = [],
+): ArtifactFile[] {
+  output.push(...node.files);
+  for (const child of node.dirs) flattenArtifactNode(child, output);
+  return output;
+}
+
+function addFlatArtifact(root: ArtifactTreeNode, file: ArtifactFile): void {
+  const parts = file.path.replace(/^\/+/, '').split('/').filter(Boolean);
+  if (parts.length === 0) return;
+  let node = root;
+  for (const part of parts.slice(0, -1)) {
+    const path = node.path ? `${node.path}/${part}` : part;
+    let child = node.dirs.find((candidate) => candidate.path === path);
+    if (!child) {
+      child = emptyArtifactNode(part, path);
+      node.dirs.push(child);
+    }
+    node = child;
+  }
+  node.files.push({ ...file, name: file.name || parts[parts.length - 1] });
+}
+
+/**
+ * Normalize both shapes the backend has used for `/artifacts`:
+ * a recursive `{dirs, files}` tree (current) and a flat file list (legacy).
+ * The UI renders the tree, while `files` gives cheap lookup and counts.
+ */
+export function normalizeArtifactTree(raw: unknown): ArtifactTree {
+  const record = asRecord(raw);
+  const root = emptyArtifactNode();
+
+  if (record && (Array.isArray(record.dirs) || Array.isArray(record.files))) {
+    fillArtifactNode(root, record, '');
+  } else {
+    const flat = Array.isArray(raw)
+      ? raw
+      : record?.path
+        ? [record]
+        : asArray(record?.files ?? record?.items ?? raw);
+    for (const entry of flat) {
+      const file = normalizeArtifactFileEntry(entry);
+      if (file) addFlatArtifact(root, file);
+    }
+  }
+
+  finalizeArtifactNode(root);
+  const files = flattenArtifactNode(root).sort((left, right) =>
+    left.path.localeCompare(right.path),
+  );
+  return {
+    root,
+    files,
+    fileCount: root.file_count,
+    totalSize: root.total_size,
+    truncated: record?.truncated === true,
+  };
+}
+
+export async function getArtifactTree(
+  runId: string,
+  attemptId: string,
+): Promise<ArtifactTree> {
+  return normalizeArtifactTree(
+    await apiJson<unknown>(
+      `/api/runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(attemptId)}/artifacts`,
+    ),
+  );
+}
+
+export async function getArtifactPreview(
+  runId: string,
+  attemptId: string,
+  path: string,
+): Promise<ArtifactPreview> {
+  return apiJson<ArtifactPreview>(
+    `/api/runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(
+      attemptId,
+    )}/artifact-previews/${path
+      .split('/')
+      .map((part) => encodeURIComponent(part))
+      .join('/')}`,
+  );
 }
 
 export async function getArtifacts(
