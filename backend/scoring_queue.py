@@ -1025,24 +1025,6 @@ async def execute_claimed_job(
                 attempt_id,
                 exc,
             )
-        # Collect derived Product Judge evidence only after the immutable
-        # snapshot was revalidated and the official score transaction committed.
-        try:
-            from .rubric_evolution.collector import record_evaluation_outcome_sync
-
-            await asyncio.to_thread(
-                record_evaluation_outcome_sync,
-                db_path=state.db_path,
-                attempt_id=attempt_id,
-                scores=outcome.scores,
-                evaluation_manifest=outcome.evaluation_manifest,
-                metadata={"source": "scoring_queue", "scoring_job_id": job_id},
-            )
-        except Exception:
-            logger.exception(
-                "rubric judge record collection failed after score commit attempt=%s",
-                attempt_id,
-            )
         now = _now_iso()
         with _open_sync(state.db_path) as conn:
             conn.execute(
