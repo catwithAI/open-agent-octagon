@@ -106,15 +106,28 @@ class OctagonSection(BaseModel):
         "metadata"
     )
     research_launch_stagger_ms: int = Field(default=300, ge=0, le=5000)
-    # Rubric Evolution is a production-derived loop but remains opt-in until an
-    # environment has a human-registered active Rubric and provider credentials.
-    rubric_evolution_enabled: bool = False
-    rubric_evolution_scan_interval_seconds: int = Field(default=300, ge=10, le=86400)
-    rubric_evolution_environment_threshold: int = Field(default=10, ge=1, le=10000)
-    rubric_evolution_cross_environment_threshold: int = Field(default=100, ge=1, le=100000)
-    rubric_evolution_process_threshold: int = Field(default=10, ge=1, le=10000)
-    rubric_evolution_association_threshold: int = Field(default=100, ge=1, le=100000)
-    rubric_evolution_overlap_ratio: float = Field(default=0.25, ge=0, le=0.5)
+    # DEPRECATED no-op (audit decision D1): `rubric_evolution` runtime hooks
+    # were detached from the main repository. These fields are kept only so
+    # legacy `octagon.yaml` files still parse; values have no runtime effect.
+    rubric_evolution_enabled: bool = Field(default=False, deprecated=True)
+    rubric_evolution_scan_interval_seconds: int = Field(
+        default=300, ge=10, le=86400, deprecated=True
+    )
+    rubric_evolution_environment_threshold: int = Field(
+        default=10, ge=1, le=10000, deprecated=True
+    )
+    rubric_evolution_cross_environment_threshold: int = Field(
+        default=100, ge=1, le=100000, deprecated=True
+    )
+    rubric_evolution_process_threshold: int = Field(
+        default=10, ge=1, le=10000, deprecated=True
+    )
+    rubric_evolution_association_threshold: int = Field(
+        default=100, ge=1, le=100000, deprecated=True
+    )
+    rubric_evolution_overlap_ratio: float = Field(
+        default=0.25, ge=0, le=0.5, deprecated=True
+    )
     # 磁盘护栏：可用空间低于该值就不再启动新 attempt。0 = 关闭。
     # 2026-09-18 的横评在第 336 个 attempt 处把盘写到 0 字节，之后连 stop 都
     # 失败（写状态也要落盘）；护栏的意义是永远不走到那一步。
