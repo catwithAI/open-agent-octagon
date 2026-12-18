@@ -1,0 +1,20 @@
+env: example-tool-use
+task_id: shopping_list
+probes:
+  - id: good_three_notes
+    expected_pass: true
+    expected_failed_dims: []
+    workspace_dir: good
+    description: "已知好产物：env DB 的 notes 表存入 milk / eggs / bread 共 3 条便签。"
+  - id: two_notes
+    expected_pass: false
+    expected_failed_dims:
+      - task_completion
+    workspace_dir: bad_two_notes
+    description: "已知坏产物：只存入 2 条便签（milk / eggs），未达到 3 条要求。"
+  - id: no_notes
+    expected_pass: false
+    expected_failed_dims:
+      - task_completion
+    workspace_dir: bad_no_notes
+    description: "已知坏产物：notes 表为空，便签数为 0。"
