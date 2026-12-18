@@ -573,7 +573,7 @@ def test_dockerfile_precreates_every_ephemeral_dir() -> None:
     这条把「Dockerfile 与配置默认值必须同步」变成测试，而不是注释里的约定。
     """
     dockerfile = (
-        Path(__file__).resolve().parent.parent / "docker" / "agent-runtime" / "Dockerfile"
+        Path(__file__).resolve().parents[2] / "docker" / "agent-runtime" / "Dockerfile"
     ).read_text(encoding="utf-8")
     defaults = Settings().sandbox.ephemeral_home_dirs
     assert defaults, "默认清单不该为空"
