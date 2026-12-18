@@ -15,7 +15,7 @@ from fastapi.routing import APIRouter
 from . import runtime_state
 from .adapters.blade_service import sync_blade_skills
 from .api import register_routes as register_frontend_routes
-from .config import Settings, load_settings
+from .config import Settings, is_legacy_api_enabled, load_settings
 from .db import open_db, reconcile_idempotency_sync, resolve_db_path
 from .env_attempt_server import register_routes as register_env_attempt_routes
 from .env_loader import EnvLoader
@@ -74,17 +74,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     `uv run uvicorn backend.main:create_app --factory --port 8100`
     """
     cfg = settings or load_settings()
-    from .skill_eval.api import register_routes as register_skill_eval_routes
-    from .skill_eval.run_api import register_routes as register_skill_run_routes
-    from .skill_eval.catalog import SkillCatalog
-    from .skill_eval.capabilities import Capabilities
-    from .skill_eval.packages import Limits
-    from .skill_eval.runs import RunService
+    legacy_api = is_legacy_api_enabled(cfg)
+    skill_service = None
+    skill_capabilities = None
+    skill_limits = None
+    if legacy_api:
+        from .skill_eval.api import register_routes as register_skill_eval_routes
+        from .skill_eval.run_api import register_routes as register_skill_run_routes
+        from .skill_eval.catalog import SkillCatalog
+        from .skill_eval.capabilities import Capabilities
+        from .skill_eval.packages import Limits
+        from .skill_eval.runs import RunService
 
-    skill_limits = Limits(**cfg.skill_eval.limits.model_dump())
-    skill_service = RunService(__import__("backend.config", fromlist=["resolve_skill_eval_db_path"]).resolve_skill_eval_db_path(cfg), cfg.octagon.data_path,
-        limits=skill_limits, input_max_bytes=cfg.skill_eval.input_max_bytes, text_edit_max_bytes=cfg.skill_eval.text_edit_max_bytes, settings=cfg)
-    skill_capabilities = Capabilities(cfg,service=skill_service)
+        skill_limits = Limits(**cfg.skill_eval.limits.model_dump())
+        skill_service = RunService(__import__("backend.config", fromlist=["resolve_skill_eval_db_path"]).resolve_skill_eval_db_path(cfg), cfg.octagon.data_path,
+            limits=skill_limits, input_max_bytes=cfg.skill_eval.input_max_bytes, text_edit_max_bytes=cfg.skill_eval.text_edit_max_bytes, settings=cfg)
+        skill_capabilities = Capabilities(cfg,service=skill_service)
 
 
     @asynccontextmanager
@@ -277,8 +282,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await open_proxy_client(app)
         skill_worker_task = None
         skill_runtime = None
-        skill_service.execution_available = False
-        if cfg.skill_eval.enabled and not display_only:
+        if skill_service is not None:
+            skill_service.execution_available = False
+        if legacy_api and skill_service is not None and cfg.skill_eval.enabled and not display_only:
             from .skill_eval.runtime import BladeSkillRuntime
             from .skill_eval.worker import Worker
             from .skill_eval.recovery import Recovery
@@ -529,14 +535,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # env attempt server 路由保持在根路径（agent 直接调用）
     register_env_attempt_routes(app)
-    # frontend API 路由挂到 /api
-    register_frontend_routes(app, prefix="/api")
-    register_research_routes(app)
-    register_decision_fork_routes(app)
+    # 核心执行与采集 API 路由挂到 /api（含 Wire 抓包与反代）
+    register_frontend_routes(app, prefix="/api", include_legacy=legacy_api)
     register_selfcheck_routes(app)
     register_verdict_routes(app)
-    register_skill_eval_routes(app,skill_service,SkillCatalog(cfg.skill_eval.catalog_roots,skill_limits),skill_capabilities)
-    register_skill_run_routes(app,skill_service,skill_capabilities)
+    if legacy_api:
+        register_research_routes(app)
+        register_decision_fork_routes(app)
+        if skill_service is not None and skill_capabilities is not None and skill_limits is not None:
+            register_skill_eval_routes(app,skill_service,SkillCatalog(cfg.skill_eval.catalog_roots,skill_limits),skill_capabilities)
+            register_skill_run_routes(app,skill_service,skill_capabilities)
 
     # 纯展示部署的只读边界。**最后安装**：FastAPI 的 http 中间件按
     # 后进先出执行，装在最后才能保证它先于业务路由拦下执行型写请求。

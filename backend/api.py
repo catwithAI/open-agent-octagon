@@ -1670,7 +1670,23 @@ async def _stream_run_events(
 # ---------- routes -------------------------------------------------------
 
 
-def build_router() -> APIRouter:
+_LEGACY_API_PATHS = frozenset(
+    {
+        "/rubrics",
+        "/evolution/contracts",
+        "/evolution/directional-candidates",
+        "/evolution/association-hypotheses",
+        "/evolution/cross-layer-summary",
+        "/rubric-evolution/batches",
+        "/rubric-evolution/candidates",
+        "/runs/{run_id}/comparisons",
+        "/runs/{run_id}/compare",
+        "/runs/{run_id}/attempts/{attempt_id}/attribute",
+    }
+)
+
+
+def build_router(*, include_legacy: bool = True) -> APIRouter:
     router = APIRouter(tags=["frontend"])
 
     @router.get("/agents")
@@ -2395,11 +2411,19 @@ def build_router() -> APIRouter:
                     await form.close()
         return {"files": saved}
 
+    if not include_legacy:
+        router.routes[:] = [
+            route
+            for route in router.routes
+            if getattr(route, "path", None) not in _LEGACY_API_PATHS
+        ]
     return router
 
 
-def register_routes(app: FastAPI, prefix: str = "") -> None:
-    app.include_router(build_router(), prefix=prefix)
+def register_routes(
+    app: FastAPI, prefix: str = "", *, include_legacy: bool = True
+) -> None:
+    app.include_router(build_router(include_legacy=include_legacy), prefix=prefix)
     from .wire.api import build_wire_router
     from .wire.proxy_api import build_proxy_router
 

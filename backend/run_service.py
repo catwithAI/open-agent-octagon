@@ -518,6 +518,7 @@ async def create_run_plan(
     *,
     settings: Any,
     create_key: str | None = None,
+    explicit_run_id: str | None = None,
     parent_refs: dict[str, Any] | None = None,
     input_override: FrozenRunInput | None = None,
     blade_models_loader: BladeModelsLoader | None = None,
@@ -540,7 +541,10 @@ async def create_run_plan(
 
     raw_plan, execution = _validate_and_build_job_plan(request, settings)
     job_plan = await _normalize_job_plan(settings, raw_plan, blade_models_loader)
-    run_id = _idempotent_run_id(create_key) if create_key else f"run_{uuid.uuid4().hex[:12]}"
+    run_id = (
+        explicit_run_id
+        or (_idempotent_run_id(create_key) if create_key else f"run_{uuid.uuid4().hex[:12]}")
+    )
     async with _acquire_create_lock(run_id):
         if create_key:
             request_hash = canonical_hash(request)

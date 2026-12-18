@@ -15,12 +15,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import sqlite3
 import uuid
 from pathlib import Path
 from typing import Any
 
 import yaml
-from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
 
 from . import runtime_state
 from .contracts import RUN_SPEC_SCHEMA_VERSION, RunSpec
@@ -583,6 +584,176 @@ def _create_fake_run(
     }
 
 
+def _list_v1_runs_sync(
+    db_path: Path, *, limit: int = 50, offset: int = 0
+) -> dict[str, Any]:
+    if not db_path.is_file():
+        return {"items": [], "total": 0}
+    with _open_sync(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        total_row = conn.execute("SELECT COUNT(*) FROM runs").fetchone()
+        total = int(total_row[0]) if total_row else 0
+        run_rows = conn.execute(
+            "SELECT id, task_id, env_name, status, created_at "
+            "FROM runs ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+        if not run_rows:
+            return {"items": [], "total": total}
+        run_ids = [r["id"] for r in run_rows]
+        placeholders = ",".join("?" for _ in run_ids)
+        attempt_rows = conn.execute(
+            f"SELECT id, run_id, task_id, env_name, agent_name, model, status, "
+            f"score_total, duration_ms, cost_estimate, created_at, ended_at "
+            f"FROM attempts WHERE run_id IN ({placeholders}) "
+            f"ORDER BY created_at ASC",
+            run_ids,
+        ).fetchall()
+    attempts_by_run: dict[str, list[dict[str, Any]]] = {rid: [] for rid in run_ids}
+    for row in attempt_rows:
+        attempts_by_run.setdefault(row["run_id"], []).append(dict(row))
+    items = []
+    for row in run_rows:
+        item = dict(row)
+        item["attempts"] = attempts_by_run.get(row["id"], [])
+        items.append(item)
+    return {"items": items, "total": total}
+
+
+def _get_v1_run_sync(db_path: Path, run_id: str) -> dict[str, Any] | None:
+    if not db_path.is_file():
+        return None
+    with _open_sync(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        run_row = conn.execute(
+            "SELECT id, task_id, env_name, status, created_at "
+            "FROM runs WHERE id=?",
+            (run_id,),
+        ).fetchone()
+        if run_row is None:
+            return None
+        attempt_rows = conn.execute(
+            "SELECT id, run_id, task_id, env_name, agent_name, model, status, "
+            "score_total, duration_ms, cost_estimate, created_at, ended_at "
+            "FROM attempts WHERE run_id=? ORDER BY created_at ASC",
+            (run_id,),
+        ).fetchall()
+    item = dict(run_row)
+    item["attempts"] = [dict(r) for r in attempt_rows]
+    return item
+
+
+def _run_exists_in_db(db_path: Path, run_id: str) -> bool:
+    if not db_path.is_file():
+        return False
+    with _open_sync(db_path) as conn:
+        row = conn.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone()
+    return row is not None
+
+
+async def _create_real_run(
+    spec: RunSpec,
+    *,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db_path: Path,
+) -> dict[str, Any]:
+    try:
+        state = runtime_state.get()
+    except RuntimeError as exc:
+        raise V1RunError(
+            501,
+            "agent_not_supported",
+            (
+                f"agent {spec.target.agent!r} requires an initialized kernel runtime; "
+                "only target.agent='fake' is supported without lifespan runtime_state"
+            ),
+        ) from exc
+
+    env = state.envs.get(spec.env_ref.name)
+    if env is None:
+        raise V1RunError(404, "env_not_found", f"env not found: {spec.env_ref.name}")
+
+    if await asyncio.to_thread(_run_exists_in_db, db_path, spec.run_id):
+        raise V1RunError(409, "run_id_conflict", f"run already exists: {spec.run_id}")
+
+    available_tasks = {t.id: t for t in (getattr(env, "tasks", None) or [])}
+    if spec.env_ref.task_ids:
+        missing = [tid for tid in spec.env_ref.task_ids if tid not in available_tasks]
+        if missing:
+            raise V1RunError(
+                404,
+                "task_not_found",
+                f"task not found in env: {', '.join(missing)}",
+            )
+        selected_task_id = spec.env_ref.task_ids[0]
+    else:
+        if not available_tasks:
+            raise V1RunError(400, "env_has_no_tasks", "env has no tasks to run")
+        selected_task_id = sorted(available_tasks)[0]
+
+    from .run_service import (
+        NormalizedRunRequest,
+        RunServiceError,
+        _dispatch_all,
+        _dispatch_serial,
+        create_run_plan,
+    )
+
+    agent = spec.target.agent
+    repeats = max(1, int(spec.budget.repeats or 1))
+    model = spec.target.model.strip() if spec.target.model else None
+    if repeats > 1:
+        service_request = NormalizedRunRequest(
+            env_name=spec.env_ref.name,
+            task_id=selected_task_id,
+            timeout_seconds=spec.budget.timeout_seconds,
+            timeout_seconds_explicit=True,
+            agents=[agent],
+            compare_mode="multi-model",
+            model=model,
+            models=[model] * repeats if model else None,
+            blade_model=model if agent == "blade-agent" else None,
+        )
+    else:
+        service_request = NormalizedRunRequest(
+            env_name=spec.env_ref.name,
+            task_id=selected_task_id,
+            timeout_seconds=spec.budget.timeout_seconds,
+            timeout_seconds_explicit=True,
+            agents=[agent],
+            compare_mode="multi-agent",
+            model=model,
+            blade_model=model if agent == "blade-agent" else None,
+        )
+
+    settings = getattr(request.app.state, "settings", None) or state.settings
+    try:
+        created = await create_run_plan(
+            service_request,
+            settings=settings,
+            explicit_run_id=spec.run_id,
+        )
+    except RunServiceError as exc:
+        raise V1RunError(
+            exc.status_code,
+            exc.code or "run_create_failed",
+            exc.detail,
+        ) from exc
+
+    if created.dispatch_jobs:
+        dispatcher = (
+            _dispatch_serial if created.execution == "serial" else _dispatch_all
+        )
+        background_tasks.add_task(dispatcher, created.run_id, created.dispatch_jobs)
+
+    return {
+        "run_id": created.run_id,
+        "attempt_ids": [str(a.get("attempt_id") or a.get("id")) for a in created.attempts],
+        "status": "running",
+    }
+
+
 def _create_run_sync(
     spec: RunSpec,
     *,
@@ -610,8 +781,8 @@ def _create_run_sync(
         501,
         "agent_not_supported",
         (
-            f"agent {agent!r} is not wired to POST /api/v1/runs yet; "
-            "only target.agent='fake' is supported by this kernel endpoint"
+            f"agent {agent!r} is not wired to sync fake intake; "
+            "use async create_v1_run with initialized runtime_state"
         ),
     )
 
@@ -624,17 +795,104 @@ def build_router(
 ) -> APIRouter:
     router = APIRouter(tags=["runs"])
 
+    @router.get("/v1/runs")
+    async def list_v1_runs(
+        request: Request, limit: int = 50, offset: int = 0
+    ) -> dict[str, Any]:
+        resolved_db, _resolved_data = _resolve_paths(request, data_path, db_path)
+        clamped_limit = max(1, min(limit, 500))
+        clamped_offset = max(0, offset)
+        return await asyncio.to_thread(
+            _list_v1_runs_sync,
+            resolved_db,
+            limit=clamped_limit,
+            offset=clamped_offset,
+        )
+
+    @router.get("/v1/runs/{run_id}")
+    async def get_v1_run(run_id: str, request: Request) -> dict[str, Any]:
+        resolved_db, _resolved_data = _resolve_paths(request, data_path, db_path)
+        run = await asyncio.to_thread(_get_v1_run_sync, resolved_db, run_id)
+        if run is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "run_not_found", "message": f"run not found: {run_id}"},
+            )
+        return run
+
+    @router.post("/v1/runs/{run_id}/stop")
+    async def stop_v1_run(run_id: str, request: Request) -> dict[str, Any]:
+        resolved_db, _resolved_data = _resolve_paths(request, data_path, db_path)
+        if not await asyncio.to_thread(_run_exists_in_db, resolved_db, run_id):
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "run_not_found", "message": f"run not found: {run_id}"},
+            )
+        from .convergence import (
+            cancel_attempts_for_runs,
+            cancel_dispatch_tasks,
+            kill_orphaned_agent_processes,
+        )
+        from .scoring_queue import cancel_scoring_for_runs
+
+        cancelled_tasks = 0
+        try:
+            cancelled_tasks = cancel_dispatch_tasks([run_id])
+        except RuntimeError:
+            cancelled_tasks = 0
+        killed_orphans = 0
+        try:
+            killed_orphans = await asyncio.to_thread(
+                kill_orphaned_agent_processes, resolved_db, [run_id]
+            )
+        except RuntimeError:
+            killed_orphans = 0
+        cancelled_scoring = 0
+        try:
+            cancelled_scoring = cancel_scoring_for_runs([run_id])
+        except Exception:  # noqa: BLE001
+            cancelled_scoring = 0
+        converged = await asyncio.to_thread(
+            cancel_attempts_for_runs, resolved_db, [run_id]
+        )
+        return {
+            "run_id": run_id,
+            "stopped": cancelled_tasks,
+            "cancelled_scoring_jobs": cancelled_scoring,
+            "killed_orphan_processes": killed_orphans,
+            "converged_attempts": converged,
+        }
+
     @router.post("/v1/runs", status_code=201)
-    async def create_v1_run(spec: RunSpec, request: Request) -> dict[str, Any]:
+    async def create_v1_run(
+        spec: RunSpec,
+        background_tasks: BackgroundTasks,
+        request: Request,
+    ) -> dict[str, Any]:
         resolved_db, resolved_data = _resolve_paths(request, data_path, db_path)
         envs_root = _resolve_envs_root(request, envs_path, resolved_data)
         try:
-            return await asyncio.to_thread(
-                _create_run_sync,
+            if spec.target.agent == "fake":
+                return await asyncio.to_thread(
+                    _create_fake_run,
+                    spec,
+                    db_path=resolved_db,
+                    data_path=resolved_data,
+                    envs_root=envs_root,
+                )
+            from .run_dispatch import KNOWN_AGENTS
+
+            if spec.target.agent not in KNOWN_AGENTS:
+                raise V1RunError(
+                    400,
+                    "unknown_agent",
+                    f"unknown agent: {spec.target.agent!r}, known: {KNOWN_AGENTS}",
+                )
+            return await _create_real_run(
                 spec,
+                request=request,
+                background_tasks=background_tasks,
                 db_path=resolved_db,
-                data_path=resolved_data,
-                envs_root=envs_root,
             )
         except V1RunError as exc:
             raise HTTPException(
