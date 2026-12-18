@@ -141,6 +141,7 @@ class OctagonSection(BaseModel):
 
 class BladeSection(BaseModel):
     base_url: str = "http://localhost:8020"
+    public_web_url: str | None = None
     api_key: SecretStr | None = None
     skills_path: Path = Path("/tmp/octagon/blade-skills")
     keep_blade_session: bool = False

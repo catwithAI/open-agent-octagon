@@ -1696,8 +1696,14 @@ def build_router(*, include_legacy: bool = True) -> APIRouter:
     @router.get("/blade/config")
     async def blade_config(request: Request) -> dict[str, Any]:
         cfg = request.app.state.settings.blade
+        public_web_url = (
+            cfg.public_web_url
+            or os.environ.get("BLADE_PUBLIC_WEB_URL")
+            or None
+        )
         return {
             "base_url": cfg.base_url,
+            "public_web_url": public_web_url,
             "skills_path": str(cfg.skills_path),
             "keep_blade_session": cfg.keep_blade_session,
             "api_key_set": cfg.api_key is not None,

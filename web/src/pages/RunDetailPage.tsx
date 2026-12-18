@@ -115,9 +115,21 @@ function tokenTotals(attempt: AttemptDetail | null): {
 function bladeSessionUrl(
   baseUrl: string | null | undefined,
   sessionId: string | null | undefined,
+  publicWebUrl?: string | null,
 ): string | null {
-  if (!baseUrl || !sessionId) return null;
-  return `${baseUrl.replace(/\/+$/, '')}/sessions/${encodeURIComponent(sessionId)}`;
+  if (!sessionId) return null;
+  const encoded = encodeURIComponent(sessionId);
+  if (publicWebUrl && publicWebUrl.trim()) {
+    return `${publicWebUrl.trim().replace(/\/+$/, '')}/chat/${encoded}`;
+  }
+  if (typeof window !== 'undefined' && /^octagon-/.test(window.location.hostname)) {
+    const derivedHost = window.location.hostname.replace(/^octagon-/, 'agent-');
+    return `https://${derivedHost}/chat/${encoded}`;
+  }
+  if (baseUrl && !baseUrl.includes('.svc.cluster.local')) {
+    return `${baseUrl.replace(/\/+$/, '')}/chat/${encoded}`;
+  }
+  return null;
 }
 
 function modelIntegrityLabel(value: string | null): string {
@@ -134,6 +146,7 @@ export function RunDetailPage() {
 
   const [run, setRun] = useState<RunDetail | null>(null);
   const [envs, setEnvs] = useState<EnvSummary[]>([]);
+  const [bladePublicWebUrl, setBladePublicWebUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [runError, setRunError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -210,6 +223,12 @@ export function RunDetailPage() {
   useEffect(() => {
     void getEnvs()
       .then(setEnvs)
+      .catch(() => undefined);
+    void fetch('/api/blade/config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { public_web_url?: string | null } | null) => {
+        if (data?.public_web_url) setBladePublicWebUrl(data.public_web_url);
+      })
       .catch(() => undefined);
   }, []);
 
@@ -348,7 +367,11 @@ export function RunDetailPage() {
   const thinkingCount = attempt?.thinkingCount ?? 0;
   const eventCount = attempt?.eventCount ?? 0;
   const baSessionId = attempt?.externalRefs?.blade_session_id ?? null;
-  const baUrl = bladeSessionUrl(attempt?.externalRefs?.blade_base_url, baSessionId);
+  const baUrl = bladeSessionUrl(
+    attempt?.externalRefs?.blade_base_url,
+    baSessionId,
+    bladePublicWebUrl,
+  );
   const replayCmd =
     verdict?.replay_cmd ??
     `octagon replay --attempt ${selectedAttemptId ?? '<attempt_id>'}`;
@@ -446,6 +469,17 @@ export function RunDetailPage() {
             <p className="rd-hero-summary">{summaryLine}</p>
           </div>
           <div className="rd-hero-right">
+            {baUrl ? (
+              <a
+                href={baUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-ghost btn-sm"
+                title={`在 Blade Agent 中打开会话 ${baSessionId ?? ''}`}
+              >
+                打开 BA 会话 ↗
+              </a>
+            ) : null}
             <button
               type="button"
               className="btn btn-ghost btn-sm"
