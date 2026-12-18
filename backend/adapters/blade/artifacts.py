@@ -75,6 +75,27 @@ def _agent_edited_paths(attempt_dir: Path) -> list[str]:
     return found
 
 
+def _safe_local_rel(raw: str) -> str | None:
+    """Normalize a workspace path into a safe relative path under download_root.
+
+    BA 2702's ``list_dir`` may return absolute sandbox paths such as
+    ``/root/智能助手工作空间/<session_id>/output.pptx``. Passing an absolute
+    path to ``download_root / rel`` in pathlib discards ``download_root`` and
+    attempts to stat/write ``/root/...`` directly (failing with EACCES under
+    non-root containers).
+    """
+    cleaned = raw.strip().replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    cleaned = cleaned.lstrip("/")
+    if not cleaned:
+        return None
+    parts = [part for part in cleaned.split("/") if part and part != "."]
+    if not parts or any(part == ".." for part in parts):
+        return None
+    return "/".join(parts)
+
+
 def _digest_bytes(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
@@ -283,67 +304,80 @@ async def recover_workspace_artifacts(
     # 逐个扫会变成 O(n²)，这里固化成 set）。
     priority_done = set(priority_downloaded)
 
-    # BFS 同时维护 (remote_dir, local_dir, depth)：
-    # blade-agent-kit 2702+ 的 list_dir 可能返回沙盒绝对路径
-    # （如 /root/智能助手工作空间/<session>/foo.pptx）。在 Python pathlib 中
-    # `download_root / "/root/..."` 会直接丢弃 download_root 导致写宿主机 /root
-    # 报 PermissionError。因此远端 API 调用用 remote_path，本地落盘一律用
-    # 严格相对的 local_rel。
     queue: list[tuple[str, str, int]] = [(".", "", 0)]
     seen_files = 0
     while queue:
-        dir_path, local_dir, depth = queue.pop(0)
+        remote_dir, local_dir, depth = queue.pop(0)
         try:
-            entries = await client.list_dir(session_id, dir_path)
+            entries = await client.list_dir(session_id, remote_dir)
         except Exception as exc:
-            errors.append(f"list {dir_path}: {exc}")
+            errors.append(f"list {remote_dir}: {exc}")
             continue
         for entry in entries:
-            name = Path(str(entry.name or "")).name
-            if not name or name in {".", ".."} or name.startswith("."):
-                continue
             remote_path = entry.path or (
-                name if dir_path == "." else f"{dir_path}/{name}"
+                entry.name if remote_dir == "." else f"{remote_dir}/{entry.name}"
             )
-            rel = name if not local_dir else f"{local_dir}/{name}"
+            entry_name = Path(entry.name).name if entry.name else Path(remote_path).name
+            if not entry_name:
+                continue
+            local_rel = _safe_local_rel(
+                f"{local_dir}/{entry_name}" if local_dir else entry_name
+            )
+            if not local_rel:
+                continue
             if entry.is_dir:
-                if name in _ARTIFACT_SKIP_DIRS:
+                if entry_name in _ARTIFACT_SKIP_DIRS or entry_name.startswith("."):
                     continue
                 if depth + 1 <= _ARTIFACT_MAX_DEPTH:
-                    queue.append((remote_path, rel, depth + 1))
+                    queue.append((remote_path, local_rel, depth + 1))
+                continue
+            if entry_name.startswith("."):
                 continue
             seen_files += 1
             if seen_files > _ARTIFACT_MAX_FILES:
                 truncated = True
                 break
-            listing.append({"path": rel})
-            target = download_root / rel
+            listing.append({"path": local_rel})
+            target = download_root / local_rel
             # 优先阶段已经拉到的不再重拉：BFS 是兜底，重复下载既浪费
             # 带宽，又可能用一个「候选前缀猜错」的版本覆盖掉优先阶段
             # 已经校验过内容的正确版本。
-            if rel in priority_done:
-                continue
-            if (
-                staging_dir is None
-                and target.exists()
-                and target.stat().st_size > 0
-                and rel not in overwrite_existing
-                and not overwrite_existing_files
-            ):
-                skipped_existing.append(rel)
+            if local_rel in priority_done:
                 continue
             try:
-                content = await client.download_file(session_id, remote_path)
-            except Exception as exc:
-                errors.append(f"download {rel}: {exc}")
+                already_exists = (
+                    staging_dir is None
+                    and target.exists()
+                    and target.stat().st_size > 0
+                    and local_rel not in overwrite_existing
+                    and not overwrite_existing_files
+                )
+            except OSError:
+                already_exists = False
+            if already_exists:
+                skipped_existing.append(local_rel)
+                continue
+            download_candidates = [remote_path]
+            if local_rel != remote_path:
+                download_candidates.append(local_rel)
+            content: bytes | None = None
+            last_exc: Exception | None = None
+            for candidate in download_candidates:
+                try:
+                    content = await client.download_file(session_id, candidate)
+                    break
+                except Exception as exc:
+                    last_exc = exc
+            if content is None:
+                errors.append(f"download {local_rel}: {last_exc}")
                 continue
             try:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
             except OSError as exc:
-                errors.append(f"write {rel}: {exc}")
+                errors.append(f"write {local_rel}: {exc}")
                 continue
-            downloaded.append(rel)
+            downloaded.append(local_rel)
         if truncated:
             break
 

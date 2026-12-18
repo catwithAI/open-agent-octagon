@@ -27,7 +27,7 @@ Repository = "https://github.com/catwithAI/open-agent-octagon"
 # blade-agent adapter 走 REST + Socket.IO。适配器是懒 import + cli_not_found 早退，
 # 缺此包不影响其余 agent，故设为可选依赖。
 blade = [
-    "blade-agent-kit==2612.0.0b41",
+    "blade-agent-kit==2702.0.0b6",
 ]
 # dsh（DeepSeek Harness）走 Python SDK，同样懒 import、可选。pin 精确版本——
 # dsh 是 developer preview，明示会有 breaking change。

@@ -118,15 +118,15 @@ wheels = [
 
 [[package]]
 name = "blade-agent-kit"
-version = "2612.0.0b41"
+version = "2702.0.0b6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "python-socketio", extra = ["asyncio-client"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/34/83/3a6707baea00889175d5215195d2c28229ff26b23c72f447fc80e9780fe7/blade_agent_kit-2612.0.0b41.tar.gz", hash = "sha256:e8bc3b67a5a93023492c0b22578010890fbaad6a861880917f0334b8be70771b", size = 39364, upload-time = "2026-10-21T07:34:34.52Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/96/9d/a34b1e79a443fd34687bbf4a377f097acbdaae04711dbceca32705fcc14b/blade_agent_kit-2702.0.0b6.tar.gz", hash = "sha256:814c101941bef8719e06b824b451941aeb1b7658720d306f5b5f233aac84c211", size = 59681, upload-time = "2026-12-17T16:02:59.046Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d2/85/c8d69b8ffc3d9689065082fef2c05b228888d1256155f21509dfb3222586/blade_agent_kit-2612.0.0b41-py3-none-any.whl", hash = "sha256:f9c3597f5d6e90b66b2ba0f7db849118fc6ecef538947440d874fea7a738827a", size = 23166, upload-time = "2026-10-21T07:34:33.079Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/00/e4c1b55811cd907ba7e4b884c923cf61001a8440f7df7e3dc8f3660bb4c4/blade_agent_kit-2702.0.0b6-py3-none-any.whl", hash = "sha256:7b095c9572fc9f02460ff4c12552023ad2ffd162b0548b0c26c998ff8f14b7d4", size = 24149, upload-time = "2026-12-17T16:02:57.505Z" },
 ]
 
 [[package]]
@@ -658,7 +658,7 @@ dsh = [
 [package.metadata]
 requires-dist = [
     { name = "aiosqlite", specifier = ">=0.20" },
-    { name = "blade-agent-kit", marker = "extra == 'blade'", specifier = "==2612.0.0b41" },
+    { name = "blade-agent-kit", marker = "extra == 'blade'", specifier = "==2702.0.0b6" },
     { name = "deepseek-harness-sdk", marker = "extra == 'dsh'", specifier = "==0.1.0rc6" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
