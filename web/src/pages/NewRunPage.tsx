@@ -15,6 +15,7 @@ import type { AgentInfo, EnvSummary, TaskSummary } from '../api/types';
 import { Badge } from '../components/Badges';
 import { CopyButton } from '../components/CopyButton';
 import { JsonView } from '../components/JsonView';
+import { ModelCombobox } from '../components/ModelCombobox';
 import { LoadingState, Notice } from '../components/StateMessage';
 import { prettyJson } from '../lib/format';
 import { buildRunSpec, createRunId } from '../lib/runSpec';
@@ -361,22 +362,18 @@ export function NewRunPage() {
                 ) : null}
               </label>
 
-              <label className="field" htmlFor="model">
-                <span className="field-label">模型</span>
-                <input
+              <div className="field">
+                <label className="field-label" htmlFor="model">
+                  模型
+                </label>
+                <ModelCombobox
                   id="model"
-                  className="input mono"
-                  list="model-suggestions"
                   value={model}
-                  placeholder="provider/model"
-                  onChange={(event) => setModel(event.target.value)}
+                  options={modelSuggestions}
+                  placeholder="选择或输入 provider/model"
+                  onChange={setModel}
                 />
-                <datalist id="model-suggestions">
-                  {modelSuggestions.map((suggestion) => (
-                    <option key={suggestion} value={suggestion} />
-                  ))}
-                </datalist>
-              </label>
+              </div>
             </div>
 
             <label className="field" htmlFor="policy-mode">
