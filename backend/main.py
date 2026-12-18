@@ -25,6 +25,7 @@ from .recovery import schedule_pending_blade_cleanup, schedule_startup_recovery
 from .research_api import register_routes as register_research_routes
 from .decision_fork import register_routes as register_decision_fork_routes
 from .selfcheck import register_routes as register_selfcheck_routes
+from .verdict import register_verdict_routes
 
 logger = logging.getLogger(__name__)
 
@@ -634,6 +635,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_research_routes(app)
     register_decision_fork_routes(app)
     register_selfcheck_routes(app)
+    register_verdict_routes(app)
     register_skill_eval_routes(app,skill_service,SkillCatalog(cfg.skill_eval.catalog_roots,skill_limits),skill_capabilities)
     register_skill_run_routes(app,skill_service,skill_capabilities)
 
