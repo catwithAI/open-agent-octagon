@@ -79,22 +79,22 @@ export function WireTab({ runId, attemptId, wireSummary }: WireTabProps) {
     <div className="stack-sm">
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">Wire summary</h2>
+          <h2 className="card-title">Wire 摘要</h2>
           <Badge tone={coverage === 'full' ? 'ok' : coverage === 'partial' ? 'warn' : 'neutral'}>
             {coverage}
           </Badge>
         </div>
         <div className="stats stats-3">
           <div className="stat">
-            <span className="stat-label">Claims checked</span>
+            <span className="stat-label">声明校验数</span>
             <span className="stat-value mono">{wireSummary?.claims_checked ?? 0}</span>
           </div>
           <div className="stat">
-            <span className="stat-label">Unverified claims</span>
+            <span className="stat-label">未验证声明</span>
             <span className="stat-value mono">{wireSummary?.unverified_claims ?? 0}</span>
           </div>
           <div className="stat">
-            <span className="stat-label">Security events</span>
+            <span className="stat-label">安全事件</span>
             <span className="stat-value mono">
               {wireSummary?.security_events?.length ?? 0}
             </span>
@@ -104,15 +104,15 @@ export function WireTab({ runId, attemptId, wireSummary }: WireTabProps) {
 
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">Captured requests</h2>
+          <h2 className="card-title">捕获的请求</h2>
           <Badge tone="neutral">{records.length}</Badge>
         </div>
-        {loading ? <LoadingState label="Loading wire records…" /> : null}
+        {loading ? <LoadingState label="正在加载 Wire 记录…" /> : null}
         {error ? <ErrorNotice message={error} /> : null}
         {!loading && !error && records.length === 0 ? (
           <EmptyState
-            title="No wire records"
-            detail="Wire capture is not available for this attempt."
+            title="暂无 Wire 记录"
+            detail="该 Attempt 没有可用的 Wire 抓包。"
           />
         ) : null}
         {records.length > 0 ? (
@@ -126,19 +126,19 @@ export function WireTab({ runId, attemptId, wireSummary }: WireTabProps) {
                 <li key={index} className="wire-record">
                   <details>
                     <summary>
-                      <span className="mono wire-name">{label || `Record ${index + 1}`}</span>
+                      <span className="mono wire-name">{label || `记录 ${index + 1}`}</span>
                       <span className="small muted mono">#{index + 1}</span>
                     </summary>
                     <div className="step-body">
                       {parts.request !== undefined ? (
                         <div className="step-block">
-                          <span className="prov-label">Request</span>
+                          <span className="prov-label">请求</span>
                           <JsonView value={parts.request} />
                         </div>
                       ) : null}
                       {parts.response !== undefined ? (
                         <div className="step-block">
-                          <span className="prov-label">Response</span>
+                          <span className="prov-label">响应</span>
                           <JsonView value={parts.response} />
                         </div>
                       ) : null}
@@ -156,15 +156,15 @@ export function WireTab({ runId, attemptId, wireSummary }: WireTabProps) {
 
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">Correlation trajectory</h2>
-          <Badge tone="neutral">{steps.length} steps</Badge>
+          <h2 className="card-title">关联轨迹</h2>
+          <Badge tone="neutral">{steps.length} 步</Badge>
         </div>
         {trajectory === null ? (
-          <p className="small muted">No trajectory loaded.</p>
+          <p className="small muted">暂无轨迹数据。</p>
         ) : (
           <details>
             <summary className="small muted">
-              Inspect raw wire trajectory JSON
+              查看原始 Wire 轨迹 JSON
             </summary>
             <JsonView value={trajectory} />
           </details>

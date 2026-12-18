@@ -16,10 +16,10 @@ import {
 type Filter = 'all' | 'running' | 'completed' | 'failed';
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'running', label: 'Running' },
-  { id: 'completed', label: 'Completed' },
-  { id: 'failed', label: 'Failed' },
+  { id: 'all', label: '全部' },
+  { id: 'running', label: '运行中' },
+  { id: 'completed', label: '已完成' },
+  { id: 'failed', label: '失败' },
 ];
 
 const COMPLETED = new Set(['completed', 'pass', 'passed', 'success', 'succeeded', 'done']);
@@ -112,38 +112,36 @@ export function RunsPage() {
     <div className="stack">
       <header className="page-head">
         <div>
-          <p className="eyebrow">Execution kernel</p>
-          <h1>Runs</h1>
-          <p className="page-sub">
-            Every execution, its evidence, and the verdict derived from it.
-          </p>
+          <p className="eyebrow">执行内核</p>
+          <h1>执行记录</h1>
+          <p className="page-sub">每一次执行、其证据链，以及由此得出的判决。</p>
         </div>
         <Link to="/new" className="btn btn-primary">
-          + New Run
+          + 新建执行
         </Link>
       </header>
 
-      <section className="stats" aria-label="Run summary">
+      <section className="stats" aria-label="执行概览">
         <div className="stat">
-          <span className="stat-label">Total Runs</span>
+          <span className="stat-label">总执行数</span>
           <span className="stat-value" data-testid="stat-total">
             {total}
           </span>
         </div>
         <div className="stat">
-          <span className="stat-label">Running</span>
+          <span className="stat-label">运行中</span>
           <span className="stat-value" data-testid="stat-running">
             {runningCount}
           </span>
         </div>
         <div className="stat">
-          <span className="stat-label">Agents Ready</span>
+          <span className="stat-label">就绪 Agent</span>
           <span className="stat-value" data-testid="stat-agents">
             {agentsReady}
           </span>
         </div>
         <div className="stat">
-          <span className="stat-label">Envs Loaded</span>
+          <span className="stat-label">已加载场景</span>
           <span className="stat-value" data-testid="stat-envs">
             {envsLoaded}
           </span>
@@ -154,7 +152,7 @@ export function RunsPage() {
 
       <section className="panel">
         <div className="toolbar">
-          <div className="pills" role="group" aria-label="Filter by status">
+          <div className="pills" role="group" aria-label="按状态筛选">
             {FILTERS.map((item) => (
               <button
                 key={item.id}
@@ -171,26 +169,26 @@ export function RunsPage() {
             className="input search"
             type="search"
             value={query}
-            placeholder="Filter by run, env, agent, model…"
-            aria-label="Search runs"
+            placeholder="搜索 Run ID、场景、Agent 或模型…"
+            aria-label="搜索执行记录"
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
 
         {loading ? (
-          <LoadingState label="Loading runs…" />
+          <LoadingState label="正在加载执行记录…" />
         ) : filtered.length === 0 ? (
           <EmptyState
-            title={runs.length === 0 ? 'No runs yet' : 'No matching runs'}
+            title={runs.length === 0 ? '暂无执行记录' : '没有匹配的执行记录'}
             detail={
               runs.length === 0
-                ? 'Start a deterministic smoke run with the fake agent, or point a real agent at a scenario.'
-                : 'Adjust the status filter or search query.'
+                ? '用 fake Agent 跑一次确定性冒烟测试，或让真实 Agent 指向某个场景。'
+                : '调整状态筛选或搜索关键词。'
             }
             action={
               runs.length === 0 ? (
                 <Link to="/new" className="btn btn-primary">
-                  + New Run
+                  + 新建执行
                 </Link>
               ) : null
             }
@@ -201,12 +199,12 @@ export function RunsPage() {
               <thead>
                 <tr>
                   <th>Run ID</th>
-                  <th>Env / Task</th>
-                  <th>Agent × Model</th>
-                  <th>Status</th>
-                  <th className="num">Attempts</th>
-                  <th>Duration / Cost</th>
-                  <th>Created</th>
+                  <th>场景 / 任务</th>
+                  <th>Agent × 模型</th>
+                  <th>状态</th>
+                  <th className="num">Attempt 数</th>
+                  <th>耗时 / 成本</th>
+                  <th>创建时间</th>
                 </tr>
               </thead>
               <tbody>
@@ -260,8 +258,7 @@ export function RunsPage() {
       </section>
 
       <p className="footnote">
-        Showing {filtered.length} of {total} runs · auto-refreshes every 3s while a run is
-        active
+        显示 {filtered.length} / {total} 条执行记录 · 有运行中的任务时每 3 秒自动刷新
       </p>
     </div>
   );

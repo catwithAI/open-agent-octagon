@@ -2,6 +2,7 @@ import type { Verdict } from '../../api/types';
 import { Badge } from '../Badges';
 import { EmptyState, ErrorNotice, LoadingState } from '../StateMessage';
 import {
+  checkStatusLabel,
   formatCost,
   formatDuration,
   statusTone,
@@ -30,13 +31,13 @@ function priorityTone(priority: string): 'block' | 'warn' | 'neutral' {
 }
 
 export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
-  if (loading && !verdict) return <LoadingState label="Deriving verdict…" />;
+  if (loading && !verdict) return <LoadingState label="正在生成判决…" />;
   if (error && !verdict) return <ErrorNotice message={error} />;
   if (!verdict) {
     return (
       <EmptyState
-        title="Verdict unavailable"
-        detail="No verdict has been derived for this attempt yet."
+        title="判决不可用"
+        detail="该 Attempt 尚未生成判决。"
       />
     );
   }
@@ -49,12 +50,12 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
 
   return (
     <div className="stack-sm">
-      <section className={`verdict-banner verdict-${tone}`} aria-label="Verdict decision">
+      <section className={`verdict-banner verdict-${tone}`} aria-label="判决结论">
         <div className="verdict-main">
           <span className="verdict-word" data-testid="verdict-decision">
             {verdictLabel(verdict.decision)}
           </span>
-          <p className="verdict-reason">{verdict.decision_reason || 'No decision reason recorded.'}</p>
+          <p className="verdict-reason">{verdict.decision_reason || '未记录判决理由。'}</p>
         </div>
         <div className="verdict-meta">
           <span className="small muted mono" title={verdict.verdict_id}>
@@ -66,21 +67,21 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
 
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">Hard Gates</h2>
+          <h2 className="card-title">L1/L2 硬门禁</h2>
           <Badge tone="neutral">{hardGates.length}</Badge>
         </div>
         {hardGates.length === 0 ? (
-          <p className="small muted">No hard gates were derived for this attempt.</p>
+          <p className="small muted">该 Attempt 未生成硬门禁。</p>
         ) : (
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
-                  <th>Gate</th>
-                  <th>Layer</th>
-                  <th>Status</th>
-                  <th>Probe</th>
-                  <th>Detail</th>
+                  <th>门禁</th>
+                  <th>层级</th>
+                  <th>状态</th>
+                  <th>探针认证</th>
+                  <th>详情</th>
                 </tr>
               </thead>
               <tbody>
@@ -91,13 +92,15 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
                       <Badge tone="neutral">{gate.layer}</Badge>
                     </td>
                     <td>
-                      <Badge tone={statusTone(gate.status)}>{gate.status}</Badge>
+                      <Badge tone={statusTone(gate.status)}>
+                        {checkStatusLabel(gate.status)}
+                      </Badge>
                     </td>
                     <td>
                       {gate.probe_certified ? (
-                        <Badge tone="ok">probe certified</Badge>
+                        <Badge tone="ok">probe_certified</Badge>
                       ) : (
-                        <Badge tone="neutral">uncertified</Badge>
+                        <Badge tone="neutral">未认证</Badge>
                       )}
                     </td>
                     <td className="small">{gate.detail ?? '—'}</td>
@@ -111,11 +114,11 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
 
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">Soft Findings</h2>
+          <h2 className="card-title">L3 软发现</h2>
           <Badge tone="neutral">{softFindings.length}</Badge>
         </div>
         {softFindings.length === 0 ? (
-          <p className="small muted">No soft findings.</p>
+          <p className="small muted">暂无软发现。</p>
         ) : (
           <ul className="finding-list">
             {softFindings.map((finding) => (
@@ -126,7 +129,7 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
                   <Badge tone="neutral">{finding.layer}</Badge>
                   {finding.score_hint !== null && finding.score_hint !== undefined ? (
                     <span className="small muted mono">
-                      hint {finding.score_hint.toFixed(2)}
+                      提示 {finding.score_hint.toFixed(2)}
                     </span>
                   ) : null}
                 </div>
@@ -139,11 +142,11 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
 
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">Requested Changes</h2>
+          <h2 className="card-title">改进建议</h2>
           <Badge tone="neutral">{requestedChanges.length}</Badge>
         </div>
         {requestedChanges.length === 0 ? (
-          <p className="small muted">No changes requested.</p>
+          <p className="small muted">无改进建议。</p>
         ) : (
           <div className="change-grid">
             {requestedChanges.map((change, index) => (
@@ -154,11 +157,11 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
                 </div>
                 <p className="small">{change.problem}</p>
                 <p className="small">
-                  <span className="muted">Request: </span>
+                  <span className="muted">要求：</span>
                   {change.request}
                 </p>
                 <p className="small">
-                  <span className="muted">Acceptance: </span>
+                  <span className="muted">验收信号：</span>
                   {change.acceptance_signal}
                 </p>
               </article>
@@ -170,24 +173,24 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
       {diff ? (
         <section className="panel">
           <div className="card-head">
-            <h2 className="card-title">Diff vs Baseline</h2>
+            <h2 className="card-title">基线对比</h2>
             <span className="small muted mono">{diff.baseline_verdict_id}</span>
           </div>
           <div className="change-grid">
             <div>
-              <span className="prov-label">Gate regressions</span>
+              <span className="prov-label">门禁回退</span>
               <p className="small">
                 {diff.gate_regressions && diff.gate_regressions.length > 0
                   ? diff.gate_regressions.join(', ')
-                  : 'none'}
+                  : '无'}
               </p>
             </div>
             <div>
-              <span className="prov-label">First divergence</span>
+              <span className="prov-label">首次分歧步骤</span>
               <p className="small mono">{diff.first_divergence_step ?? '—'}</p>
             </div>
             <div>
-              <span className="prov-label">Cost delta</span>
+              <span className="prov-label">成本变化</span>
               <p className="small mono">
                 {diff.cost_delta_usd !== null && diff.cost_delta_usd !== undefined
                   ? formatCost(diff.cost_delta_usd)
@@ -195,7 +198,7 @@ export function VerdictTab({ verdict, loading, error }: VerdictTabProps) {
               </p>
             </div>
             <div>
-              <span className="prov-label">Duration delta</span>
+              <span className="prov-label">耗时变化</span>
               <p className="small mono">
                 {diff.duration_delta_seconds !== null &&
                 diff.duration_delta_seconds !== undefined

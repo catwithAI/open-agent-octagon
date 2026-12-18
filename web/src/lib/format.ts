@@ -54,15 +54,58 @@ export function statusTone(status: string): Tone {
   return 'neutral';
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  running: '运行中',
+  in_progress: '运行中',
+  pending: '排队中',
+  queued: '排队中',
+  dispatched: '排队中',
+  starting: '排队中',
+  scoring: '评分中',
+  completed: '已完成',
+  done: '已完成',
+  success: '已完成',
+  succeeded: '已完成',
+  verified: '已完成',
+  ok: '已完成',
+  pass: '已完成',
+  passed: '已完成',
+  warn: '警告',
+  warning: '警告',
+  degraded: '降级',
+  partial: '部分完成',
+  failed: '失败',
+  failure: '失败',
+  fail: '失败',
+  error: '失败',
+  timeout: '超时',
+  timed_out: '超时',
+  cancelled: '已取消',
+  canceled: '已取消',
+  block: '已阻断',
+  blocked: '已阻断',
+  infra_error: '基础设施错误',
+  unknown: '未知',
+};
+
 export function statusLabel(status: string): string {
   const normalized = normalizeStatus(status);
-  if (!normalized) return 'Unknown';
-  if (normalized === 'infra_error') return 'Infra error';
-  if (normalized === 'in_progress') return 'In progress';
-  return normalized
-    .split('_')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
+  if (!normalized) return '未知';
+  return STATUS_LABELS[normalized] ?? normalized;
+}
+
+/** Hard-gate / probe status wording, distinct from run status wording. */
+export function checkStatusLabel(status: string): string {
+  const normalized = normalizeStatus(status);
+  if (normalized === 'pass' || normalized === 'passed' || normalized === 'ok') {
+    return '通过';
+  }
+  if (normalized === 'fail' || normalized === 'failed' || normalized === 'error') {
+    return '失败';
+  }
+  if (normalized === 'warn' || normalized === 'warning') return '警告';
+  if (normalized === 'skip' || normalized === 'skipped') return '跳过';
+  return statusLabel(status);
 }
 
 export function verdictLabel(decision: string | undefined | null): string {

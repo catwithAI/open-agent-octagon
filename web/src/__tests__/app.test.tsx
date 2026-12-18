@@ -4,6 +4,40 @@ import '@testing-library/jest-dom/vitest';
 import { MemoryRouter } from 'react-router-dom';
 import App from '../App';
 
+/**
+ * Node 25 ships an experimental `localStorage` global without the Web Storage
+ * methods, and it shadows jsdom's implementation inside the test window.
+ * Install a small in-memory shim so the theme preference can be exercised.
+ */
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? (store.get(key) as string) : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
+  };
+}
+
+Object.defineProperty(window, 'localStorage', {
+  configurable: true,
+  value: createMemoryStorage(),
+});
+
 interface MockResponse {
   status?: number;
   body?: unknown;
@@ -142,10 +176,12 @@ const passVerdict = {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  window.localStorage.clear();
+  delete document.documentElement.dataset.theme;
 });
 
-describe('Octagon Kernel console', () => {
-  it('navigates between Runs, Envs and New Run', async () => {
+describe('Octagon 执行内核控制台', () => {
+  it('navigates between 执行记录, 场景目录 and 新建执行', async () => {
     installFetch({
       '/api/healthz': ok(health),
       '/api/agents': ok([]),
@@ -157,15 +193,15 @@ describe('Octagon Kernel console', () => {
 
     renderAt('/');
 
-    expect(await screen.findByRole('heading', { name: 'Runs' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('link', { name: 'Envs' }));
-    expect(await screen.findByRole('heading', { name: 'Envs' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '执行记录' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: '场景目录' }));
+    expect(await screen.findByRole('heading', { name: '场景目录' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('link', { name: '+ New Run' }));
-    expect(await screen.findByRole('heading', { name: 'New Run' })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('link', { name: '+ 新建执行' })[0]);
+    expect(await screen.findByRole('heading', { name: '新建执行' })).toBeInTheDocument();
   });
 
-  it('marks the kernel read-only and disables New Run when display_only is set', async () => {
+  it('marks the kernel read-only and disables 新建执行 when display_only is set', async () => {
     installFetch({
       '/api/healthz': ok({ ok: true, display_only: true }),
       '/api/agents': ok([]),
@@ -175,8 +211,8 @@ describe('Octagon Kernel console', () => {
 
     renderAt('/');
 
-    expect(await screen.findByText('Read-only')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '+ New Run' })).toBeDisabled();
+    expect(await screen.findByText('只读模式')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ 新建执行' })).toBeDisabled();
   });
 
   it('renders run summaries and filters the run table', async () => {
@@ -239,20 +275,24 @@ describe('Octagon Kernel console', () => {
     expect(screen.getByTestId('stat-agents')).toHaveTextContent('2');
     expect(screen.getByTestId('stat-envs')).toHaveTextContent('2');
 
+    expect(screen.getByText('总执行数')).toBeInTheDocument();
+    expect(screen.getByText('就绪 Agent')).toBeInTheDocument();
+    expect(screen.getByText('已加载场景')).toBeInTheDocument();
+
     const row = screen.getByRole('link', { name: 'run_abc' }).closest('tr');
     expect(row).not.toBeNull();
     expect(row).toHaveTextContent('demo-env');
     expect(row).toHaveTextContent('fake × fake/model');
-    expect(row).toHaveTextContent('Completed');
+    expect(row).toHaveTextContent('已完成');
     expect(row).toHaveTextContent('3.5s');
     expect(row).toHaveTextContent('$0.0120');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Completed' }));
+    fireEvent.click(screen.getByRole('button', { name: '已完成' }));
     expect(screen.queryByText('run_def')).not.toBeInTheDocument();
     expect(screen.getByText('run_abc')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'All' }));
-    fireEvent.change(screen.getByLabelText('Search runs'), {
+    fireEvent.click(screen.getByRole('button', { name: '全部' }));
+    fireEvent.change(screen.getByLabelText('搜索执行记录'), {
       target: { value: 'run_def' },
     });
     expect(screen.queryByText('run_abc')).not.toBeInTheDocument();
@@ -321,12 +361,25 @@ describe('Octagon Kernel console', () => {
     expect(preview.textContent).toContain('"task_ids"');
     expect(preview.textContent).toContain('"caller": "octagon-console"');
 
-    fireEvent.change(screen.getByLabelText('Agent'), {
+    expect(screen.getByText('场景与任务')).toBeInTheDocument();
+    expect(screen.getByText('目标 Agent 与模型')).toBeInTheDocument();
+    expect(screen.getByText('预算与策略')).toBeInTheDocument();
+    expect(screen.getByText('挂载资产（可选）')).toBeInTheDocument();
+    expect(screen.getByText('RunSpec v1 实时预览')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('目标 Agent'), {
       target: { value: 'claude-code' },
     });
-    expect(screen.getByLabelText('Model')).toHaveValue('claude-x');
+    expect(screen.getByLabelText('模型')).toHaveValue('claude-x');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+    expect(
+      screen.getByRole('option', { name: '评测全权限 (eval_unrestricted)' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('option', { name: '生产最小权限 (prod_sandbox)' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '发起执行' }));
 
     await waitFor(() => {
       expect(
@@ -379,11 +432,15 @@ describe('Octagon Kernel console', () => {
       expect(screen.getByTestId('verdict-decision')).toHaveTextContent('PASS'),
     );
     expect(screen.getByText('L1.schema')).toBeInTheDocument();
-    expect(screen.getByText('probe certified')).toBeInTheDocument();
-    expect(screen.getByText(/Copy replay_cmd/)).toBeInTheDocument();
+    expect(screen.getByText('L1/L2 硬门禁')).toBeInTheDocument();
+    expect(screen.getByText('L3 软发现')).toBeInTheDocument();
+    expect(screen.getByText('改进建议')).toBeInTheDocument();
+    expect(screen.getByText('probe_certified')).toBeInTheDocument();
+    expect(screen.getByText(/复制复现命令/)).toBeInTheDocument();
     expect(screen.getByText('full')).toBeInTheDocument();
+    expect(screen.getByText('← 返回执行记录')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Contracts' }));
+    fireEvent.click(screen.getByRole('tab', { name: '契约原文 (JSON)' }));
 
     const evidenceJson = await screen.findByTestId('evidence-json');
     const verdictJson = screen.getByTestId('verdict-json');
@@ -432,16 +489,68 @@ describe('Octagon Kernel console', () => {
     expect(screen.getByText(/quality/)).toBeInTheDocument();
     expect(screen.getByText('60')).toBeInTheDocument();
     expect(screen.getByText('docker must be running')).toBeInTheDocument();
+    expect(screen.getByText('1 个任务')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /demo/i }));
 
     expect(await screen.findByText('task_a')).toBeInTheDocument();
+    expect(screen.getByText('任务列表')).toBeInTheDocument();
+    expect(screen.getByText('输入物料')).toBeInTheDocument();
+    expect(screen.getByText('meta.yaml 原文')).toBeInTheDocument();
     expect(screen.getByText(/pass_threshold: 80/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /notes.md/ }));
     expect(await screen.findByText('hello input')).toBeInTheDocument();
 
-    const runLink = screen.getAllByRole('link', { name: /Run Scenario/ })[0];
+    const runLink = screen.getAllByRole('link', { name: /使用此场景发起执行/ })[0];
     expect(runLink).toHaveAttribute('href', '/new?env=demo');
+  });
+
+  it('switches between light and dark themes and persists the choice', async () => {
+    installFetch({
+      '/api/healthz': ok(health),
+      '/api/agents': ok([]),
+      '/api/envs': ok([]),
+      '/api/v1/runs?limit=50&offset=0': ok(emptyRuns),
+    });
+
+    renderAt('/');
+
+    await screen.findByRole('heading', { name: '执行记录' });
+
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('octagon-theme')).toBeNull();
+
+    const toggle = screen.getByRole('button', { name: '切换明暗主题' });
+    expect(toggle).toHaveTextContent('深色');
+
+    fireEvent.click(toggle);
+
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(window.localStorage.getItem('octagon-theme')).toBe('dark');
+    expect(screen.getByRole('button', { name: '切换明暗主题' })).toHaveTextContent('浅色');
+
+    fireEvent.click(screen.getByRole('button', { name: '切换明暗主题' }));
+
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('octagon-theme')).toBe('light');
+  });
+
+  it('restores the persisted theme on mount', async () => {
+    window.localStorage.setItem('octagon-theme', 'dark');
+
+    installFetch({
+      '/api/healthz': ok(health),
+      '/api/agents': ok([]),
+      '/api/envs': ok([]),
+      '/api/v1/runs?limit=50&offset=0': ok(emptyRuns),
+    });
+
+    renderAt('/');
+
+    await screen.findByRole('heading', { name: '执行记录' });
+
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(screen.getByRole('button', { name: '切换明暗主题' })).toHaveTextContent('浅色');
   });
 });

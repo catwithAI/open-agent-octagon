@@ -31,11 +31,11 @@ function ContractPanel({
           <h2 className="card-title">{title}</h2>
           <span className="small muted mono">{schema}</span>
         </div>
-        {value ? <CopyButton text={prettyJson(value)} label="Copy JSON" /> : null}
+        {value ? <CopyButton text={prettyJson(value)} label="复制 JSON" copiedLabel="已复制" /> : null}
       </div>
       {error ? <ErrorNotice message={error} /> : null}
       {!error && !value ? (
-        <EmptyState title={`${title} unavailable`} detail="No contract payload was returned." />
+        <EmptyState title={`${title} 不可用`} detail="未返回契约载荷。" />
       ) : null}
       {value ? <JsonView value={value} testId={testId} /> : null}
     </section>

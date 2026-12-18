@@ -36,66 +36,73 @@ export function ProvenanceStrip({ evidence, verdict, attempt }: ProvenanceStripP
   const costUsd = evidence?.cost?.total_usd ?? attempt?.costUsd ?? null;
 
   return (
-    <section className="provenance" aria-label="Attempt provenance">
+    <section className="provenance" aria-label="Attempt 溯源信息">
       <div className="prov-item">
-        <span className="prov-label">Agent</span>
+        <span className="prov-label">Agent / 版本</span>
         <span className="prov-value">{agent || '—'}</span>
         <span className="small muted mono">
-          {cliVersion ? `CLI ${cliVersion}` : 'CLI version not recorded'}
+          {cliVersion ? `CLI ${cliVersion}` : 'CLI 版本未记录'}
         </span>
       </div>
 
       <div className="prov-item">
-        <span className="prov-label">Model</span>
-        <span className="prov-value mono" title={`Declared: ${declared}`}>
+        <span className="prov-label">声明 / 实测模型</span>
+        <span className="prov-value mono" title={`声明：${declared}`}>
           {declared || '—'}
         </span>
         <span className="prov-row">
           <IntegrityBadge state={integrity} />
           {verified ? (
             <span className="small muted mono" title={verified}>
-              verified {shortHash(verified, 18)}
+              实测 {shortHash(verified, 18)}
             </span>
           ) : (
-            <span className="small muted">not observed</span>
+            <span className="small muted">未观测</span>
           )}
         </span>
       </div>
 
       <div className="prov-item">
-        <span className="prov-label">Env hash</span>
+        <span className="prov-label">场景 / 任务哈希</span>
         <span className="prov-value mono" title={provenance.env_dir_hash ?? ''}>
           {shortHash(provenance.env_dir_hash, 16)}
         </span>
         <span className="small muted mono" title={provenance.task_hash ?? ''}>
-          task {shortHash(provenance.task_hash, 16)}
+          任务 {shortHash(provenance.task_hash, 16)}
         </span>
       </div>
 
       <div className="prov-item">
-        <span className="prov-label">Wire coverage</span>
+        <span className="prov-label">Wire 覆盖度</span>
         <span className="prov-value">
           <Badge tone={wireTone(wire?.coverage)}>{wire?.coverage ?? 'none'}</Badge>
         </span>
         <span className="small muted">
-          {wire ? `${wire.claims_checked} claims · ${wire.unverified_claims} unverified` : 'no summary'}
+          {wire
+            ? `${wire.claims_checked} 个声明 · ${wire.unverified_claims} 个未验证`
+            : '无摘要'}
         </span>
       </div>
 
       <div className="prov-item">
-        <span className="prov-label">Settled cost</span>
+        <span className="prov-label">结算成本 / 耗时</span>
         <span className="prov-value mono">{formatCost(costUsd)}</span>
         <span className="small muted mono">
-          {formatDuration(durationMs)} · {evidence?.cost?.source ?? 'local estimate'}
+          {formatDuration(durationMs)} · {evidence?.cost?.source ?? '本地估算'}
         </span>
       </div>
 
       <div className="prov-item prov-replay">
-        <span className="prov-label">Replay</span>
+        <span className="prov-label">复现命令 (replay_cmd)</span>
         <span className="prov-value mono truncate" title={replayCmd}>
           {replayCmd}
         </span>
-        <CopyButton text={replayCmd} label="Copy replay_cmd" title="Copy replay command" />
+        <CopyButton
+          text={replayCmd}
+          label="复制复现命令"
+          copiedLabel="已复制"
+          title="复制复现命令"
+        />
       </div>
     </section>
   );

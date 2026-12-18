@@ -21,11 +21,11 @@ import { isRunningStatus } from '../lib/format';
 type TabId = 'verdict' | 'trace' | 'wire' | 'artifacts' | 'contracts';
 
 const TABS: Array<{ id: TabId; label: string }> = [
-  { id: 'verdict', label: 'Verdict' },
-  { id: 'trace', label: 'Trace & Live' },
-  { id: 'wire', label: 'Wire' },
-  { id: 'artifacts', label: 'Artifacts' },
-  { id: 'contracts', label: 'Contracts' },
+  { id: 'verdict', label: '判决书 (Verdict)' },
+  { id: 'trace', label: '轨迹与实时流' },
+  { id: 'wire', label: 'Wire 抓包' },
+  { id: 'artifacts', label: '产物文件' },
+  { id: 'contracts', label: '契约原文 (JSON)' },
 ];
 
 export function RunDetailPage() {
@@ -143,18 +143,18 @@ export function RunDetailPage() {
   };
 
   if (loading && !run) {
-    return <LoadingState label="Loading run…" />;
+    return <LoadingState label="正在加载执行…" />;
   }
 
   return (
     <div className="stack">
       <Link to="/" className="small muted">
-        ← Back to Runs
+        ← 返回执行记录
       </Link>
 
       <header className="page-head detail-head">
         <div>
-          <p className="eyebrow">Run inspector</p>
+          <p className="eyebrow">执行详情</p>
           <h1 className="mono run-title">{run?.id ?? runId}</h1>
           <p className="page-sub">
             {run?.envName || '—'}
@@ -170,7 +170,7 @@ export function RunDetailPage() {
               onClick={() => void stop()}
               disabled={stopping}
             >
-              {stopping ? 'Stopping…' : 'Stop run'}
+              {stopping ? '正在停止…' : '停止运行'}
             </button>
           ) : null}
         </div>
@@ -180,7 +180,7 @@ export function RunDetailPage() {
       {stopError ? <ErrorNotice message={stopError} /> : null}
 
       {attempts.length > 1 ? (
-        <nav className="attempt-pills" aria-label="Attempt selector">
+        <nav className="attempt-pills" aria-label="选择 Attempt">
           {attempts.map((attempt, index) => (
             <button
               key={attempt.id}
@@ -209,7 +209,7 @@ export function RunDetailPage() {
         <ProvenanceStrip evidence={evidence} verdict={verdict} attempt={selectedAttempt} />
       ) : null}
 
-      <div className="tabs" role="tablist" aria-label="Attempt inspection">
+      <div className="tabs" role="tablist" aria-label="Attempt 详情">
         {TABS.map((item) => (
           <button
             key={item.id}
@@ -243,7 +243,7 @@ export function RunDetailPage() {
               attemptStatus={attemptStatus}
             />
           ) : (
-            <EmptyState title="No attempt" detail="This run has no attempts to inspect." />
+            <EmptyState title="暂无 Attempt" detail="该执行暂无可查看的 Attempt。" />
           )
         ) : null}
 
@@ -255,7 +255,7 @@ export function RunDetailPage() {
               wireSummary={evidence?.evidence?.wire_summary ?? evidence?.wire_summary}
             />
           ) : (
-            <EmptyState title="No attempt" detail="This run has no attempts to inspect." />
+            <EmptyState title="暂无 Attempt" detail="该执行暂无可查看的 Attempt。" />
           )
         ) : null}
 
@@ -263,7 +263,7 @@ export function RunDetailPage() {
           selectedAttemptId ? (
             <ArtifactsTab runId={runId} attemptId={selectedAttemptId} />
           ) : (
-            <EmptyState title="No attempt" detail="This run has no attempts to inspect." />
+            <EmptyState title="暂无 Attempt" detail="该执行暂无可查看的 Attempt。" />
           )
         ) : null}
 

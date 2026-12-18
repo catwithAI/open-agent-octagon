@@ -131,32 +131,32 @@ export function EnvsPage() {
     <div className="stack">
       <header className="page-head">
         <div>
-          <p className="eyebrow">Scenario catalog</p>
-          <h1>Envs</h1>
+          <p className="eyebrow">场景目录</p>
+          <h1>场景目录</h1>
           <p className="page-sub">
-            Environments loaded by this kernel, with scoring dimensions and task inputs.
+            当前内核已加载的场景，包含评分维度与任务输入物料。
           </p>
         </div>
         <div className="inline-actions">
-          <Badge tone="neutral">{envs.length} scenarios</Badge>
+          <Badge tone="neutral">{envs.length} 个场景</Badge>
           <input
             className="input search"
             type="search"
             value={query}
-            placeholder="Filter scenarios…"
-            aria-label="Search environments"
+            placeholder="筛选场景…"
+            aria-label="搜索场景"
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
       </header>
 
-      {loading ? <LoadingState label="Loading environments…" /> : null}
+      {loading ? <LoadingState label="正在加载场景…" /> : null}
       {error ? <ErrorNotice message={error} onRetry={load} /> : null}
 
       {!loading && !error && envs.length === 0 ? (
         <EmptyState
-          title="No environments loaded"
-          detail="Point the kernel at an envs directory and restart it."
+          title="尚未加载任何场景"
+          detail="请把内核指向一个场景目录后重启。"
         />
       ) : null}
 
@@ -185,15 +185,15 @@ export function EnvsPage() {
                   <div className="inline-actions">
                     {env.category ? <Badge tone="neutral">{env.category}</Badge> : null}
                     {env.multi_turn ? <Badge tone="neutral">multi-turn</Badge> : null}
-                    {!env.available ? <Badge tone="block">unavailable</Badge> : null}
+                    {!env.available ? <Badge tone="block">不可用</Badge> : null}
                   </div>
                 </div>
-                <p className="env-desc">{env.description || 'No description.'}</p>
+                <p className="env-desc">{env.description || '暂无描述。'}</p>
                 <div className="env-facts">
-                  <span>{env.task_count} tasks</span>
-                  <span>{env.tool_count} tools</span>
+                  <span>{env.task_count} 个任务</span>
+                  <span>{env.tool_count} 个工具</span>
                   {env.pass_threshold !== null ? (
-                    <span>pass ≥ {env.pass_threshold}</span>
+                    <span>通过线 ≥ {env.pass_threshold}</span>
                   ) : null}
                 </div>
                 {env.dimensions.length > 0 ? (
@@ -221,17 +221,17 @@ export function EnvsPage() {
               </div>
               <div className="env-card-foot">
                 <span className="small muted">
-                  {selectedName === env.name ? 'Hide details' : 'Click to inspect'}
+                  {selectedName === env.name ? '收起详情' : '点击查看'}
                 </span>
                 {env.available ? (
                   <Link
                     to={`/new?env=${encodeURIComponent(env.name)}`}
                     className="btn btn-ghost btn-sm"
                   >
-                    Run Scenario →
+                    使用此场景发起执行 →
                   </Link>
                 ) : (
-                  <span className="small muted">Run disabled</span>
+                  <span className="small muted">已禁用执行</span>
                 )}
               </div>
             </article>
@@ -240,15 +240,15 @@ export function EnvsPage() {
       ) : null}
 
       {!loading && !error && envs.length > 0 && filtered.length === 0 ? (
-        <EmptyState title="No matching scenarios" detail="Adjust the search query." />
+        <EmptyState title="没有匹配的场景" detail="调整搜索关键词试试。" />
       ) : null}
 
       {selectedName ? (
-        <section className="panel env-detail" aria-label={`${selectedName} details`}>
+        <section className="panel env-detail" aria-label={`${selectedName} 详情`}>
           <div className="card-head">
             <div>
               <h2 className="card-title mono">{selectedName}</h2>
-              <span className="small muted">tasks · inputs · meta.yaml</span>
+              <span className="small muted">任务 · 输入物料 · meta.yaml</span>
             </div>
             <div className="inline-actions">
               {selectedEnv?.available ? (
@@ -256,7 +256,7 @@ export function EnvsPage() {
                   to={`/new?env=${encodeURIComponent(selectedName)}`}
                   className="btn btn-primary btn-sm"
                 >
-                  Run Scenario
+                  使用此场景发起执行
                 </Link>
               ) : null}
               <button
@@ -264,20 +264,20 @@ export function EnvsPage() {
                 className="btn btn-ghost btn-sm"
                 onClick={() => setSelectedName(null)}
               >
-                Close
+                关闭
               </button>
             </div>
           </div>
 
-          {detailLoading ? <LoadingState label="Loading scenario details…" /> : null}
+          {detailLoading ? <LoadingState label="正在加载场景详情…" /> : null}
           {detailError ? <ErrorNotice message={detailError} /> : null}
 
           {!detailLoading ? (
             <div className="env-detail-grid">
               <div>
-                <h3 className="detail-title">Tasks</h3>
+                <h3 className="detail-title">任务列表</h3>
                 {tasks.length === 0 ? (
-                  <p className="small muted">No tasks.</p>
+                  <p className="small muted">暂无任务。</p>
                 ) : (
                   <ul className="detail-list">
                     {tasks.map((task) => (
@@ -290,7 +290,7 @@ export function EnvsPage() {
                             ) : null}
                           </div>
                           <p className="small muted task-prompt">
-                            {task.prompt || 'No prompt.'}
+                            {task.prompt || '暂无任务描述。'}
                           </p>
                         </div>
                         <span className="small muted mono">{task.timeout_seconds}s</span>
@@ -301,9 +301,9 @@ export function EnvsPage() {
               </div>
 
               <div>
-                <h3 className="detail-title">Inputs</h3>
+                <h3 className="detail-title">输入物料</h3>
                 {inputs.length === 0 ? (
-                  <p className="small muted">No input files.</p>
+                  <p className="small muted">暂无输入物料。</p>
                 ) : (
                   <div className="input-files">
                     {inputs.map((file) => (
@@ -315,11 +315,11 @@ export function EnvsPage() {
                         }`}
                         onClick={() => setSelectedInput(file.path)}
                         disabled={file.too_large}
-                        title={file.too_large ? 'Too large to preview' : file.path}
+                        title={file.too_large ? '文件过大，无法预览' : file.path}
                       >
                         <span className="mono file-path">{file.path}</span>
                         <span className="small muted">
-                          {file.too_large ? 'too large' : formatBytes(file.size)}
+                          {file.too_large ? '过大' : formatBytes(file.size)}
                         </span>
                       </button>
                     ))}
@@ -331,7 +331,7 @@ export function EnvsPage() {
                     <div className="card-head">
                       <span className="small mono">{selectedInput}</span>
                     </div>
-                    {inputLoading ? <LoadingState label="Loading input…" /> : null}
+                    {inputLoading ? <LoadingState label="正在加载输入物料…" /> : null}
                     {inputError ? <ErrorNotice message={inputError} /> : null}
                     {inputContent !== null ? (
                       <pre className="code-block">{inputContent}</pre>
@@ -341,11 +341,11 @@ export function EnvsPage() {
               </div>
 
               <div className="meta-pane">
-                <h3 className="detail-title">meta.yaml</h3>
+                <h3 className="detail-title">meta.yaml 原文</h3>
                 {meta?.meta_yaml ? (
                   <pre className="code-block meta-yaml">{meta.meta_yaml}</pre>
                 ) : (
-                  <Notice tone="neutral">meta.yaml was not returned.</Notice>
+                  <Notice tone="neutral">未返回 meta.yaml。</Notice>
                 )}
               </div>
             </div>

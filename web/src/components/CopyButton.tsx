@@ -27,8 +27,8 @@ function fallbackCopy(text: string): void {
 
 export function CopyButton({
   text,
-  label = 'Copy',
-  copiedLabel = 'Copied',
+  label = '复制',
+  copiedLabel = '已复制',
   className = '',
   title,
 }: CopyButtonProps) {

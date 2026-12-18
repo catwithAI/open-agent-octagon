@@ -77,13 +77,13 @@ export function ArtifactsTab({ runId, attemptId }: ArtifactsTabProps) {
     <section className="panel artifacts">
       <aside className="file-pane">
         <div className="card-head">
-          <h2 className="card-title">Artifacts</h2>
+          <h2 className="card-title">产物文件</h2>
           <span className="small muted mono">{files.length}</span>
         </div>
-        {listLoading ? <LoadingState label="Scanning artifacts…" /> : null}
+        {listLoading ? <LoadingState label="正在扫描产物…" /> : null}
         {listError ? <ErrorNotice message={listError} /> : null}
         {!listLoading && !listError && files.length === 0 ? (
-          <p className="small muted">No artifacts were produced.</p>
+          <p className="small muted">未产出任何产物文件。</p>
         ) : null}
         {files.length > 0 ? (
           <ul className="file-list">
@@ -107,8 +107,8 @@ export function ArtifactsTab({ runId, attemptId }: ArtifactsTabProps) {
       <div className="preview-pane">
         {!selectedFile ? (
           <EmptyState
-            title="No file selected"
-            detail="Select an artifact to preview its contents."
+            title="未选择文件"
+            detail="选择一个产物以预览其内容。"
           />
         ) : (
           <>
@@ -126,22 +126,22 @@ export function ArtifactsTab({ runId, attemptId }: ArtifactsTabProps) {
                 target="_blank"
                 rel="noreferrer"
               >
-                Download
+                下载
               </a>
             </div>
 
             {!previewable ? (
               <Notice tone="neutral">
-                This artifact is not a text format. Use download to inspect it locally.
+                该产物不是文本格式，请下载后本地查看。
               </Notice>
             ) : contentLoading ? (
-              <LoadingState label="Loading preview…" />
+              <LoadingState label="正在加载预览…" />
             ) : contentError ? (
               <ErrorNotice message={contentError} />
             ) : content !== null ? (
               <pre className="code-block artifact-code">{truncate(content, 200_000)}</pre>
             ) : (
-              <p className="small muted">Preview unavailable.</p>
+              <p className="small muted">预览不可用。</p>
             )}
           </>
         )}

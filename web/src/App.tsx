@@ -9,11 +9,11 @@ import { EmptyState } from './components/StateMessage';
 function NotFoundPage() {
   return (
     <EmptyState
-      title="Page not found"
-      detail="The requested console route does not exist."
+      title="页面不存在"
+      detail="请求的控制台路由不存在。"
       action={
         <Link to="/" className="btn btn-primary">
-          Back to Runs
+          返回执行记录
         </Link>
       }
     />

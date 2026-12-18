@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export function LoadingState({ label = 'Loading…' }: { label?: string }) {
+export function LoadingState({ label = '加载中…' }: { label?: string }) {
   return (
     <div className="state state-loading" role="status">
       <span className="spinner" aria-hidden="true" />
@@ -39,7 +39,7 @@ export function ErrorNotice({
       <span>{message}</span>
       {onRetry ? (
         <button type="button" className="btn btn-ghost btn-sm" onClick={onRetry}>
-          Retry
+          重试
         </button>
       ) : null}
     </div>

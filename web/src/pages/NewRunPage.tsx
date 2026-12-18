@@ -172,33 +172,33 @@ export function NewRunPage() {
     event.preventDefault();
     setFormError(null);
     if (displayOnly) {
-      setFormError('This kernel is read-only. New runs are disabled.');
+      setFormError('执行内核处于只读模式，无法新建执行。');
       return;
     }
     if (!envName) {
-      setFormError('Select a scenario before starting a run.');
+      setFormError('请先选择场景再发起执行。');
       return;
     }
     if (!agent) {
-      setFormError('Select a target agent.');
+      setFormError('请选择目标 Agent。');
       return;
     }
     if (!model.trim()) {
-      setFormError('Enter a model for the target agent.');
+      setFormError('请为目标 Agent 填写模型。');
       return;
     }
     const timeout = Number(timeoutSeconds);
     if (!Number.isFinite(timeout) || timeout <= 0) {
-      setFormError('Timeout must be a positive number of seconds.');
+      setFormError('超时时间必须是大于 0 的秒数。');
       return;
     }
     const repeatCount = Number(repeats);
     if (!Number.isFinite(repeatCount) || repeatCount < 1) {
-      setFormError('Repeats must be at least 1.');
+      setFormError('重复次数至少为 1。');
       return;
     }
     if (maxCost.trim() !== '' && (!Number.isFinite(Number(maxCost)) || Number(maxCost) < 0)) {
-      setFormError('Max cost must be a non-negative number.');
+      setFormError('成本上限必须是非负数。');
       return;
     }
 
@@ -217,22 +217,20 @@ export function NewRunPage() {
     <div className="stack">
       <header className="page-head">
         <div>
-          <p className="eyebrow">New execution</p>
-          <h1>New Run</h1>
+          <p className="eyebrow">新建执行</p>
+          <h1>新建执行</h1>
           <p className="page-sub">
-            Compose an <span className="mono">octagon-run-spec-v1</span> payload and hand
-            it to the kernel.
+            编排一份 <span className="mono">octagon-run-spec-v1</span> 载荷，提交给执行内核。
           </p>
         </div>
         <Link to="/" className="btn btn-ghost">
-          ← Runs
+          ← 执行记录
         </Link>
       </header>
 
       {displayOnly ? (
         <Notice tone="warn">
-          This kernel is running in read-only mode. The form is available for inspection,
-          but submitting a run is disabled.
+          执行内核当前处于只读模式。表单可用于查看，但无法提交执行。
         </Notice>
       ) : null}
 
@@ -240,23 +238,23 @@ export function NewRunPage() {
         <form className="panel form-panel" onSubmit={(event) => void submit(event)}>
           <section className="form-section">
             <div className="section-head">
-              <h2>Scenario</h2>
+              <h2>场景与任务</h2>
               <Badge tone="neutral">env_ref</Badge>
             </div>
 
             <label className="field" htmlFor="env-name">
-              <span className="field-label">Environment</span>
+              <span className="field-label">场景</span>
               <select
                 id="env-name"
                 className="input"
                 value={envName}
                 onChange={(event) => setEnvName(event.target.value)}
               >
-                <option value="">Select an environment…</option>
+                <option value="">选择场景…</option>
                 {envs.map((env) => (
                   <option key={env.name} value={env.name} disabled={!env.available}>
                     {env.name}
-                    {env.available ? '' : ' (unavailable)'}
+                    {env.available ? '' : '（不可用）'}
                   </option>
                 ))}
               </select>
@@ -264,13 +262,13 @@ export function NewRunPage() {
 
             {selectedEnv && !selectedEnv.available ? (
               <Notice tone="warn">
-                {selectedEnv.load_error ?? 'This environment failed to load.'}
+                {selectedEnv.load_error ?? '该场景加载失败。'}
               </Notice>
             ) : null}
 
             <div className="field">
               <div className="field-label-row">
-                <span className="field-label">Tasks</span>
+                <span className="field-label">任务</span>
                 {tasks.length > 0 ? (
                   <span className="inline-actions">
                     <button
@@ -278,26 +276,26 @@ export function NewRunPage() {
                       className="linklike"
                       onClick={() => setTaskIds(tasks.map((task) => task.id))}
                     >
-                      All
+                      全选
                     </button>
                     <button
                       type="button"
                       className="linklike"
                       onClick={() => setTaskIds([])}
                     >
-                      None
+                      清空
                     </button>
                   </span>
                 ) : null}
               </div>
 
               {loadingTasks ? (
-                <LoadingState label="Loading tasks…" />
+                <LoadingState label="正在加载任务…" />
               ) : taskError ? (
-                <Notice tone="error">Could not load tasks: {taskError}</Notice>
+                <Notice tone="error">无法加载任务：{taskError}</Notice>
               ) : tasks.length === 0 ? (
                 <p className="small muted">
-                  {envName ? 'This environment has no tasks.' : 'Select an environment first.'}
+                  {envName ? '该场景暂无任务。' : '请先选择场景。'}
                 </p>
               ) : (
                 <div className="task-list">
@@ -319,28 +317,28 @@ export function NewRunPage() {
               )}
               <p className="hint">
                 {taskIds.length === 0
-                  ? 'No task selected — the kernel runs every task in the environment.'
-                  : `${taskIds.length} task${taskIds.length === 1 ? '' : 's'} selected.`}
+                  ? '未选择任务 —— 内核将运行该场景下的全部任务。'
+                  : `已选择 ${taskIds.length} 个任务。`}
               </p>
             </div>
           </section>
 
           <section className="form-section">
             <div className="section-head">
-              <h2>Target</h2>
+              <h2>目标 Agent 与模型</h2>
               <Badge tone="neutral">target</Badge>
             </div>
 
             <div className="field-grid">
               <label className="field" htmlFor="agent">
-                <span className="field-label">Agent</span>
+                <span className="field-label">目标 Agent</span>
                 <select
                   id="agent"
                   className="input"
                   value={agent}
                   onChange={(event) => changeAgent(event.target.value)}
                 >
-                  <option value="fake">fake — deterministic smoke test</option>
+                  <option value="fake">fake（本地确定性冒烟）</option>
                   {agents
                     .filter((entry) => entry.name !== 'fake')
                     .map((entry) => (
@@ -350,7 +348,7 @@ export function NewRunPage() {
                         disabled={!entry.available}
                       >
                         {entry.name}
-                        {entry.available ? '' : ' (unavailable)'}
+                        {entry.available ? '' : '（不可用）'}
                       </option>
                     ))}
                 </select>
@@ -362,7 +360,7 @@ export function NewRunPage() {
               </label>
 
               <label className="field" htmlFor="model">
-                <span className="field-label">Model</span>
+                <span className="field-label">模型</span>
                 <input
                   id="model"
                   className="input mono"
@@ -380,7 +378,7 @@ export function NewRunPage() {
             </div>
 
             <label className="field" htmlFor="policy-mode">
-              <span className="field-label">Policy mode</span>
+              <span className="field-label">策略模式 (policy_mode)</span>
               <select
                 id="policy-mode"
                 className="input"
@@ -391,25 +389,26 @@ export function NewRunPage() {
               >
                 {POLICY_MODES.map((mode) => (
                   <option key={mode} value={mode}>
-                    {mode}
+                    {mode === 'eval_unrestricted'
+                      ? '评测全权限 (eval_unrestricted)'
+                      : '生产最小权限 (prod_sandbox)'}
                   </option>
                 ))}
               </select>
               <span className="hint">
-                eval_unrestricted keeps the graded environment writable; prod_sandbox is
-                the restrictive profile.
+                eval_unrestricted 保留评测环境的可写权限；prod_sandbox 是限制更严格的配置。
               </span>
             </label>
           </section>
 
           <section className="form-section">
             <div className="section-head">
-              <h2>Budget</h2>
+              <h2>预算与策略</h2>
               <Badge tone="neutral">budget</Badge>
             </div>
             <div className="field-grid field-grid-3">
               <label className="field" htmlFor="timeout">
-                <span className="field-label">Timeout (s)</span>
+                <span className="field-label">超时（秒）</span>
                 <input
                   id="timeout"
                   className="input mono"
@@ -420,7 +419,7 @@ export function NewRunPage() {
                 />
               </label>
               <label className="field" htmlFor="repeats">
-                <span className="field-label">Repeats</span>
+                <span className="field-label">重复次数</span>
                 <input
                   id="repeats"
                   className="input mono"
@@ -431,14 +430,14 @@ export function NewRunPage() {
                 />
               </label>
               <label className="field" htmlFor="max-cost">
-                <span className="field-label">Max cost (USD)</span>
+                <span className="field-label">成本上限（USD）</span>
                 <input
                   id="max-cost"
                   className="input mono"
                   type="number"
                   min={0}
                   step="0.01"
-                  placeholder="optional"
+                  placeholder="可选"
                   value={maxCost}
                   onChange={(event) => setMaxCost(event.target.value)}
                 />
@@ -448,25 +447,25 @@ export function NewRunPage() {
 
           <section className="form-section">
             <div className="section-head">
-              <h2>Assets</h2>
+              <h2>挂载资产（可选）</h2>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() =>
                 setAssets((current) => [
                   ...current,
                   { kind: 'skill', source: '', asset_id: '', snapshot_hash: '' },
                 ])
               }>
-                + Add asset
+                + 添加资产
               </button>
             </div>
             {assets.length === 0 ? (
-              <p className="small muted">Optional skill / solution / plugin references.</p>
+              <p className="small muted">可选的 skill / solution / plugin 引用。</p>
             ) : (
               <div className="asset-list">
                 {assets.map((asset, index) => (
                   <div className="asset-row" key={index}>
                     <select
                       className="input"
-                      aria-label={`Asset kind ${index + 1}`}
+                      aria-label={`资产类型 ${index + 1}`}
                       value={asset.kind}
                       onChange={(event) => updateAsset(index, 'kind', event.target.value)}
                     >
@@ -478,22 +477,22 @@ export function NewRunPage() {
                     </select>
                     <input
                       className="input"
-                      aria-label={`Asset source ${index + 1}`}
-                      placeholder="source"
+                      aria-label={`资产来源 ${index + 1}`}
+                      placeholder="来源"
                       value={asset.source}
                       onChange={(event) => updateAsset(index, 'source', event.target.value)}
                     />
                     <input
                       className="input"
-                      aria-label={`Asset id ${index + 1}`}
-                      placeholder="asset id"
+                      aria-label={`资产 ID ${index + 1}`}
+                      placeholder="资产 ID"
                       value={asset.asset_id}
                       onChange={(event) => updateAsset(index, 'asset_id', event.target.value)}
                     />
                     <input
                       className="input mono"
-                      aria-label={`Asset snapshot hash ${index + 1}`}
-                      placeholder="snapshot hash"
+                      aria-label={`资产快照哈希 ${index + 1}`}
+                      placeholder="快照哈希"
                       value={asset.snapshot_hash}
                       onChange={(event) =>
                         updateAsset(index, 'snapshot_hash', event.target.value)
@@ -502,12 +501,12 @@ export function NewRunPage() {
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      aria-label={`Remove asset ${index + 1}`}
+                      aria-label={`移除资产 ${index + 1}`}
                       onClick={() =>
                         setAssets((current) => current.filter((_, i) => i !== index))
                       }
                     >
-                      Remove
+                      移除
                     </button>
                   </div>
                 ))}
@@ -523,7 +522,7 @@ export function NewRunPage() {
               className="btn btn-primary"
               disabled={submitting || displayOnly}
             >
-              {submitting ? 'Starting…' : 'Start run'}
+              {submitting ? '发起中…' : '发起执行'}
             </button>
             <span className="small muted">
               POST <span className="mono">/api/v1/runs</span>
@@ -535,10 +534,10 @@ export function NewRunPage() {
           <div className="preview-card">
             <div className="card-head">
               <div>
-                <span className="card-title">Run spec preview</span>
+                <span className="card-title">RunSpec v1 实时预览</span>
                 <span className="small muted mono">octagon-run-spec-v1</span>
               </div>
-              <CopyButton text={specText} label="Copy JSON" />
+              <CopyButton text={specText} label="复制" copiedLabel="已复制" />
             </div>
             <JsonView value={spec} testId="run-spec-preview" />
           </div>

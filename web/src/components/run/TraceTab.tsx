@@ -30,8 +30,8 @@ function stepPreview(step: AtifStep): string {
   const text = messageText(step.message).replace(/\s+/g, ' ').trim();
   if (text) return text.slice(0, 160);
   const calls = step.tool_calls?.length ?? 0;
-  if (calls > 0) return `${calls} tool call${calls === 1 ? '' : 's'}`;
-  return 'No message';
+  if (calls > 0) return `${calls} 次工具调用`;
+  return '无消息';
 }
 
 export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
@@ -111,17 +111,17 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
     <div className="stack-sm">
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">Live stream</h2>
+          <h2 className="card-title">实时事件流</h2>
           <div className="inline-actions">
             <Badge tone={running ? (connected ? 'ok' : 'warn') : 'neutral'}>
-              {running ? (connected ? 'connected' : 'waiting') : 'run finished'}
+              {running ? (connected ? '已连接' : '等待中') : '执行已结束'}
             </Badge>
             <span className="small muted mono">attempt {attemptId}</span>
           </div>
         </div>
         {running ? (
           events.length === 0 ? (
-            <p className="small muted">Waiting for kernel events…</p>
+            <p className="small muted">正在等待内核事件…</p>
           ) : (
             <ul className="event-log">
               {events.map((event, index) => (
@@ -131,7 +131,7 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
                     <span className="small muted mono">{event.at}</span>
                   </div>
                   <details>
-                    <summary className="small muted">payload</summary>
+                    <summary className="small muted">载荷</summary>
                     <pre className="code-block">{payloadPreview(event.data)}</pre>
                   </details>
                 </li>
@@ -140,30 +140,29 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
           )
         ) : (
           <p className="small muted">
-            The SSE stream is only attached while the attempt is running. The recorded
-            trajectory is below.
+            仅当 Attempt 运行中才会连接 SSE 流，下方为已记录的轨迹。
           </p>
         )}
       </section>
 
       <section className="panel">
         <div className="card-head">
-          <h2 className="card-title">ATIF trajectory</h2>
+          <h2 className="card-title">ATIF 轨迹</h2>
           <div className="inline-actions">
-            <Badge tone="neutral">{steps.length} steps</Badge>
+            <Badge tone="neutral">{steps.length} 步</Badge>
             <span className="small muted mono">{atifStatus}</span>
           </div>
         </div>
 
-        {atifStatus === 'loading' ? <LoadingState label="Loading trajectory…" /> : null}
+        {atifStatus === 'loading' ? <LoadingState label="正在加载轨迹…" /> : null}
         {atifError ? <ErrorNotice message={atifError} /> : null}
         {!atifError && atifStatus !== 'loading' && atifReason ? (
           <Notice tone="warn">{atifReason}</Notice>
         ) : null}
         {!atifError && atifStatus !== 'loading' && steps.length === 0 ? (
           <EmptyState
-            title="No trajectory steps"
-            detail="ATIF data is not available for this attempt."
+            title="暂无轨迹步骤"
+            detail="该 Attempt 没有可用的 ATIF 数据。"
           />
         ) : null}
 
@@ -178,39 +177,39 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
                   <details className="step">
                     <summary>
                       <span className="mono step-id">#{step.step_id ?? index + 1}</span>
-                      <Badge tone="neutral">{step.source ?? 'unknown'}</Badge>
+                      <Badge tone="neutral">{step.source ?? '未知'}</Badge>
                       {calls.length > 0 ? (
-                        <Badge tone="neutral">{calls.length} calls</Badge>
+                        <Badge tone="neutral">{calls.length} 次调用</Badge>
                       ) : null}
                       <span className="step-preview">{stepPreview(step)}</span>
                     </summary>
                     <div className="step-body">
                       <div className="small muted mono">
-                        {step.timestamp ?? 'no timestamp'}
+                        {step.timestamp ?? '无时间戳'}
                         {step.model_name ? ` · ${step.model_name}` : ''}
                       </div>
                       {text ? <pre className="code-block">{text}</pre> : null}
                       {step.reasoning_content ? (
                         <div className="step-block">
-                          <span className="prov-label">Reasoning</span>
+                          <span className="prov-label">推理内容</span>
                           <pre className="code-block">{step.reasoning_content}</pre>
                         </div>
                       ) : null}
                       {calls.length > 0 ? (
                         <div className="step-block">
-                          <span className="prov-label">Tool calls</span>
+                          <span className="prov-label">工具调用</span>
                           <JsonView value={calls} />
                         </div>
                       ) : null}
                       {results.length > 0 ? (
                         <div className="step-block">
-                          <span className="prov-label">Observation</span>
+                          <span className="prov-label">观测结果</span>
                           <JsonView value={results} />
                         </div>
                       ) : null}
                       {step.metrics ? (
                         <div className="step-block">
-                          <span className="prov-label">Metrics</span>
+                          <span className="prov-label">指标</span>
                           <JsonView value={step.metrics} />
                         </div>
                       ) : null}

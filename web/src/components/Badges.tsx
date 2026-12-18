@@ -30,7 +30,7 @@ export function StatusBadge({ status, title }: { status: string; title?: string 
 
 export function VerdictBadge({ decision }: { decision?: string | null }) {
   return (
-    <Badge tone={verdictTone(decision)} title={decision ?? 'unknown'}>
+    <Badge tone={verdictTone(decision)} title={decision ?? '未记录'}>
       {verdictLabel(decision)}
     </Badge>
   );
@@ -38,7 +38,7 @@ export function VerdictBadge({ decision }: { decision?: string | null }) {
 
 export function IntegrityBadge({ state }: { state?: string | null }) {
   const normalized = (state ?? '').toLowerCase();
-  if (normalized === 'verified') return <Badge tone="ok">verified</Badge>;
-  if (normalized === 'violated') return <Badge tone="block">violated</Badge>;
-  return <Badge tone="neutral">not observed</Badge>;
+  if (normalized === 'verified') return <Badge tone="ok">已校验</Badge>;
+  if (normalized === 'violated') return <Badge tone="block">已违规</Badge>;
+  return <Badge tone="neutral">未观测</Badge>;
 }
