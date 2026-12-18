@@ -73,8 +73,8 @@ class EnvRef(_ContractModel):
 
 
 class BudgetSpec(_ContractModel):
-    timeout_seconds: int = Field(gt=0)
-    max_cost_usd: float = Field(ge=0)
+    timeout_seconds: int | None = Field(default=None, gt=0)
+    max_cost_usd: float | None = Field(default=None, ge=0)
     repeats: int = Field(default=1, ge=1)
 
 

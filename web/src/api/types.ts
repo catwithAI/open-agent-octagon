@@ -236,7 +236,7 @@ export interface RunSpec {
   };
   assets: AssetSpec[];
   budget: {
-    timeout_seconds: number;
+    timeout_seconds?: number;
     max_cost_usd?: number;
     repeats: number;
   };

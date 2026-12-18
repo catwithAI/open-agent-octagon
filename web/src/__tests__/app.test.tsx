@@ -364,7 +364,7 @@ describe('Octagon 执行内核控制台', () => {
     expect(screen.getByText('场景与任务')).toBeInTheDocument();
     expect(screen.getByText('目标 Agent 与模型')).toBeInTheDocument();
     expect(screen.getByText('预算与策略')).toBeInTheDocument();
-    expect(screen.getByText('挂载资产（可选）')).toBeInTheDocument();
+    expect(screen.getByText(/高级选项：挂载资产（可选/)).toBeInTheDocument();
     expect(screen.getByText('RunSpec v1 实时预览')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('目标 Agent'), {
@@ -402,7 +402,7 @@ describe('Octagon 执行内核控制台', () => {
       model: 'claude-x',
       policy_mode: 'eval_unrestricted',
     });
-    expect(spec.budget).toEqual({ timeout_seconds: 600, repeats: 1 });
+    expect(spec.budget).toEqual({ repeats: 1 });
     expect(spec.metadata.caller).toBe('octagon-console');
 
     expect(await screen.findByRole('heading', { name: 'run_new' })).toBeInTheDocument();

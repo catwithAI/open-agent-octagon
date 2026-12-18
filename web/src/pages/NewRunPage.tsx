@@ -40,7 +40,7 @@ export function NewRunPage() {
   const [model, setModel] = useState('fake/model');
   const [policyMode, setPolicyMode] =
     useState<(typeof POLICY_MODES)[number]>('eval_unrestricted');
-  const [timeoutSeconds, setTimeoutSeconds] = useState('600');
+  const [timeoutSeconds, setTimeoutSeconds] = useState('');
   const [repeats, setRepeats] = useState('1');
   const [maxCost, setMaxCost] = useState('');
   const [assets, setAssets] = useState<AssetDraft[]>([]);
@@ -121,7 +121,7 @@ export function NewRunPage() {
         agent,
         model,
         policyMode,
-        timeoutSeconds: Number(timeoutSeconds) || 600,
+        timeoutSeconds: timeoutSeconds.trim() === '' ? null : Number(timeoutSeconds),
         repeats: Number(repeats) || 1,
         maxCostUsd: maxCost.trim() === '' ? null : Number(maxCost),
         assets,
@@ -187,9 +187,11 @@ export function NewRunPage() {
       setFormError('请为目标 Agent 填写模型。');
       return;
     }
-    const timeout = Number(timeoutSeconds);
-    if (!Number.isFinite(timeout) || timeout <= 0) {
-      setFormError('超时时间必须是大于 0 的秒数。');
+    if (
+      timeoutSeconds.trim() !== '' &&
+      (!Number.isFinite(Number(timeoutSeconds)) || Number(timeoutSeconds) <= 0)
+    ) {
+      setFormError('超时时间若填写，必须是大于 0 的秒数。');
       return;
     }
     const repeatCount = Number(repeats);
@@ -408,12 +410,13 @@ export function NewRunPage() {
             </div>
             <div className="field-grid field-grid-3">
               <label className="field" htmlFor="timeout">
-                <span className="field-label">超时（秒）</span>
+                <span className="field-label">超时（秒，可选）</span>
                 <input
                   id="timeout"
                   className="input mono"
                   type="number"
                   min={1}
+                  placeholder="默认跟随任务"
                   value={timeoutSeconds}
                   onChange={(event) => setTimeoutSeconds(event.target.value)}
                 />
@@ -446,72 +449,84 @@ export function NewRunPage() {
           </section>
 
           <section className="form-section">
-            <div className="section-head">
-              <h2>挂载资产（可选）</h2>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() =>
-                setAssets((current) => [
-                  ...current,
-                  { kind: 'skill', source: '', asset_id: '', snapshot_hash: '' },
-                ])
-              }>
-                + 添加资产
-              </button>
-            </div>
-            {assets.length === 0 ? (
-              <p className="small muted">可选的 skill / solution / plugin 引用。</p>
-            ) : (
-              <div className="asset-list">
-                {assets.map((asset, index) => (
-                  <div className="asset-row" key={index}>
-                    <select
-                      className="input"
-                      aria-label={`资产类型 ${index + 1}`}
-                      value={asset.kind}
-                      onChange={(event) => updateAsset(index, 'kind', event.target.value)}
-                    >
-                      {ASSET_KINDS.map((kind) => (
-                        <option key={kind} value={kind}>
-                          {kind}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      className="input"
-                      aria-label={`资产来源 ${index + 1}`}
-                      placeholder="来源"
-                      value={asset.source}
-                      onChange={(event) => updateAsset(index, 'source', event.target.value)}
-                    />
-                    <input
-                      className="input"
-                      aria-label={`资产 ID ${index + 1}`}
-                      placeholder="资产 ID"
-                      value={asset.asset_id}
-                      onChange={(event) => updateAsset(index, 'asset_id', event.target.value)}
-                    />
-                    <input
-                      className="input mono"
-                      aria-label={`资产快照哈希 ${index + 1}`}
-                      placeholder="快照哈希"
-                      value={asset.snapshot_hash}
-                      onChange={(event) =>
-                        updateAsset(index, 'snapshot_hash', event.target.value)
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      aria-label={`移除资产 ${index + 1}`}
-                      onClick={() =>
-                        setAssets((current) => current.filter((_, i) => i !== index))
-                      }
-                    >
-                      移除
-                    </button>
+            <details className="advanced-box">
+              <summary className="section-head" style={{ cursor: 'pointer' }}>
+                <h2>高级选项：挂载资产（可选{assets.length > 0 ? ` · ${assets.length}` : ''}）</h2>
+                <span className="small muted">对接 blade-hub 时使用，日常测试留空即可</span>
+              </summary>
+              <div style={{ marginTop: 12 }}>
+                <p className="small muted" style={{ marginBottom: 10 }}>
+                  用于向 Agent 额外注入来自 <span className="mono">blade-hub</span> 的版本化资产快照（如 Skill / Solution / Plugin / MiniApp），供 Skill Studio 等上层系统做资产对照评测。普通执行无需填写。
+                </p>
+                <div style={{ marginBottom: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() =>
+                      setAssets((current) => [
+                        ...current,
+                        { kind: 'skill', source: 'blade-hub', asset_id: '', snapshot_hash: '' },
+                      ])
+                    }
+                  >
+                    + 添加资产
+                  </button>
+                </div>
+                {assets.length === 0 ? null : (
+                  <div className="asset-list">
+                    {assets.map((asset, index) => (
+                      <div className="asset-row" key={index}>
+                        <select
+                          className="input"
+                          aria-label={`资产类型 ${index + 1}`}
+                          value={asset.kind}
+                          onChange={(event) => updateAsset(index, 'kind', event.target.value)}
+                        >
+                          {ASSET_KINDS.map((kind) => (
+                            <option key={kind} value={kind}>
+                              {kind}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="input"
+                          aria-label={`资产来源 ${index + 1}`}
+                          placeholder="来源（如 blade-hub）"
+                          value={asset.source}
+                          onChange={(event) => updateAsset(index, 'source', event.target.value)}
+                        />
+                        <input
+                          className="input"
+                          aria-label={`资产 ID ${index + 1}`}
+                          placeholder="资产 ID"
+                          value={asset.asset_id}
+                          onChange={(event) => updateAsset(index, 'asset_id', event.target.value)}
+                        />
+                        <input
+                          className="input mono"
+                          aria-label={`资产快照哈希 ${index + 1}`}
+                          placeholder="快照哈希（sha256:...）"
+                          value={asset.snapshot_hash}
+                          onChange={(event) =>
+                            updateAsset(index, 'snapshot_hash', event.target.value)
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          aria-label={`移除资产 ${index + 1}`}
+                          onClick={() =>
+                            setAssets((current) => current.filter((_, i) => i !== index))
+                          }
+                        >
+                          移除
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
-            )}
+            </details>
           </section>
 
           {formError ? <Notice tone="error">{formError}</Notice> : null}

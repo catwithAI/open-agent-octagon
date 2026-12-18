@@ -9,7 +9,7 @@ export interface RunSpecInput {
   agent: string;
   model: string;
   policyMode: 'eval_unrestricted' | 'prod_sandbox';
-  timeoutSeconds: number;
+  timeoutSeconds?: number | null;
   repeats: number;
   maxCostUsd?: number | null;
   assets: AssetDraft[];
@@ -37,9 +37,16 @@ export function buildRunSpec(input: RunSpecInput, metadata: Record<string, unkno
     }));
 
   const budget: RunSpec['budget'] = {
-    timeout_seconds: Math.max(1, Math.round(input.timeoutSeconds || 600)),
     repeats: Math.max(1, Math.round(input.repeats || 1)),
   };
+  if (
+    input.timeoutSeconds !== undefined &&
+    input.timeoutSeconds !== null &&
+    Number.isFinite(input.timeoutSeconds) &&
+    input.timeoutSeconds > 0
+  ) {
+    budget.timeout_seconds = Math.max(1, Math.round(input.timeoutSeconds));
+  }
   if (
     input.maxCostUsd !== undefined &&
     input.maxCostUsd !== null &&

@@ -333,7 +333,7 @@ def _create_fake_run(
             raw,
             env_name=env_name,
             fallback_task_id=str(raw.get("id") or raw.get("task_id") or ""),
-            default_timeout=int(spec.budget.timeout_seconds),
+            default_timeout=int(spec.budget.timeout_seconds or 600),
         )
         for raw in raw_tasks
     ]
@@ -703,12 +703,13 @@ async def _create_real_run(
     agent = spec.target.agent
     repeats = max(1, int(spec.budget.repeats or 1))
     model = spec.target.model.strip() if spec.target.model else None
+    timeout_override = spec.budget.timeout_seconds
     if repeats > 1:
         service_request = NormalizedRunRequest(
             env_name=spec.env_ref.name,
             task_id=selected_task_id,
-            timeout_seconds=spec.budget.timeout_seconds,
-            timeout_seconds_explicit=True,
+            timeout_seconds=timeout_override,
+            timeout_seconds_explicit=timeout_override is not None,
             agents=[agent],
             compare_mode="multi-model",
             model=model,
@@ -719,8 +720,8 @@ async def _create_real_run(
         service_request = NormalizedRunRequest(
             env_name=spec.env_ref.name,
             task_id=selected_task_id,
-            timeout_seconds=spec.budget.timeout_seconds,
-            timeout_seconds_explicit=True,
+            timeout_seconds=timeout_override,
+            timeout_seconds_explicit=timeout_override is not None,
             agents=[agent],
             compare_mode="multi-agent",
             model=model,
