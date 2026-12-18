@@ -38,7 +38,7 @@ class SocketBoundary:
 
 
 async def test_real_sdk_http_and_socket_codecs(tmp_path):
-    assert version("blade-agent-kit") in {"2612.0.0b41", "2612.0.0-beta.41"}
+    assert version("blade-agent-kit") in {"2702.0.0b6", "2702.0.0-beta.6"}
     binary = tmp_path / "input.bin"
     binary.write_bytes(b"\x00\xff")
     with respx.mock as router:
