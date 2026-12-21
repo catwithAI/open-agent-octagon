@@ -4,20 +4,30 @@ import { api, readableError } from "../api/client";
 import type {
   AssetSnapshotSummary,
   Diagnosis,
+  ReviewItem,
   Snapshot,
   SnapshotFile,
   StudioAsset,
 } from "../api/types";
 import { Badge, passTone } from "../components/Badge";
+import FileTree from "../components/FileTree";
+import SkillCodeEditor from "../components/SkillCodeEditor";
 import { ErrorState, LoadingState } from "../components/States";
 import { useToast } from "../components/Toast";
-import { normalizeDiagnosis } from "../lib/diagnosis";
-import { buildLocalDiff, changedPaths } from "../lib/diff";
+import { REVIEW_LABELS, normalizeDiagnosis, reviewScore } from "../lib/diagnosis";
+import { changedPaths } from "../lib/diff";
 import {
   chronologicalVersions,
+  score100,
   shortHash,
   versionLabel,
 } from "../lib/format";
+
+const REVIEW_TONE: Record<string, "green" | "amber" | "red" | "muted"> = {
+  good: "green",
+  flawed: "amber",
+  bad: "red",
+};
 
 function orderFiles(files: SnapshotFile[]): SnapshotFile[] {
   return [...files].sort((left, right) => {
@@ -48,11 +58,9 @@ export default function SkillEditorPage() {
   const [baseSnapshot, setBaseSnapshot] = useState<Snapshot | null>(null);
   const [files, setFiles] = useState<SnapshotFile[]>([]);
   const [selectedPath, setSelectedPath] = useState("SKILL.md");
-  const [newFileName, setNewFileName] = useState("");
   const [note, setNote] = useState("");
-  const [diffMode, setDiffMode] = useState(false);
-  const [serverDiff, setServerDiff] = useState<string | null>(null);
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [retestBenchmarkId, setRetestBenchmarkId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -78,8 +86,6 @@ export default function SkillEditorPage() {
       setBaseSnapshot(snapshot);
       setFiles(ordered);
       setSelectedPath(ordered[0]?.path ?? "SKILL.md");
-      setDiffMode(false);
-      setServerDiff(null);
       setError(null);
 
       const targetBenchmarkId = fromBenchmark ?? latestBenchmarkId(list);
@@ -93,6 +99,12 @@ export default function SkillEditorPage() {
               setDiagnosis(normalizeDiagnosis(payload, benchmark));
             } catch {
               setDiagnosis(normalizeDiagnosis(null, benchmark));
+            }
+            try {
+              const reviewList = await api.listReviews(benchmark.benchmark_id);
+              setReviews(Array.isArray(reviewList.items) ? reviewList.items : []);
+            } catch {
+              // 人工评定接口不可用时仍可基于 L1 归因改写。
             }
           }
         } catch {
@@ -117,7 +129,6 @@ export default function SkillEditorPage() {
     [baseFiles, files],
   );
   const dirty = modifiedPaths.length > 0;
-  const localDiff = useMemo(() => buildLocalDiff(baseFiles, files), [baseFiles, files]);
   const failedModels = useMemo(
     () =>
       (diagnosis?.perModel ?? []).filter(
@@ -125,8 +136,10 @@ export default function SkillEditorPage() {
       ),
     [diagnosis],
   );
-
-  const fileChanged = (path: string) => modifiedPaths.includes(path);
+  const manualIssues = useMemo(
+    () => reviews.filter((review) => review.rating !== "good" || review.note.trim().length > 0),
+    [reviews],
+  );
 
   function updateContent(value: string) {
     if (!currentFile) return;
@@ -137,43 +150,21 @@ export default function SkillEditorPage() {
     );
   }
 
-  function handleAddFile() {
-    const path = newFileName.trim().replace(/^\/+/, "");
-    if (!path) {
-      toast.show("请填写新文件路径，例如 scripts/check.py", "error");
-      return;
-    }
-    if (path.includes("..") || path.includes("\\")) {
-      toast.show("文件路径不合法：不允许绝对路径或路径穿越", "error");
-      return;
-    }
-    if (files.some((file) => file.path === path)) {
-      setSelectedPath(path);
-      setNewFileName("");
-      return;
-    }
+  function handleAddFile(path: string) {
     setFiles((current) => [...current, { path, content: "" }]);
     setSelectedPath(path);
-    setNewFileName("");
+    toast.show(`已新建 ${path}，保存快照后生效`);
   }
 
-  async function handleToggleDiff() {
-    if (!diffMode) {
-      if (!dirty && baseSnapshot?.parent_snapshot_hash) {
-        try {
-          const diff = await api.getSnapshotDiff(
-            baseSnapshot.parent_snapshot_hash,
-            baseSnapshot.snapshot_hash,
-          );
-          setServerDiff(diff.unified_diff || "");
-        } catch {
-          setServerDiff(null);
-        }
-      } else {
-        setServerDiff(null);
+  function handleDeleteFile(path: string) {
+    setFiles((current) => {
+      const next = current.filter((file) => file.path !== path);
+      if (path === selectedPath) {
+        setSelectedPath(next[0]?.path ?? "SKILL.md");
       }
-    }
-    setDiffMode((value) => !value);
+      return next;
+    });
+    toast.show(`已标记删除 ${path}，保存快照后生效`);
   }
 
   async function handleSave(scope: "none" | "failed_only" | "all") {
@@ -279,47 +270,15 @@ export default function SkillEditorPage() {
           <div className="card-title" style={{ fontSize: 13, marginBottom: 10 }}>
             {asset?.name ?? "Skill"} 快照文件树（{versionLabel(currentVersionNumber - 1)}）
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            {files.map((file) => (
-              <button
-                key={file.path}
-                type="button"
-                className={`file-item${file.path === currentFile?.path ? " file-item-active" : ""}`}
-                onClick={() => {
-                  setSelectedPath(file.path);
-                  if (diffMode) setDiffMode(false);
-                }}
-              >
-                <span>{file.path}</span>
-                {file.encoding === "base64" ? (
-                  <Badge tone="muted">二进制</Badge>
-                ) : fileChanged(file.path) ? (
-                  <Badge tone="amber">已修改</Badge>
-                ) : null}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: "flex", gap: 6, marginTop: 12, flexWrap: "wrap" }}>
-            <input
-              className="field-input"
-              style={{ flex: 1, minWidth: 110 }}
-              value={newFileName}
-              onChange={(event) => setNewFileName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  handleAddFile();
-                }
-              }}
-              placeholder="scripts/check.py"
-              aria-label="新文件路径"
-            />
-            <button className="btn btn-sm" type="button" onClick={handleAddFile}>
-              + 添加文件
-            </button>
-          </div>
-
+          <FileTree
+            files={files}
+            selectedPath={currentFile?.path ?? "SKILL.md"}
+            modifiedPaths={modifiedPaths}
+            onSelect={setSelectedPath}
+            onAddFile={handleAddFile}
+            onDeleteFile={handleDeleteFile}
+            emptyHint="快照中没有文件，请新建 SKILL.md。"
+          />
           <div className="card-sub" style={{ marginTop: 12 }}>
             当前快照：<span className="mono">{shortHash(baseSnapshot.snapshot_hash)}</span>
           </div>
@@ -333,64 +292,24 @@ export default function SkillEditorPage() {
                 保存将生成不可变新快照 {versionLabel(nextVersionNumber - 1)}，不覆盖历史成绩
               </div>
             </div>
-            <button className="btn btn-sm" type="button" onClick={() => void handleToggleDiff()}>
-              {diffMode ? "返回编辑模式" : "查看相对上一版的 Diff"}
-            </button>
+            <Badge tone={dirty ? "amber" : "muted"}>
+              {dirty ? `${modifiedPaths.length} 个文件已修改` : "未修改"}
+            </Badge>
           </div>
 
-          {diffMode ? (
-            <div className="diff-view" data-testid="diff-view">
-              <div className="diff-line diff-ctx">
-                {serverDiff !== null
-                  ? "服务端 Unified Diff（上一版快照 → 当前快照）"
-                  : dirty
-                    ? `本地实时 Diff · ${modifiedPaths.length} 个文件尚未保存`
-                    : "本地实时 Diff（暂无未保存修改）"}
-              </div>
-              {serverDiff !== null ? (
-                serverDiff
-                  .split("\n")
-                  .map((line, index) => {
-                    const kind = line.startsWith("+")
-                      ? "diff-line diff-add"
-                      : line.startsWith("-")
-                        ? "diff-line diff-del"
-                        : "diff-line diff-ctx";
-                    return (
-                      <div key={`server-diff-${index}`} className={kind}>
-                        {line || " "}
-                      </div>
-                    );
-                  })
-              ) : localDiff.length ? (
-                localDiff.map((line, index) => (
-                  <div
-                    key={`local-diff-${index}`}
-                    className={
-                      line.kind === "add"
-                        ? "diff-line diff-add"
-                        : line.kind === "del"
-                          ? "diff-line diff-del"
-                          : line.kind === "file"
-                            ? "diff-line diff-file"
-                            : "diff-line diff-ctx"
-                    }
-                  >
-                    {line.text || " "}
-                  </div>
-                ))
-              ) : (
-                <div className="diff-line diff-ctx">与上一版快照无差异。</div>
-              )}
-            </div>
-          ) : currentFile ? (
-            <textarea
-              className="code-editor"
-              aria-label={`编辑 ${currentFile.path}`}
+          {currentFile ? (
+            <SkillCodeEditor
+              key={currentFile.path}
+              path={currentFile.path}
               value={currentFile.content ?? ""}
-              onChange={(event) => updateContent(event.target.value)}
-              spellCheck={false}
-              readOnly={currentFile.encoding === "base64"}
+              baseValue={
+                baseFiles.find((file) => file.path === currentFile.path)?.content ?? ""
+              }
+              encoding={currentFile.encoding}
+              onChange={updateContent}
+              onSaveShortcut={() => void handleSave("none")}
+              height="420px"
+              minHeight={360}
             />
           ) : (
             <div className="notice">快照中没有文件，请先添加 SKILL.md。</div>
@@ -459,10 +378,41 @@ export default function SkillEditorPage() {
                   : "等待首次稳定性评测结果"}
               </div>
             </div>
-            <Badge tone={failedModels.length ? "amber" : "green"}>
-              {failedModels.length ? `${failedModels.length} 个失败模型` : "暂无失败模型"}
+            <Badge tone={failedModels.length + manualIssues.length ? "amber" : "green"}>
+              {manualIssues.length
+                ? `${manualIssues.length} 个人工抽检问题`
+                : failedModels.length
+                  ? `${failedModels.length} 个失败模型`
+                  : "暂无失败模型"}
             </Badge>
           </div>
+
+          {reviews.length ? (
+            <div className="problem-group" data-testid="editor-review-notes">
+              <div className="problem-group-title">人工评定问题备注</div>
+              {reviews.map((review) => (
+                <div className="suggestion" key={`editor-review-${review.attempt_id}`}>
+                  <div className="suggestion-head">
+                    <strong>
+                      <span className="mono">{review.model}</span>
+                      <span style={{ marginLeft: 8 }}>
+                        <Badge tone={REVIEW_TONE[review.rating] ?? "muted"}>
+                          {REVIEW_LABELS[review.rating] ?? review.rating}
+                        </Badge>
+                      </span>
+                    </strong>
+                    <Badge tone="muted">{score100(reviewScore(review))} 分</Badge>
+                  </div>
+                  <p style={{ fontSize: 12 }}>
+                    {review.note.trim() || "未填写具体问题备注。"}
+                  </p>
+                  <div className="suggestion-signal">
+                    来自评测 {review.benchmark_id} · attempt {shortHash(review.attempt_id, 8)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           {!diagnosis ? (
             <div className="notice">
@@ -494,7 +444,9 @@ export default function SkillEditorPage() {
                 </div>
               ) : (
                 <div className="notice" style={{ marginBottom: 10 }}>
-                  上次评测全部模型均通过硬门禁，可直接全矩阵复测验证零回归。
+                  {manualIssues.length
+                    ? "L1 全部通过，但人工抽检发现瑕疵：请对照上方问题备注改写 SKILL.md，再用复测验证。"
+                    : "上次评测全部模型均通过硬门禁，可直接全矩阵复测验证零回归。"}
                 </div>
               )}
 
@@ -527,7 +479,7 @@ export default function SkillEditorPage() {
                 </div>
               ))}
 
-              {diagnosis.attributions.length === 0 ? (
+              {diagnosis.attributions.length === 0 && !manualIssues.length ? (
                 <div className="notice">L1 未检测到能力性失败，无需改写。</div>
               ) : null}
             </>

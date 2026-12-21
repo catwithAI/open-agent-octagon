@@ -1,0 +1,874 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, readableError } from "../api/client";
+import type {
+  ArtifactFile,
+  ArtifactItem,
+  BenchmarkArtifacts,
+  ReviewItem,
+  ReviewRating,
+} from "../api/types";
+import { Badge, decisionTone, type BadgeTone } from "./Badge";
+import { REVIEW_LABELS, REVIEW_RATING_OPTIONS, reviewScore } from "../lib/diagnosis";
+import { score100 } from "../lib/format";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+export const REVIEW_TONE: Record<string, BadgeTone> = {
+  good: "green",
+  flawed: "amber",
+  bad: "red",
+};
+
+const KIND_ICONS: Record<string, string> = {
+  office: "📊",
+  markdown: "📝",
+  html: "🌐",
+  image: "🖼️",
+  code: "⌨️",
+  text: "📄",
+  binary: "📦",
+};
+
+const CATEGORY_LABELS: Record<string, string> = {
+  deliverable: "交付物",
+  auxiliary: "辅助文件",
+  noise: "构建/噪声",
+};
+
+interface PreviewDescriptor {
+  pages: string[];
+  text: string | null;
+  html: string | null;
+}
+
+function formatBytes(size: number | null): string {
+  if (size === null || size === undefined || Number.isNaN(size)) return "—";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * 契约里 error 是 string | null，但旧版内核聚合可能返回 {code, message}；
+ * 统一转成可渲染字符串，避免 React 直接渲染对象。
+ */
+function errorTextOf(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") return value;
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const message = typeof record.message === "string" ? record.message : "";
+    const code = typeof record.code === "string" ? record.code : "";
+    if (message) return code ? `${message}（${code}）` : message;
+    if (code) return code;
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return "产物读取失败";
+    }
+  }
+  return String(value);
+}
+
+function asPageSource(value: unknown): string | null {
+  if (typeof value === "string" && value.trim()) return value;
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    for (const key of ["image_url", "url", "src", "image", "data_url"]) {
+      const candidate = record[key];
+      if (typeof candidate === "string" && candidate.trim()) return candidate;
+    }
+  }
+  return null;
+}
+
+function normalizeDescriptor(raw: unknown): PreviewDescriptor {
+  const empty: PreviewDescriptor = { pages: [], text: null, html: null };
+  if (raw === null || raw === undefined) return empty;
+
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return empty;
+    if (trimmed.startsWith("<")) return { ...empty, html: trimmed };
+    if (/^data:image\//i.test(trimmed) || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(trimmed)) {
+      return { ...empty, pages: [trimmed] };
+    }
+    return { ...empty, text: trimmed };
+  }
+
+  if (Array.isArray(raw)) {
+    const pages = raw
+      .map(asPageSource)
+      .filter((page): page is string => Boolean(page));
+    return { ...empty, pages };
+  }
+
+  const record = raw as Record<string, unknown>;
+  const pagesRaw = Array.isArray(record.pages)
+    ? record.pages
+    : Array.isArray(record.renders)
+      ? record.renders
+      : Array.isArray(record.images)
+        ? record.images
+        : null;
+  const pages = pagesRaw
+    ? pagesRaw.map(asPageSource).filter((page): page is string => Boolean(page))
+    : [];
+  const direct = asPageSource(record);
+  if (pages.length === 0 && direct) pages.push(direct);
+
+  const text =
+    typeof record.text === "string"
+      ? record.text
+      : typeof record.content === "string"
+        ? record.content
+        : null;
+  const html = typeof record.html === "string" ? record.html : null;
+  return { pages, text, html };
+}
+
+function useRemoteText(url: string, enabled = true) {
+  const [content, setContent] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(enabled);
+
+  useEffect(() => {
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
+    if (!url) {
+      setLoading(false);
+      setError("缺少内容地址，请直接下载原文件查看。");
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setContent(null);
+    setError(null);
+    fetch(url)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.text();
+      })
+      .then((text) => {
+        if (!cancelled) setContent(text);
+      })
+      .catch(() => {
+        if (!cancelled) setError("内容拉取失败，请直接下载原文件查看。");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [url, enabled]);
+
+  return { content, error, loading };
+}
+
+function useOfficeDescriptor(url: string, enabled: boolean) {
+  const [descriptor, setDescriptor] = useState<PreviewDescriptor | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(enabled);
+
+  useEffect(() => {
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
+    if (!url) {
+      setLoading(false);
+      setError("缺少预览地址，请直接下载原文件查看。");
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setDescriptor(null);
+    setError(null);
+    fetch(url)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const raw = await response.text();
+        try {
+          return JSON.parse(raw) as unknown;
+        } catch {
+          return raw;
+        }
+      })
+      .then((raw) => {
+        if (!cancelled) setDescriptor(normalizeDescriptor(raw));
+      })
+      .catch(() => {
+        if (!cancelled) setError("预览 descriptor 拉取失败，请直接下载原文件查看。");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [url, enabled]);
+
+  return { descriptor, error, loading };
+}
+
+function DownloadButton({ file, compact = false }: { file: ArtifactFile; compact?: boolean }) {
+  return (
+    <a
+      className={`btn btn-sm${compact ? " artifact-download" : ""}`}
+      href={file.content_url}
+      download={file.name}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={`下载 ${file.name}`}
+    >
+      下载{compact ? "" : "原文件"}
+    </a>
+  );
+}
+
+function OfficePreview({ file }: { file: ArtifactFile }) {
+  const { descriptor, error, loading } = useOfficeDescriptor(file.preview_url, true);
+  const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    setPage(0);
+  }, [file.path]);
+
+  const pages = descriptor?.pages ?? [];
+  const current = pages[Math.min(page, Math.max(pages.length - 1, 0))];
+
+  if (loading) {
+    return <div className="artifact-preview-empty">正在读取逐页渲染图…</div>;
+  }
+  if (error) {
+    return (
+      <div className="artifact-preview-empty">
+        <p>{error}</p>
+        <DownloadButton file={file} />
+      </div>
+    );
+  }
+  if (pages.length > 0 && current) {
+    return (
+      <div className="office-preview" data-testid="office-preview">
+        <div className="office-page">
+          <img src={current} alt={`${file.name} 第 ${page + 1} 页`} />
+        </div>
+        <div className="office-pager">
+          <button
+            className="btn btn-sm"
+            type="button"
+            onClick={() => setPage((value) => Math.max(0, value - 1))}
+            disabled={page <= 0}
+          >
+            上一页
+          </button>
+          <span className="mono">
+            第 {Math.min(page + 1, pages.length)} / {pages.length} 页
+          </span>
+          <button
+            className="btn btn-sm"
+            type="button"
+            onClick={() => setPage((value) => Math.min(pages.length - 1, value + 1))}
+            disabled={page >= pages.length - 1}
+          >
+            下一页
+          </button>
+          <DownloadButton file={file} compact />
+        </div>
+      </div>
+    );
+  }
+  if (descriptor?.html) {
+    return (
+      <iframe
+        className="artifact-iframe"
+        title={`${file.name} 预览`}
+        sandbox=""
+        srcDoc={descriptor.html}
+      />
+    );
+  }
+  if (descriptor?.text) {
+    return <pre className="artifact-code">{descriptor.text.slice(0, 4000)}</pre>;
+  }
+  return (
+    <div className="artifact-preview-empty" data-testid="office-no-pages">
+      <p>后端暂未返回该 Office 文件的逐页渲染图。</p>
+      <DownloadButton file={file} />
+    </div>
+  );
+}
+
+function MarkdownPreview({ file }: { file: ArtifactFile }) {
+  const { content, error, loading } = useRemoteText(file.content_url);
+  const [source, setSource] = useState(false);
+
+  if (loading) return <div className="artifact-preview-empty">正在读取 Markdown…</div>;
+  if (error) {
+    return (
+      <div className="artifact-preview-empty">
+        <p>{error}</p>
+        <DownloadButton file={file} />
+      </div>
+    );
+  }
+  const text = content ?? "";
+  return (
+    <div className="artifact-markdown" data-testid="markdown-artifact-preview">
+      <div className="artifact-preview-toolbar">
+        <button
+          type="button"
+          className={`btn btn-sm${source ? "" : " btn-primary"}`}
+          aria-pressed={!source}
+          onClick={() => setSource(false)}
+        >
+          渲染
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm${source ? " btn-primary" : ""}`}
+          aria-pressed={source}
+          onClick={() => setSource(true)}
+        >
+          源码
+        </button>
+        <DownloadButton file={file} compact />
+      </div>
+      {source ? (
+        <pre className="artifact-code">{text.slice(0, 12000)}</pre>
+      ) : (
+        <div className="markdown-preview">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HtmlPreview({ file }: { file: ArtifactFile }) {
+  const { content, error, loading } = useRemoteText(file.content_url);
+  const [source, setSource] = useState(false);
+
+  if (loading) return <div className="artifact-preview-empty">正在读取 HTML…</div>;
+  if (error) {
+    return (
+      <div className="artifact-preview-empty">
+        <p>{error}</p>
+        <DownloadButton file={file} />
+      </div>
+    );
+  }
+  const text = content ?? "";
+  return (
+    <div className="artifact-html" data-testid="html-artifact-preview">
+      <div className="artifact-preview-toolbar">
+        <button
+          type="button"
+          className={`btn btn-sm${source ? "" : " btn-primary"}`}
+          aria-pressed={!source}
+          onClick={() => setSource(false)}
+        >
+          预览
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm${source ? " btn-primary" : ""}`}
+          aria-pressed={source}
+          onClick={() => setSource(true)}
+        >
+          源码
+        </button>
+        <DownloadButton file={file} compact />
+      </div>
+      {source ? (
+        <pre className="artifact-code">{text.slice(0, 12000)}</pre>
+      ) : (
+        <iframe
+          className="artifact-iframe"
+          title={`${file.name} 预览`}
+          sandbox=""
+          srcDoc={text}
+        />
+      )}
+    </div>
+  );
+}
+
+function TextPreview({ file }: { file: ArtifactFile }) {
+  const { content, error, loading } = useRemoteText(file.content_url);
+  if (loading) return <div className="artifact-preview-empty">正在读取文本内容…</div>;
+  if (error) {
+    return (
+      <div className="artifact-preview-empty">
+        <p>{error}</p>
+        <DownloadButton file={file} />
+      </div>
+    );
+  }
+  const text = content ?? "";
+  const limit = 4000;
+  return (
+    <div className="artifact-text" data-testid="text-artifact-preview">
+      <pre className="artifact-code">{text.slice(0, limit)}</pre>
+      {text.length > limit ? (
+        <div className="artifact-preview-empty">
+          内容较长，已截断前 {limit} 字符。
+          <DownloadButton file={file} compact />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ArtifactPreview({ file }: { file: ArtifactFile | null }) {
+  if (!file) {
+    return <div className="artifact-preview-empty">该模型本次没有可预览产物。</div>;
+  }
+  if (file.kind === "office") return <OfficePreview file={file} />;
+  if (file.kind === "markdown") return <MarkdownPreview file={file} />;
+  if (file.kind === "html") return <HtmlPreview file={file} />;
+  if (file.kind === "image") {
+    return (
+      <div className="artifact-image">
+        <img src={file.content_url} alt={file.name} />
+        <DownloadButton file={file} compact />
+      </div>
+    );
+  }
+  if (file.kind === "binary") {
+    return (
+      <div className="artifact-preview-empty">
+        <p>二进制产物不支持在线预览，请下载后查看。</p>
+        <DownloadButton file={file} />
+      </div>
+    );
+  }
+  return <TextPreview file={file} />;
+}
+
+function sourceFiles(files: ArtifactFile[], includeNoise: boolean): ArtifactFile[] {
+  return files.filter((file) => includeNoise || file.category !== "noise");
+}
+
+function defaultFile(files: ArtifactFile[]): ArtifactFile | null {
+  return (
+    files.find((file) => file.category === "deliverable") ??
+    files.find((file) => file.category !== "noise") ??
+    files[0] ??
+    null
+  );
+}
+
+interface ModelGroup {
+  key: string;
+  agent: string;
+  model: string;
+  items: ArtifactItem[];
+}
+
+function groupArtifacts(items: ArtifactItem[]): ModelGroup[] {
+  const groups = new Map<string, ModelGroup>();
+  for (const item of items) {
+    const agent = item.agent || "unknown-agent";
+    const model = item.model || "unknown-model";
+    const key = `${agent}|${model}`;
+    const group = groups.get(key);
+    if (group) group.items.push(item);
+    else groups.set(key, { key, agent, model, items: [item] });
+  }
+  for (const group of groups.values()) {
+    group.items.sort((left, right) => left.repeat - right.repeat);
+  }
+  return [...groups.values()];
+}
+
+function decisionLabel(decision: string): string {
+  if (decision === "pass") return "L1 通过";
+  if (decision === "warn") return "L1 告警";
+  if (decision === "block") return "L1 未通过";
+  if (decision === "infra_error") return "基建异常";
+  return `L1 ${decision || "未知"}`;
+}
+
+export interface ArtifactEditRequest {
+  attemptId: string;
+  model: string;
+  agent: string;
+  repeat: number;
+  note: string;
+}
+
+export interface ArtifactCompareSectionProps {
+  benchmarkId: string;
+  kernelBase: string;
+  reviews: ReviewItem[];
+  onReviewSaved: (review: ReviewItem) => void;
+  onEditSkill: (request: ArtifactEditRequest) => void;
+}
+
+function ModelCard({
+  group,
+  kernelBase,
+  benchmarkId,
+  reviews,
+  onReviewSaved,
+  onEditSkill,
+}: {
+  group: ModelGroup;
+  kernelBase: string;
+  benchmarkId: string;
+  reviews: ReviewItem[];
+  onReviewSaved: (review: ReviewItem) => void;
+  onEditSkill: (request: ArtifactEditRequest) => void;
+}) {
+  const latestRepeat = group.items[group.items.length - 1]?.repeat ?? 0;
+  const [repeat, setRepeat] = useState(latestRepeat);
+  const [selectedPath, setSelectedPath] = useState<string>("");
+  const [showNoise, setShowNoise] = useState(false);
+  const [rating, setRating] = useState<ReviewRating | "">("");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRepeat((current) =>
+      group.items.some((item) => item.repeat === current) ? current : latestRepeat,
+    );
+  }, [group.items, latestRepeat]);
+
+  const item = group.items.find((entry) => entry.repeat === repeat) ?? group.items[0];
+  const review = useMemo(
+    () => reviews.find((entry) => entry.attempt_id === item?.attempt_id) ?? null,
+    [reviews, item?.attempt_id],
+  );
+
+  useEffect(() => {
+    setRating(review?.rating ?? "");
+    setNote(review?.note ?? "");
+    setSaveError(null);
+  }, [item?.attempt_id, review?.rating, review?.note, review?.updated_at]);
+
+  const selected = useMemo(() => {
+    const files = item?.files ?? [];
+    return files.find((file) => file.path === selectedPath) ?? defaultFile(files);
+  }, [item, selectedPath]);
+
+  const visibleFiles = sourceFiles(item?.files ?? [], showNoise);
+  const noiseCount = (item?.files ?? []).filter((file) => file.category === "noise").length;
+
+  if (!item) {
+    return null;
+  }
+
+  async function saveReview() {
+    if (!rating) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const saved = await api.putReview(benchmarkId, item.attempt_id, {
+        rating,
+        note,
+        agent: item.agent,
+        model: item.model,
+      });
+      onReviewSaved(saved);
+    } catch (cause) {
+      setSaveError(readableError(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <article className="artifact-card" data-testid={`artifact-card-${group.model}`}>
+      <header className="artifact-card-head">
+        <div className="artifact-card-title">
+          <strong>{group.model}</strong>
+          <Badge tone={decisionTone(item.decision)}>{decisionLabel(item.decision)}</Badge>
+        </div>
+        <div className="artifact-card-meta">
+          <span>{item.deliverable_count} 个交付物</span>
+          <span>{item.total_count} 个文件</span>
+          {item.run_id ? (
+            <a
+              className="artifact-run-link"
+              href={`${kernelBase.replace(/\/+$/, "")}/runs/${encodeURIComponent(item.run_id)}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              打开 Kernel 轨迹 ↗
+            </a>
+          ) : null}
+        </div>
+        {group.items.length > 1 ? (
+          <div className="repeat-switch" role="group" aria-label={`${group.model} 轮次切换`}>
+            {group.items.map((entry) => (
+              <button
+                key={entry.attempt_id}
+                type="button"
+                className={`btn btn-sm${entry.repeat === repeat ? " btn-primary" : ""}`}
+                aria-pressed={entry.repeat === repeat}
+                onClick={() => {
+                  setRepeat(entry.repeat);
+                  setSelectedPath("");
+                }}
+              >
+                第 {entry.repeat + 1} 次
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </header>
+
+      {item.error ? <div className="notice artifact-error">{item.error}</div> : null}
+
+      <div className="artifact-files">
+        {visibleFiles.length === 0 ? (
+          <div className="artifact-preview-empty">本次没有产物文件。</div>
+        ) : (
+          visibleFiles.map((file) => (
+            <div
+              key={file.path}
+              className={`artifact-file-row${
+                selected?.path === file.path ? " artifact-file-row-active" : ""
+              }`}
+            >
+              <button
+                type="button"
+                className="artifact-file-main"
+                title={file.path}
+                onClick={() => setSelectedPath(file.path)}
+              >
+                <span aria-hidden="true">{KIND_ICONS[file.kind] ?? "📄"}</span>
+                <span className="artifact-file-name">{file.name}</span>
+                <span className="artifact-file-size">{formatBytes(file.size_bytes)}</span>
+                <span className="artifact-file-category">
+                  {CATEGORY_LABELS[file.category] ?? file.category}
+                </span>
+              </button>
+              <DownloadButton file={file} compact />
+            </div>
+          ))
+        )}
+        {noiseCount > 0 ? (
+          <button
+            className="btn btn-sm artifact-noise-toggle"
+            type="button"
+            aria-expanded={showNoise}
+            onClick={() => setShowNoise((value) => !value)}
+          >
+            {showNoise ? "收起" : "展开"}构建/噪声文件 ({noiseCount})
+          </button>
+        ) : null}
+      </div>
+
+      <section className="artifact-preview" aria-label={`${group.model} 产物预览`}>
+        <div className="artifact-preview-title">
+          <span className="mono">{selected?.path ?? "无选中文件"}</span>
+          {selected ? <Badge tone="muted">{selected.kind}</Badge> : null}
+        </div>
+        <ArtifactPreview file={selected} />
+      </section>
+
+      <section className="artifact-review" aria-label={`${group.model} 人工评定`}>
+        <div className="artifact-review-head">
+          <strong>人工评定</strong>
+          {review ? (
+            <span className="artifact-review-current">
+              <Badge tone={REVIEW_TONE[review.rating] ?? "muted"}>
+                {REVIEW_LABELS[review.rating] ?? review.rating}
+              </Badge>
+              <span className="mono">{score100(reviewScore(review))}</span>
+            </span>
+          ) : (
+            <Badge tone="muted">尚未评定</Badge>
+          )}
+        </div>
+        <div className="artifact-rating">
+          {REVIEW_RATING_OPTIONS.map((option) => (
+            <button
+              key={option.rating}
+              type="button"
+              className={`btn btn-sm${rating === option.rating ? " btn-primary" : ""}`}
+              aria-pressed={rating === option.rating}
+              onClick={() => setRating(option.rating)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <textarea
+          className="field-input artifact-note"
+          rows={2}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="记录具体问题，例如「第 3 篇作文缺失 / 排版错乱」"
+          aria-label={`问题备注 ${group.model} 第 ${item.repeat + 1} 次`}
+        />
+        <div className="artifact-review-actions">
+          <button
+            className="btn btn-sm btn-green"
+            type="button"
+            onClick={() => void saveReview()}
+            disabled={!rating || saving}
+          >
+            {saving ? "正在保存…" : "保存评定"}
+          </button>
+          <button
+            className="btn btn-sm"
+            type="button"
+            onClick={() =>
+              onEditSkill({
+                attemptId: item.attempt_id,
+                model: group.model,
+                agent: item.agent,
+                repeat: item.repeat,
+                note: note.trim() || review?.note || "",
+              })
+            }
+          >
+            针对此问题改 Skill →
+          </button>
+          <span className="card-sub">
+            good=100 / flawed=60 / bad=20
+          </span>
+        </div>
+        {saveError ? (
+          <div style={{ color: "var(--red)", fontSize: 11.5 }} role="alert">
+            {saveError}
+          </div>
+        ) : null}
+      </section>
+    </article>
+  );
+}
+
+export default function ArtifactCompareSection({
+  benchmarkId,
+  kernelBase,
+  reviews,
+  onReviewSaved,
+  onEditSkill,
+}: ArtifactCompareSectionProps) {
+  const [data, setData] = useState<BenchmarkArtifacts | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+
+  const load = useCallback(async () => {
+    if (!benchmarkId) return;
+    setLoading(true);
+    try {
+      const result = await api.getBenchmarkArtifacts(benchmarkId);
+      setData({
+        benchmark_id: result.benchmark_id || benchmarkId,
+        items: (Array.isArray(result.items) ? result.items : []).map((item) => ({
+          ...item,
+          files: Array.isArray(item.files) ? item.files : [],
+          error: errorTextOf(item.error),
+        })),
+      });
+      setError(null);
+    } catch (cause) {
+      setError(readableError(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [benchmarkId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const groups = useMemo(() => groupArtifacts(data?.items ?? []), [data]);
+  const activeKeys = selected ?? new Set(groups.map((group) => group.key));
+
+  return (
+    <div className="card artifact-compare" data-testid="artifact-compare">
+      <div className="card-header">
+        <div>
+          <div className="card-title">产物并排对比（人工抽检）</div>
+          <div className="card-sub">
+            直接对照各模型真实产物：先看交付物，再评定质量；L1 只代表跑通，质量由人工抽检补位。
+          </div>
+        </div>
+        <div className="artifact-compare-head">
+          <Badge tone={groups.length ? "blue" : "muted"}>
+            {groups.length} 个模型 · {data?.items?.length ?? 0} 轮产物
+          </Badge>
+          <button className="btn btn-sm" type="button" onClick={() => void load()}>
+            刷新产物
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="notice">正在读取各模型产物清单…</div>
+      ) : error ? (
+        <div className="notice" role="alert">
+          产物清单暂不可用：{error}
+          <div style={{ marginTop: 8 }}>
+            <button className="btn btn-sm" type="button" onClick={() => void load()}>
+              重试
+            </button>
+          </div>
+        </div>
+      ) : groups.length === 0 ? (
+        <div className="notice">本次评测没有可对比的产物文件。</div>
+      ) : (
+        <>
+          {groups.length > 3 ? (
+            <div className="artifact-model-picker" role="group" aria-label="选择对比模型">
+              <span className="card-sub">选择对比模型：</span>
+              {groups.map((group) => {
+                const checked = activeKeys.has(group.key);
+                return (
+                  <label
+                    key={group.key}
+                    className={`artifact-model-chip${checked ? " artifact-model-chip-on" : ""}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      aria-label={`对比 ${group.model}`}
+                      onChange={() => {
+                        const next = new Set(activeKeys);
+                        if (checked) next.delete(group.key);
+                        else next.add(group.key);
+                        setSelected(next);
+                      }}
+                    />
+                    {group.model}
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className="artifact-grid">
+            {groups
+              .filter((group) => activeKeys.has(group.key))
+              .map((group) => (
+                <ModelCard
+                  key={group.key}
+                  group={group}
+                  kernelBase={kernelBase}
+                  benchmarkId={benchmarkId}
+                  reviews={reviews}
+                  onReviewSaved={onReviewSaved}
+                  onEditSkill={onEditSkill}
+                />
+              ))}
+          </div>
+          {activeKeys.size === 0 ? (
+            <div className="notice">请至少勾选一个模型进行对比。</div>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}

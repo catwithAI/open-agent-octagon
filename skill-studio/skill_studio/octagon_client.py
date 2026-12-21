@@ -392,6 +392,38 @@ class OctagonClient:
     def models_url(self) -> str:
         return f"{self._base_url}{self._api_prefix}/models"
 
+    # ---------- attempt artifacts（只读薄代理，直接打 Kernel） ----------
+
+    def attempt_artifacts_url(self, run_id: str, attempt_id: str) -> str:
+        return (
+            f"{self._base_url}{self._api_prefix}/runs/"
+            f"{quote(run_id, safe='')}/attempts/{quote(attempt_id, safe='')}"
+            "/artifacts"
+        )
+
+    @staticmethod
+    def _quote_artifact_path(path: str) -> str:
+        # 保留目录斜杠，逐段 quote（空格 / # / ? 等不会破坏 URL 结构）。
+        return quote(str(path or "").lstrip("/"), safe="/")
+
+    def attempt_artifact_preview_url(
+        self, run_id: str, attempt_id: str, path: str
+    ) -> str:
+        return (
+            f"{self._base_url}{self._api_prefix}/runs/"
+            f"{quote(run_id, safe='')}/attempts/{quote(attempt_id, safe='')}"
+            f"/artifact-previews/{self._quote_artifact_path(path)}"
+        )
+
+    def attempt_artifact_url(
+        self, run_id: str, attempt_id: str, path: str
+    ) -> str:
+        return (
+            f"{self._base_url}{self._api_prefix}/runs/"
+            f"{quote(run_id, safe='')}/attempts/{quote(attempt_id, safe='')}"
+            f"/artifacts/{self._quote_artifact_path(path)}"
+        )
+
     # ---------- low-level request ----------
 
     def _request(
@@ -473,6 +505,33 @@ class OctagonClient:
             ) from exc
         return _extract_items(payload)
 
+    def _get_any(self, url: str) -> Any:
+        """GET 任意 JSON 响应（允许内核返回数组等非对象结构）。"""
+        try:
+            response = self._client.request("GET", url)
+        except httpx.HTTPError as exc:
+            raise OctagonError(
+                f"Octagon 请求失败（GET {url}）：{exc}",
+                code="transport_error",
+            ) from exc
+        if response.status_code >= 400:
+            code, message = _extract_error(response)
+            raise OctagonError(
+                f"Octagon 返回 HTTP {response.status_code}：{message}",
+                status_code=response.status_code,
+                code=code,
+                body=response.text[:2000],
+            )
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise OctagonError(
+                f"Octagon 返回非 JSON 响应（GET {url}）",
+                status_code=response.status_code,
+                code="invalid_response",
+                body=response.text[:2000],
+            ) from exc
+
     def list_envs(self) -> list[dict[str, Any]]:
         """``GET {base}{api_prefix}/envs``：内核可用场景 / 任务目录。"""
         return self._get_collection(self.envs_url)
@@ -489,6 +548,69 @@ class OctagonClient:
             if exc.status_code == 404:
                 return self._get_collection(self.blade_models_url)
             raise
+
+    def list_attempt_artifacts(
+        self, run_id: str, attempt_id: str
+    ) -> dict[str, Any]:
+        """``GET /runs/{run_id}/attempts/{attempt_id}/artifacts``（内核产物目录）。"""
+        payload = self._get_any(self.attempt_artifacts_url(run_id, attempt_id))
+        if isinstance(payload, Mapping):
+            return dict(payload)
+        # 内核可能直接返回文件列表：统一包成 ``{"files": [...]}`` 便于上层提取。
+        if isinstance(payload, list):
+            return {"files": list(payload)}
+        raise OctagonError(
+            "Octagon 产物目录响应格式非法",
+            code="invalid_response",
+            body=payload,
+        )
+
+    def get_attempt_artifact_preview(
+        self, run_id: str, attempt_id: str, path: str
+    ) -> dict[str, Any]:
+        """``GET .../artifact-previews/{path}``：只读预览描述符（JSON）。"""
+        return self._request(
+            "GET", self.attempt_artifact_preview_url(run_id, attempt_id, path)
+        )
+
+    def fetch_attempt_artifact(
+        self, run_id: str, attempt_id: str, path: str
+    ) -> tuple[bytes, str, dict[str, str]]:
+        """``GET .../artifacts/{path}``：返回 ``(bytes, media_type, headers)``。"""
+        url = self.attempt_artifact_url(run_id, attempt_id, path)
+        try:
+            response = self._client.request(
+                "GET", url, headers={"Accept": "*/*"}
+            )
+        except httpx.HTTPError as exc:
+            raise OctagonError(
+                f"Octagon 请求失败（GET {url}）：{exc}",
+                code="transport_error",
+            ) from exc
+        if response.status_code >= 400:
+            code, message = _extract_error(response)
+            raise OctagonError(
+                f"Octagon 返回 HTTP {response.status_code}：{message}",
+                status_code=response.status_code,
+                code=code,
+                body=response.text[:2000],
+            )
+        media_type = (
+            response.headers.get("content-type")
+            or "application/octet-stream"
+        )
+        skipped = {
+            "content-type",
+            "content-length",
+            "transfer-encoding",
+            "connection",
+        }
+        extra_headers = {
+            key: value
+            for key, value in response.headers.items()
+            if key.lower() not in skipped
+        }
+        return response.content, media_type, extra_headers
 
     def create_run(
         self,

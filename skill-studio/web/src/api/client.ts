@@ -2,6 +2,7 @@ import type {
   AssetKind,
   AssetSnapshotSummary,
   Benchmark,
+  BenchmarkArtifacts,
   BenchmarkCreateBody,
   BenchmarkSummary,
   Capabilities,
@@ -11,6 +12,9 @@ import type {
   PassportList,
   RetestBody,
   RetestResponse,
+  ReviewItem,
+  ReviewList,
+  ReviewWriteBody,
   ServerDiagnosisPayload,
   SkillPassport,
   Snapshot,
@@ -219,6 +223,41 @@ export const api = {
   getBenchmarkDiagnosis(benchmarkId: string): Promise<ServerDiagnosisPayload> {
     return request<ServerDiagnosisPayload>(
       `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/diagnosis`,
+    );
+  },
+
+  /* ---------- 产物与人工评定 ---------- */
+
+  getBenchmarkArtifacts(benchmarkId: string): Promise<BenchmarkArtifacts> {
+    return request<BenchmarkArtifacts>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/artifacts`,
+    );
+  },
+
+  listReviews(benchmarkId: string): Promise<ReviewList> {
+    return request<ReviewList>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/reviews`,
+    );
+  },
+
+  putReview(
+    benchmarkId: string,
+    attemptId: string,
+    body: ReviewWriteBody,
+  ): Promise<ReviewItem> {
+    return request<ReviewItem>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/reviews/${encodeURIComponent(attemptId)}`,
+      jsonInit("PUT", body),
+    );
+  },
+
+  deleteReview(
+    benchmarkId: string,
+    attemptId: string,
+  ): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/reviews/${encodeURIComponent(attemptId)}`,
+      { method: "DELETE" },
     );
   },
 

@@ -75,6 +75,136 @@ export function decisionScore(decision: VerdictDecision): number {
   return 0;
 }
 
+/* ---------- 真实自动质量分 / 人工评定 ---------- */
+
+export interface ObservationQuality {
+  /** 本次 observation 是否存在真实自动质量分（软评分或 L2 硬门禁）。 */
+  hasAutoScore: boolean;
+  /** 归一化到 0..1 的自动质量分；无自动分时为 null。 */
+  score: number | null;
+  /** 是否存在 L2 层硬门禁。 */
+  hasL2Gate: boolean;
+  /** 只有 L1 执行门禁，没有任何真实质量分。 */
+  onlyL1: boolean;
+  /** 本次出现的 score_hint 原始值（已归一化）。 */
+  hints: number[];
+}
+
+function normalizeScoreHint(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  if (value < 0) return null;
+  if (value <= 1) return value;
+  if (value <= 100) return value / 100;
+  return null;
+}
+
+function softFindingsOf(observation: BenchmarkObservation): Record<string, unknown>[] {
+  const verdict = asRecord(observation.treatment?.verdict);
+  const findings = verdict.soft_findings;
+  if (!Array.isArray(findings)) return [];
+  return findings.map((finding) => asRecord(finding));
+}
+
+function hardGatesOf(observation: BenchmarkObservation): Record<string, unknown>[] {
+  const verdict = asRecord(observation.treatment?.verdict);
+  const gates = verdict.hard_gates;
+  if (!Array.isArray(gates)) return [];
+  return gates.map((gate) => asRecord(gate));
+}
+
+/**
+ * 判断一次 observation 是否带真实自动质量分：
+ * - `verdict.soft_findings[*].score_hint` 是 number；或
+ * - 存在 `layer === 'L2'` 的硬门禁（L2 才是产物质量层）。
+ * 只有 L1 执行门禁（如自定义 Prompt 的 `__adhoc__`）时返回 false，绝不伪造 100 分。
+ */
+export function observationQuality(
+  observation: BenchmarkObservation,
+): ObservationQuality {
+  const findings = softFindingsOf(observation);
+  const hints = findings
+    .map((finding) => normalizeScoreHint(finding.score_hint))
+    .filter((value): value is number => value !== null);
+  const gates = hardGatesOf(observation);
+  const l2Gates = gates.filter((gate) => asString(gate.layer).toUpperCase() === "L2");
+  const hasL2Gate = l2Gates.length > 0;
+  const hasAutoScore = hints.length > 0 || hasL2Gate;
+
+  let score: number | null = null;
+  if (hints.length) {
+    score = hints.reduce((sum, value) => sum + value, 0) / hints.length;
+  } else if (hasL2Gate) {
+    const passed = l2Gates.filter((gate) => asString(gate.status) === "passed").length;
+    score = passed / l2Gates.length;
+  }
+
+  return {
+    hasAutoScore,
+    score,
+    hasL2Gate,
+    onlyL1:
+      !hasAutoScore &&
+      gates.length > 0 &&
+      gates.every((gate) => asString(gate.layer).toUpperCase() !== "L2"),
+    hints,
+  };
+}
+
+export interface QualitySummary {
+  /** 真实自动质量分（0..1）；全部仅有 L1 时为 null。 */
+  autoScore: number | null;
+  /** 有真实自动分的 observation 数。 */
+  scored: number;
+  /** observation 总数。 */
+  total: number;
+  /** 是否所有 observation 都只有 L1 执行门禁（没有真实质量分）。 */
+  onlyL1: boolean;
+}
+
+/** 聚合一组 observation 的真实自动质量分；没有真实自动分时返回 null。 */
+export function summarizeQuality(
+  observations: BenchmarkObservation[],
+): QualitySummary {
+  let sum = 0;
+  let count = 0;
+  const qualities = observations.map(observationQuality);
+  for (const quality of qualities) {
+    if (quality.score !== null) {
+      sum += quality.score;
+      count += 1;
+    }
+  }
+  return {
+    autoScore: count ? sum / count : null,
+    scored: count,
+    total: observations.length,
+    onlyL1: observations.length > 0 && count === 0,
+  };
+}
+
+/** 人工评定 → 0..1 分数：good=100 / flawed=60 / bad=20，显式 score（0-100）优先。 */
+export function reviewScore(review: { rating: string; score: number | null }): number {
+  if (typeof review.score === "number" && Number.isFinite(review.score)) {
+    const clamped = Math.min(100, Math.max(0, review.score));
+    return clamped / 100;
+  }
+  if (review.rating === "good") return 1;
+  if (review.rating === "flawed") return 0.6;
+  return 0.2;
+}
+
+export const REVIEW_LABELS: Record<string, string> = {
+  good: "👍 符合",
+  flawed: "⚠️ 有瑕疵",
+  bad: "👎 不符合",
+};
+
+export const REVIEW_RATING_OPTIONS = [
+  { rating: "good", label: "👍 符合预期", short: "👍 符合" },
+  { rating: "flawed", label: "⚠️ 有瑕疵", short: "⚠️ 有瑕疵" },
+  { rating: "bad", label: "👎 不符合", short: "👎 不符合" },
+] as const;
+
 function gatesOf(observation: BenchmarkObservation) {
   const verdict = asRecord(observation.treatment?.verdict);
   const gates = verdict.hard_gates;

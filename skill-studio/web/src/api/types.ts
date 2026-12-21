@@ -444,6 +444,77 @@ export interface PassportList {
   count: number;
 }
 
+/* ---------- 产物对比（GET /v1/benchmarks/{id}/artifacts） ---------- */
+
+export type ArtifactCategory = "deliverable" | "auxiliary" | "noise";
+
+export type ArtifactKind =
+  | "office"
+  | "markdown"
+  | "html"
+  | "image"
+  | "text"
+  | "code"
+  | "binary";
+
+export interface ArtifactFile {
+  path: string;
+  name: string;
+  size_bytes: number | null;
+  category: ArtifactCategory;
+  kind: ArtifactKind;
+  /** 渲染 descriptor（office 逐页图片）。 */
+  preview_url: string;
+  /** 原始内容 / 下载地址。 */
+  content_url: string;
+}
+
+export interface ArtifactItem {
+  agent: string;
+  model: string;
+  repeat: number;
+  run_id: string;
+  attempt_id: string;
+  decision: string;
+  files: ArtifactFile[];
+  deliverable_count: number;
+  total_count: number;
+  error: string | null;
+}
+
+export interface BenchmarkArtifacts {
+  benchmark_id: string;
+  items: ArtifactItem[];
+}
+
+/* ---------- 人工评定（/v1/benchmarks/{id}/reviews） ---------- */
+
+export type ReviewRating = "good" | "flawed" | "bad";
+
+export interface ReviewItem {
+  benchmark_id: string;
+  attempt_id: string;
+  agent: string;
+  model: string;
+  rating: ReviewRating;
+  score: number | null;
+  note: string;
+  updated_at: string;
+}
+
+export interface ReviewList {
+  benchmark_id: string;
+  items: ReviewItem[];
+}
+
+export interface ReviewWriteBody {
+  rating: ReviewRating;
+  score?: number | null;
+  note?: string;
+  agent?: string;
+  model?: string;
+}
+
 /* ---------- L1 诊断（前端模型，兼容服务端接口 / 本地推导） ---------- */
 
 export type AttributionCategory =

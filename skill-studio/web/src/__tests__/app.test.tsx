@@ -4,9 +4,11 @@ import "@testing-library/jest-dom/vitest";
 import { MemoryRouter } from "react-router-dom";
 import App from "../App";
 import type {
+  ArtifactItem,
   Benchmark,
   BenchmarkObservation,
   BenchmarkSummary,
+  ReviewItem,
   SkillPassport,
 } from "../api/types";
 
@@ -480,6 +482,143 @@ const baseSnapshot = {
   note: "补充 check_layout 校验脚本",
 };
 
+const flashReview: ReviewItem = {
+  benchmark_id: "bch_done",
+  attempt_id: "att_fl_3",
+  agent: "blade-agent",
+  model: "qwen/deepseek-v4.1-flash",
+  rating: "flawed",
+  score: null,
+  note: "第 3 篇作文缺失 / 排版错乱",
+  updated_at: "2026-12-21T09:30:00+00:00",
+};
+
+function artifactItem(
+  model: string,
+  attemptId: string,
+  runId: string,
+  files: ArtifactItem["files"],
+): ArtifactItem {
+  return {
+    agent: "blade-agent",
+    model,
+    repeat: 2,
+    run_id: runId,
+    attempt_id: attemptId,
+    decision: "pass",
+    files,
+    deliverable_count: files.filter((file) => file.category === "deliverable").length,
+    total_count: files.length,
+    error: null,
+  };
+}
+
+const artifactsResponse = {
+  benchmark_id: "bch_done",
+  items: [
+    artifactItem("claude-opus-4.6", "att_op_3", "run_op_3", [
+      {
+        path: "deck.pptx",
+        name: "deck.pptx",
+        size_bytes: 520000,
+        category: "deliverable",
+        kind: "office",
+        preview_url: "/v1/previews/op_deck",
+        content_url: "/v1/files/op_deck.pptx",
+      },
+      {
+        path: "data.csv",
+        name: "data.csv",
+        size_bytes: 2048,
+        category: "auxiliary",
+        kind: "text",
+        preview_url: "/v1/previews/op_data",
+        content_url: "/v1/files/op_data.csv",
+      },
+      {
+        path: ".cache/build.log",
+        name: "build.log",
+        size_bytes: 1024,
+        category: "noise",
+        kind: "text",
+        preview_url: "/v1/previews/op_log",
+        content_url: "/v1/files/op_log.log",
+      },
+    ]),
+    artifactItem("qianwen/qwen3.8-max", "att_mx_3", "run_mx_3", [
+      {
+        path: "deck.pptx",
+        name: "deck.pptx",
+        size_bytes: 480000,
+        category: "deliverable",
+        kind: "office",
+        preview_url: "/v1/previews/mx_deck",
+        content_url: "/v1/files/mx_deck.pptx",
+      },
+      {
+        path: "deck-notes.md",
+        name: "deck-notes.md",
+        size_bytes: 3200,
+        category: "deliverable",
+        kind: "markdown",
+        preview_url: "/v1/previews/mx_notes",
+        content_url: "/v1/files/mx_notes.md",
+      },
+    ]),
+    artifactItem("qwen/deepseek-v4.1-flash", "att_fl_3", "run_fl_3", [
+      {
+        path: "story.md",
+        name: "story.md",
+        size_bytes: 1800,
+        category: "deliverable",
+        kind: "markdown",
+        preview_url: "/v1/previews/fl_story",
+        content_url: "/v1/files/fl_story.md",
+      },
+      {
+        path: "layout.html",
+        name: "layout.html",
+        size_bytes: 2600,
+        category: "auxiliary",
+        kind: "html",
+        preview_url: "/v1/previews/fl_layout",
+        content_url: "/v1/files/fl_layout.html",
+      },
+      {
+        path: ".build/tmp.log",
+        name: "tmp.log",
+        size_bytes: 512,
+        category: "noise",
+        kind: "text",
+        preview_url: "/v1/previews/fl_tmp",
+        content_url: "/v1/files/fl_tmp.log",
+      },
+    ]),
+  ],
+};
+
+const flashStoryMarkdown = "# 第 1 篇作文\n\n春天的校园，花开得很热闹。\n";
+const flashLayoutHtml = "<html><body><h1>排版预览</h1></body></html>";
+
+const adhocL1Benchmark: Benchmark = {
+  ...completedBenchmark,
+  benchmark_id: "bch_l1",
+  parent_benchmark_id: null,
+  env_ref: { name: "__adhoc__", version: "v1", task_ids: [] },
+  metadata: { adhoc_prompt: PROMPT_FIRST_TEXT },
+  observations: [
+    observation("claude-opus-4.6", 0, "pass"),
+    observation("claude-opus-4.6", 1, "pass"),
+    observation("claude-opus-4.6", 2, "pass"),
+    observation("qianwen/qwen3.8-max", 0, "pass"),
+    observation("qianwen/qwen3.8-max", 1, "pass"),
+    observation("qianwen/qwen3.8-max", 2, "pass"),
+    observation("qwen/deepseek-v4.1-flash", 0, "pass"),
+    observation("qwen/deepseek-v4.1-flash", 1, "pass"),
+    observation("qwen/deepseek-v4.1-flash", 2, "pass"),
+  ],
+};
+
 const runningBenchmark: Benchmark = {
   benchmark_id: "bch_run",
   status: "running",
@@ -908,12 +1047,15 @@ describe("稳定性矩阵与诊断", () => {
 });
 
 describe("改写与复测", () => {
-  it("编辑 SKILL.md、切换本地 Diff，保存快照并仅复测失败模型", async () => {
+  it("编辑页展示目录树 / CodeMirror / 人工问题备注，保存快照并仅复测失败模型", async () => {
     const calls = installFetch({
       "GET /v1/capabilities": { body: capabilities },
       "GET /v1/benchmarks/bch_done/diagnosis": {
         status: 404,
         body: { error: { code: "not_found", message: "诊断接口尚未实现" } },
+      },
+      "GET /v1/benchmarks/bch_done/reviews": {
+        body: { benchmark_id: "bch_done", items: [flashReview] },
       },
       "GET /v1/benchmarks/bch_done": { body: completedBenchmark },
       "GET /v1/benchmarks/bch_retest": {
@@ -938,20 +1080,27 @@ describe("改写与复测", () => {
 
     renderAt("/assets/ast_ppt/edit?fromBenchmark=bch_done");
 
-    const editor = await screen.findByLabelText("编辑 SKILL.md");
-    expect(editor).toHaveValue(baseSkillMd);
-    expect(screen.getAllByText("scripts/check_layout.py").length).toBeGreaterThan(0);
+    const editorGroup = await screen.findByRole("group", { name: "代码编辑器 SKILL.md" });
+    expect(editorGroup.querySelector(".cm-editor")).toBeTruthy();
+
+    const tree = screen.getByTestId("file-tree");
+    expect(within(tree).getByText("SKILL.md")).toBeInTheDocument();
+    expect(within(tree).getByText("scripts/")).toBeInTheDocument();
+    expect(within(tree).getByTitle("scripts/check_layout.py")).toBeInTheDocument();
     expect(
       (await screen.findAllByText("qwen/deepseek-v4.1-flash")).length,
     ).toBeGreaterThan(0);
 
-    const edited = `${baseSkillMd}\nStep 3. 【强制验收】必须运行 python scripts/check_layout.py 并贴出 exit code 0 输出。\n`;
-    fireEvent.change(editor, { target: { value: edited } });
-    expect(screen.getByText(/1 个文件已修改/)).toBeInTheDocument();
+    const reviewNotes = await screen.findByTestId("editor-review-notes");
+    expect(reviewNotes).toHaveTextContent("第 3 篇作文缺失 / 排版错乱");
+    expect(reviewNotes).toHaveTextContent("⚠️ 有瑕疵");
 
-    fireEvent.click(screen.getByRole("button", { name: "查看相对上一版的 Diff" }));
-    const diffView = await screen.findByTestId("diff-view");
-    expect(within(diffView).getByText(/【强制验收】/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Markdown 预览" }));
+    expect(screen.getByTestId("markdown-preview")).toHaveTextContent("核心约束");
+    fireEvent.click(screen.getByRole("tab", { name: "编辑源码" }));
+    expect(
+      screen.getByRole("group", { name: "代码编辑器 SKILL.md" }),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "保存并仅复测失败模型" }));
 
@@ -975,7 +1124,10 @@ describe("改写与复测", () => {
       note: string;
     };
     expect(snapshotBody.parent_snapshot_hash).toBe(HASH2);
-    expect(snapshotBody.content.files[0].content).toContain("【强制验收】");
+    const savedSkill = snapshotBody.content.files.find(
+      (file) => file.path === "SKILL.md",
+    );
+    expect(savedSkill?.content).toBe(baseSkillMd);
     expect(snapshotBody.note).toContain("仅复测失败模型");
 
     await waitFor(() =>
@@ -1000,5 +1152,228 @@ describe("改写与复测", () => {
     expect(
       await screen.findByText("bch_retest · 多模型稳定性矩阵与诊断"),
     ).toBeInTheDocument();
+  });
+});
+
+const artifactRoutes = {
+  "GET /v1/benchmarks/bch_done/artifacts": { body: artifactsResponse },
+  "GET /v1/previews/op_deck": {
+    body: {
+      pages: [{ image_url: "/img/op-1.png" }, { image_url: "/img/op-2.png" }],
+      page_count: 2,
+    },
+  },
+  "GET /v1/previews/mx_deck": {
+    body: { pages: [{ url: "/img/mx-1.png" }], page_count: 1 },
+  },
+  "GET /v1/files/op_data.csv": { body: "quarter,revenue\nQ3,120" },
+  "GET /v1/files/mx_notes.md": { body: "# 汇报备注\n\n包含 2 张图表。" },
+  "GET /v1/files/fl_story.md": { body: flashStoryMarkdown },
+  "GET /v1/files/fl_layout.html": { body: flashLayoutHtml },
+  "GET /v1/files/fl_tmp.log": { body: "build done" },
+};
+
+describe("产物质量评定与人工抽检", () => {
+  it("只有 L1 执行门禁且未人工评定时，绝不显示虚假 100 / 100", async () => {
+    installFetch({
+      "GET /v1/capabilities": { body: capabilities },
+      "GET /v1/benchmarks/bch_l1/diagnosis": {
+        status: 404,
+        body: { error: { code: "not_found", message: "无诊断" } },
+      },
+      "GET /v1/benchmarks/bch_l1/reviews": {
+        body: { benchmark_id: "bch_l1", items: [] },
+      },
+      "GET /v1/benchmarks/bch_l1": { body: adhocL1Benchmark },
+      "GET /v1/assets/ast_ppt": { body: assetDetail },
+      "GET /v1/passports": { body: { items: [], count: 0 } },
+    });
+
+    renderAt("/benchmarks/bch_l1");
+
+    const kpi = await screen.findByTestId("quality-kpi");
+    expect(within(kpi).getByText("产物质量评定")).toBeInTheDocument();
+    expect(within(kpi).getByText("待评定")).toBeInTheDocument();
+    expect(within(kpi).queryByText(/100/)).toBeNull();
+    expect(
+      within(kpi).getByText(/仅完成 L1 执行门禁校验；请在下方对照产物抽检评定/),
+    ).toBeInTheDocument();
+
+    await waitFor(() =>
+      expect(screen.getAllByTestId("quality-pending")).toHaveLength(3),
+    );
+    for (const cell of screen.getAllByTestId("quality-pending")) {
+      expect(cell).toHaveTextContent("待评定（仅 L1 跑通）");
+      expect(cell).not.toHaveTextContent("100");
+    }
+    expect(screen.queryByText("100 / 100")).toBeNull();
+    expect(screen.queryByText("100.0")).toBeNull();
+  });
+
+  it("产物并排对比预览 Office 逐页与 Markdown，并提交人工评定即时更新评分", async () => {
+    const calls = installFetch({
+      "GET /v1/capabilities": { body: capabilities },
+      "GET /v1/benchmarks/bch_done/diagnosis": { body: serverDiagnosis },
+      "GET /v1/benchmarks/bch_done/reviews": {
+        body: { benchmark_id: "bch_done", items: [] },
+      },
+      "PUT /v1/benchmarks/bch_done/reviews/att_fl_3": (init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          rating: string;
+          note?: string;
+        };
+        return {
+          body: {
+            benchmark_id: "bch_done",
+            attempt_id: "att_fl_3",
+            agent: "blade-agent",
+            model: "qwen/deepseek-v4.1-flash",
+            rating: body.rating,
+            score: null,
+            note: body.note ?? "",
+            updated_at: "2026-12-21T09:40:00+00:00",
+          },
+        };
+      },
+      ...artifactRoutes,
+      "GET /v1/benchmarks/bch_done": { body: completedBenchmark },
+      "GET /v1/assets/ast_ppt": { body: assetDetail },
+      "GET /v1/passports": { body: { items: [], count: 0 } },
+    });
+
+    renderAt("/benchmarks/bch_done");
+
+    const section = await screen.findByTestId("artifact-compare");
+    expect(within(section).getByText("产物并排对比（人工抽检）")).toBeInTheDocument();
+
+    const opusCard = await screen.findByTestId("artifact-card-claude-opus-4.6");
+    expect(await within(opusCard).findByText("第 1 / 2 页")).toBeInTheDocument();
+    fireEvent.click(within(opusCard).getByRole("button", { name: "下一页" }));
+    expect(within(opusCard).getByText("第 2 / 2 页")).toBeInTheDocument();
+
+    expect(within(opusCard).queryByText("build.log")).not.toBeInTheDocument();
+    fireEvent.click(
+      within(opusCard).getByRole("button", { name: /展开构建\/噪声文件 \(1\)/ }),
+    );
+    expect(within(opusCard).getByText("build.log")).toBeInTheDocument();
+
+    const flashCard = screen.getByTestId("artifact-card-qwen/deepseek-v4.1-flash");
+    expect(await within(flashCard).findByText("第 1 篇作文")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(flashCard).getByRole("button", { name: "⚠️ 有瑕疵" }),
+    );
+    fireEvent.change(within(flashCard).getByLabelText(/问题备注/), {
+      target: { value: "第 3 篇作文缺失 / 排版错乱" },
+    });
+    fireEvent.click(
+      within(flashCard).getByRole("button", { name: "保存评定" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.method === "PUT" &&
+            call.path === "/v1/benchmarks/bch_done/reviews/att_fl_3",
+        ),
+      ).toBe(true),
+    );
+    const reviewCall = calls.find(
+      (call) =>
+        call.method === "PUT" &&
+        call.path === "/v1/benchmarks/bch_done/reviews/att_fl_3",
+    );
+    expect(reviewCall?.body).toMatchObject({
+      rating: "flawed",
+      note: "第 3 篇作文缺失 / 排版错乱",
+      model: "qwen/deepseek-v4.1-flash",
+    });
+
+    await waitFor(() => {
+      const kpi = screen.getByTestId("quality-kpi");
+      expect(within(kpi).getByText("60.0")).toBeInTheDocument();
+      expect(within(kpi).getByText(/人工抽检 · 已评 1\/9/)).toBeInTheDocument();
+    });
+    expect(screen.getAllByText("⚠️ 有瑕疵").length).toBeGreaterThan(0);
+  });
+
+  it("矩阵页一键展开对照编辑分屏，并把问题插入 SKILL.md 保存新快照", async () => {
+    const calls = installFetch({
+      "GET /v1/capabilities": { body: capabilities },
+      "GET /v1/benchmarks/bch_done/diagnosis": { body: serverDiagnosis },
+      "GET /v1/benchmarks/bch_done/reviews": {
+        body: { benchmark_id: "bch_done", items: [flashReview] },
+      },
+      ...artifactRoutes,
+      "GET /v1/benchmarks/bch_done": { body: completedBenchmark },
+      "GET /v1/snapshots/sha256:2222222222222222222222222222222222222222222222222222222222222222":
+        { body: baseSnapshot },
+      "POST /v1/assets/ast_ppt/snapshots": {
+        status: 201,
+        body: { ...baseSnapshot, snapshot_hash: HASH3, parent_snapshot_hash: HASH2 },
+      },
+      "GET /v1/assets/ast_ppt": { body: assetDetail },
+      "GET /v1/passports": { body: { items: [], count: 0 } },
+    });
+
+    renderAt("/benchmarks/bch_done");
+
+    await screen.findByTestId("artifact-compare");
+    fireEvent.click(
+      screen.getByRole("button", { name: "对照问题编辑 Skill" }),
+    );
+
+    const split = await screen.findByTestId("matrix-split");
+    expect(within(split).getByTestId("artifact-compare")).toBeInTheDocument();
+
+    const problemList = await screen.findByTestId("problem-list");
+    expect(problemList).toHaveTextContent("第 3 篇作文缺失 / 排版错乱");
+    fireEvent.click(
+      within(problemList).getAllByRole("button", {
+        name: "针对此问题改 Skill →",
+      })[0],
+    );
+
+    const drawer = await screen.findByTestId("inline-skill-editor");
+    expect(within(drawer).getByTestId("file-tree")).toBeInTheDocument();
+    expect(
+      within(drawer).getByRole("group", { name: "代码编辑器 SKILL.md" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      await within(drawer).findByRole("button", {
+        name: "将问题备注插入 SKILL.md 作为验收条款",
+      }),
+    );
+    expect(within(drawer).getByText("1 个文件已修改")).toBeInTheDocument();
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "保存新快照" }));
+
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.method === "POST" &&
+            call.path === "/v1/assets/ast_ppt/snapshots",
+        ),
+      ).toBe(true),
+    );
+    const snapshotCall = calls.find(
+      (call) =>
+        call.method === "POST" && call.path === "/v1/assets/ast_ppt/snapshots",
+    );
+    const snapshotBody = snapshotCall?.body as {
+      parent_snapshot_hash: string;
+      content: { files: { path: string; content: string }[] };
+      note: string;
+    };
+    const savedSkill = snapshotBody.content.files.find(
+      (file) => file.path === "SKILL.md",
+    );
+    expect(savedSkill?.content).toContain("本次验收条款（来自人工抽检）");
+    expect(savedSkill?.content).toContain("第 3 篇作文缺失 / 排版错乱");
+    expect(snapshotBody.parent_snapshot_hash).toBe(HASH2);
+    expect(snapshotBody.note).toContain("人工抽检问题");
   });
 });

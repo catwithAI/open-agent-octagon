@@ -22,6 +22,10 @@ from typing import Any, Iterator, Mapping
 ASSET_KINDS: tuple[str, ...] = ("skill", "solution", "plugin", "miniapp")
 SNAPSHOT_SCHEMA_VERSION = "studio-snapshot-v1"
 
+#: 人工评定的合法档位，以及未显式给分时的默认分值。
+ATTEMPT_REVIEW_RATINGS: tuple[str, ...] = ("good", "flawed", "bad")
+DEFAULT_ATTEMPT_REVIEW_SCORES: dict[str, int] = {"good": 100, "flawed": 60, "bad": 20}
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS assets (
     id TEXT PRIMARY KEY,
@@ -73,6 +77,18 @@ CREATE TABLE IF NOT EXISTS benchmarks (
     progress_json TEXT
 );
 
+CREATE TABLE IF NOT EXISTS attempt_reviews (
+    benchmark_id TEXT NOT NULL REFERENCES benchmarks(id),
+    attempt_id TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    model TEXT NOT NULL,
+    rating TEXT NOT NULL CHECK (rating IN ('good', 'flawed', 'bad')),
+    score INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (benchmark_id, attempt_id)
+);
+
 CREATE TABLE IF NOT EXISTS test_cases (
     id TEXT PRIMARY KEY,
     asset_pk TEXT NOT NULL REFERENCES assets(id),
@@ -103,6 +119,8 @@ CREATE INDEX IF NOT EXISTS idx_asset_snapshots_asset
     ON asset_snapshots (asset_pk, registered_at);
 CREATE INDEX IF NOT EXISTS idx_benchmarks_asset
     ON benchmarks (asset_pk, snapshot_hash, created_at);
+CREATE INDEX IF NOT EXISTS idx_attempt_reviews_benchmark
+    ON attempt_reviews (benchmark_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_test_cases_asset
     ON test_cases (asset_pk, created_at);
 CREATE INDEX IF NOT EXISTS idx_passports_asset
@@ -351,6 +369,19 @@ def _default_test_case_name(prompt: str, max_len: int = 40) -> str:
     if len(first_line) <= max_len:
         return first_line or "未命名用例"
     return first_line[: max_len - 1] + "…"
+
+
+def _attempt_review_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "benchmark_id": row["benchmark_id"],
+        "attempt_id": row["attempt_id"],
+        "agent": row["agent"],
+        "model": row["model"],
+        "rating": row["rating"],
+        "score": row["score"],
+        "note": row["note"],
+        "updated_at": row["updated_at"],
+    }
 
 
 def _test_case_row(row: sqlite3.Row) -> dict[str, Any]:
@@ -919,6 +950,106 @@ class StudioDB:
             ).fetchall()
         return [self._benchmark_row_to_dict(row) for row in rows]
 
+    # ---------- attempt reviews（人工评定 + 问题备注） ----------
+
+    def _ensure_benchmark(self, benchmark_id: str) -> None:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM benchmarks WHERE id = ?", (benchmark_id,)
+            ).fetchone()
+        if row is None:
+            raise StudioError(
+                "benchmark_not_found", f"benchmark {benchmark_id!r} 不存在", 404
+            )
+
+    def upsert_attempt_review(
+        self,
+        benchmark_id: str,
+        attempt_id: str,
+        *,
+        agent: str,
+        model: str,
+        rating: str,
+        score: int | None = None,
+        note: str = "",
+    ) -> dict[str, Any]:
+        """写入/更新一条人工评定（同一 benchmark + attempt 只有一条）。"""
+        if rating not in ATTEMPT_REVIEW_RATINGS:
+            raise StudioError(
+                "invalid_review_rating",
+                f"rating 必须是 {' / '.join(ATTEMPT_REVIEW_RATINGS)} 之一",
+                422,
+            )
+        if score is None:
+            resolved_score = DEFAULT_ATTEMPT_REVIEW_SCORES[rating]
+        elif isinstance(score, bool) or not isinstance(score, int):
+            raise StudioError(
+                "invalid_review_score", "score 必须是 0-100 的整数", 422
+            )
+        elif not 0 <= score <= 100:
+            raise StudioError(
+                "invalid_review_score", "score 必须在 0-100 之间", 422
+            )
+        else:
+            resolved_score = score
+        attempt_text = str(attempt_id or "").strip()
+        if not attempt_text:
+            raise StudioError("invalid_attempt_id", "attempt_id 不能为空", 422)
+        agent_text = str(agent or "").strip()
+        model_text = str(model or "").strip()
+        if not agent_text or not model_text:
+            raise StudioError(
+                "invalid_review_target", "agent 与 model 不能为空", 422
+            )
+        self._ensure_benchmark(benchmark_id)
+        now = utc_now()
+        with self.connection() as conn, conn:
+            conn.execute(
+                "INSERT INTO attempt_reviews(benchmark_id, attempt_id, agent,"
+                " model, rating, score, note, updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(benchmark_id, attempt_id) DO UPDATE SET"
+                " agent = excluded.agent, model = excluded.model,"
+                " rating = excluded.rating, score = excluded.score,"
+                " note = excluded.note, updated_at = excluded.updated_at",
+                (
+                    benchmark_id,
+                    attempt_text,
+                    agent_text,
+                    model_text,
+                    rating,
+                    resolved_score,
+                    str(note or ""),
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM attempt_reviews WHERE benchmark_id = ?"
+                " AND attempt_id = ?",
+                (benchmark_id, attempt_text),
+            ).fetchone()
+        assert row is not None
+        return _attempt_review_row(row)
+
+    def list_attempt_reviews(self, benchmark_id: str) -> list[dict[str, Any]]:
+        self._ensure_benchmark(benchmark_id)
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM attempt_reviews WHERE benchmark_id = ?"
+                " ORDER BY updated_at DESC, attempt_id",
+                (benchmark_id,),
+            ).fetchall()
+        return [_attempt_review_row(row) for row in rows]
+
+    def delete_attempt_review(self, benchmark_id: str, attempt_id: str) -> bool:
+        with self.connection() as conn, conn:
+            cursor = conn.execute(
+                "DELETE FROM attempt_reviews WHERE benchmark_id = ?"
+                " AND attempt_id = ?",
+                (benchmark_id, str(attempt_id or "")),
+            )
+        return cursor.rowcount > 0
+
     # ---------- version summaries（版本演进概览） ----------
 
     def list_asset_version_summaries(self, asset_pk: str) -> list[dict[str, Any]]:
@@ -1085,6 +1216,8 @@ class StudioDB:
 
 __all__ = [
     "ASSET_KINDS",
+    "ATTEMPT_REVIEW_RATINGS",
+    "DEFAULT_ATTEMPT_REVIEW_SCORES",
     "MIGRATION_COLUMNS",
     "SNAPSHOT_SCHEMA_VERSION",
     "StudioDB",
