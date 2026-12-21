@@ -107,17 +107,16 @@ class AttemptNotFoundError(LookupError):
 @contextlib.contextmanager
 def _open_readonly(db_path: Path) -> Iterator[sqlite3.Connection]:
     """Open SQLite strictly read-only (never creates/migrates/writes files)."""
+    from .db import open_readonly_sync
+
     db_path = Path(db_path)
     if not db_path.is_file():
         raise AttemptNotFoundError(f"attempt database not found: {db_path}")
-    uri = "file:" + urllib.parse.quote(str(db_path.resolve()), safe="/:") + "?mode=ro"
-    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
-    conn.row_factory = sqlite3.Row
     try:
-        conn.execute("PRAGMA query_only = ON")
-        yield conn
-    finally:
-        conn.close()
+        with open_readonly_sync(db_path, timeout=5.0) as conn:
+            yield conn
+    except FileNotFoundError as exc:
+        raise AttemptNotFoundError(f"attempt database not found: {db_path}") from exc
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:

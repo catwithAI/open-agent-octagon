@@ -546,6 +546,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             register_skill_eval_routes(app,skill_service,SkillCatalog(cfg.skill_eval.catalog_roots,skill_limits),skill_capabilities)
             register_skill_run_routes(app,skill_service,skill_capabilities)
 
+    # 响应 GZip 压缩：大幅降低大 JSON（/events、/atif、/attempts/{id}）传输体积；
+    # 明确跳过 SSE 流（/stream），避免流式分块被缓冲。
+    from starlette.middleware.gzip import GZipMiddleware
+
+    class _SafeGZipMiddleware:
+        def __init__(self, inner_app: Any, minimum_size: int = 1024) -> None:
+            self._inner = inner_app
+            self._gzip = GZipMiddleware(inner_app, minimum_size=minimum_size)
+
+        async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+            if scope.get("type") == "http":
+                path = scope.get("path") or ""
+                if path.endswith("/stream") or path.endswith("/events/stream"):
+                    await self._inner(scope, receive, send)
+                    return
+                await self._gzip(scope, receive, send)
+                return
+            await self._inner(scope, receive, send)
+
+    app.add_middleware(_SafeGZipMiddleware, minimum_size=1024)
+
     # 纯展示部署的只读边界。**最后安装**：FastAPI 的 http 中间件按
     # 后进先出执行，装在最后才能保证它先于业务路由拦下执行型写请求。
     from .display_only import install as install_display_only

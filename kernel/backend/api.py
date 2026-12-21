@@ -35,12 +35,13 @@ import threading
 import time
 import uuid
 import weakref
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
 from . import runtime_state
@@ -1225,6 +1226,160 @@ def _attempt_agent_name(*, db_path: Path, attempt_id: str) -> str | None:
     return row[0] if row and row[0] else None
 
 
+_ATIF_MEM_CACHE_MAX = 64
+_ATIF_MEM_CACHE: OrderedDict[tuple[str, str], bytes] = OrderedDict()
+_ATIF_MEM_CACHE_LOCK = threading.Lock()
+_ATIF_CACHE_FP_FILE = ".atif_cache.fp"
+_ATIF_CACHE_JSON_FILE = ".atif_cache.json"
+
+
+def _atif_source_fingerprint(attempt_dir: Path, agent_name: str | None) -> str:
+    """基于影响 ATIF 还原的源文件 `(rel_path, size, mtime_ns)` 计算指纹。
+
+    源文件未变化时复用缓存；运行中或重跑导致文件更新时自动失效重算。
+    """
+    from .atif.emitter import (
+        PRODUCER_VERSION,
+        _EVENTS_AGENTS,
+        _HOST_HOMES,
+        _SANDBOX_MARKERS,
+        _resolve_home,
+    )
+
+    h = hashlib.sha256()
+    h.update(f"{PRODUCER_VERSION}|{agent_name or ''}\n".encode("utf-8"))
+
+    def _feed_file(p: Path, label: str) -> None:
+        try:
+            st = p.stat()
+            h.update(f"F|{label}|{st.st_size}|{st.st_mtime_ns}\n".encode("utf-8"))
+        except OSError:
+            pass
+
+    def _feed_tree(root: Path, prefix: str, limit: int = 200) -> None:
+        if not root.is_dir():
+            return
+        entries: list[tuple[str, int, int]] = []
+        count = 0
+        for dirpath, _dirnames, filenames in os.walk(root):
+            for fname in filenames:
+                if count >= limit:
+                    break
+                full = Path(dirpath) / fname
+                try:
+                    st = full.stat()
+                    rel = full.relative_to(root).as_posix()
+                    entries.append((rel, st.st_size, st.st_mtime_ns))
+                    count += 1
+                except OSError:
+                    continue
+            if count >= limit:
+                break
+        entries.sort()
+        for rel, size, mtime_ns in entries:
+            h.update(f"T|{prefix}/{rel}|{size}|{mtime_ns}\n".encode("utf-8"))
+
+    if agent_name in _EVENTS_AGENTS:
+        _feed_file(attempt_dir / "events.jsonl", "events.jsonl")
+        _feed_file(attempt_dir / "blade_events.jsonl", "blade_events.jsonl")
+    elif agent_name in _SANDBOX_MARKERS:
+        home = _resolve_home(attempt_dir, agent_name)
+        marker = _SANDBOX_MARKERS[agent_name]
+        _feed_tree(home / marker, f"{home.name}/{marker}")
+        if agent_name == "kimi-code":
+            _feed_file(home / ".kimi" / "kimi.toml", ".kimi/kimi.toml")
+    else:
+        # 未知或未传 agent_name 时扫描所有可能源路径
+        _feed_file(attempt_dir / "events.jsonl", "events.jsonl")
+        _feed_file(attempt_dir / "blade_events.jsonl", "blade_events.jsonl")
+        for ag, marker in _SANDBOX_MARKERS.items():
+            _feed_tree(attempt_dir / "sandbox_home" / marker, f"sandbox/{marker}")
+            host_home = _HOST_HOMES.get(ag)
+            if host_home is not None:
+                _feed_tree(attempt_dir / host_home / marker, f"{ag}/{marker}")
+
+    return h.hexdigest()
+
+
+def _get_attempt_atif_bytes_sync(
+    *,
+    data_path: Path,
+    db_path: Path,
+    run_id: str,
+    attempt_id: str,
+    allow_disk_write: bool = True,
+) -> bytes:
+    """获取 ATIF 响应的原始 UTF-8 JSON bytes（内存 LRU + 磁盘指纹两层缓存）。"""
+    from .atif.emitter import emit_attempt_atif
+
+    with _open_sync(db_path) as conn:
+        row = conn.execute(
+            "SELECT run_id, agent_name FROM attempts WHERE id=?", (attempt_id,)
+        ).fetchone()
+    if row is None or row[0] != run_id:
+        raise HTTPException(status_code=404, detail="artifact not found")
+    agent_name: str | None = row[1] if row[1] else None
+    attempt_dir = data_path / "attempts" / attempt_id
+    dir_key = str(attempt_dir.resolve())
+    fp = _atif_source_fingerprint(attempt_dir, agent_name)
+    mem_key = (dir_key, fp)
+
+    # 1. 内存 LRU 缓存命中：零磁盘读、零 JSON 序列化
+    with _ATIF_MEM_CACHE_LOCK:
+        cached = _ATIF_MEM_CACHE.get(mem_key)
+        if cached is not None:
+            _ATIF_MEM_CACHE.move_to_end(mem_key)
+            return cached
+
+    # 2. 磁盘指纹缓存命中（进程重启后仍可秒回）
+    fp_path = attempt_dir / _ATIF_CACHE_FP_FILE
+    json_path = attempt_dir / _ATIF_CACHE_JSON_FILE
+    try:
+        if fp_path.is_file() and json_path.is_file():
+            if fp_path.read_text(encoding="utf-8").strip() == fp:
+                disk_bytes = json_path.read_bytes()
+                with _ATIF_MEM_CACHE_LOCK:
+                    _ATIF_MEM_CACHE[mem_key] = disk_bytes
+                    _ATIF_MEM_CACHE.move_to_end(mem_key)
+                    while len(_ATIF_MEM_CACHE) > _ATIF_MEM_CACHE_MAX:
+                        _ATIF_MEM_CACHE.popitem(last=False)
+                return disk_bytes
+    except OSError:
+        pass
+
+    # 3. 缓存未命中：实时还原并写回两层缓存
+    outcome = emit_attempt_atif(
+        attempt_dir, agent_name=agent_name, attempt_id=attempt_id
+    )
+    payload: dict[str, Any] = {"status": outcome.status, "attempt_id": attempt_id}
+    if outcome.trajectory is not None:
+        payload["trajectory"] = outcome.trajectory
+    if outcome.reason is not None:
+        payload["reason"] = outcome.reason
+    raw_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode(
+        "utf-8"
+    )
+
+    with _ATIF_MEM_CACHE_LOCK:
+        _ATIF_MEM_CACHE[mem_key] = raw_bytes
+        _ATIF_MEM_CACHE.move_to_end(mem_key)
+        while len(_ATIF_MEM_CACHE) > _ATIF_MEM_CACHE_MAX:
+            _ATIF_MEM_CACHE.popitem(last=False)
+
+    if allow_disk_write and attempt_dir.is_dir():
+        try:
+            tmp_json = attempt_dir / f".atif_cache.{os.getpid()}.{threading.get_ident()}.tmp"
+            tmp_fp = attempt_dir / f".atif_fp.{os.getpid()}.{threading.get_ident()}.tmp"
+            tmp_json.write_bytes(raw_bytes)
+            os.replace(tmp_json, json_path)
+            tmp_fp.write_text(fp, encoding="utf-8")
+            os.replace(tmp_fp, fp_path)
+        except OSError:
+            pass
+
+    return raw_bytes
+
+
 _TRUSTED_PREVIEW_PAGE_BYTES = 4 * 1024 * 1024
 _TRUSTED_PREVIEW_TOTAL_BYTES = 16 * 1024 * 1024
 _TRUSTED_PREVIEW_MAX_PAGES = 100
@@ -2287,33 +2442,31 @@ def build_router(*, include_legacy: bool = True) -> APIRouter:
         )
 
     @router.get("/runs/{run_id}/attempts/{attempt_id}/atif")
-    async def get_attempt_atif(run_id: str, attempt_id: str) -> dict[str, Any]:
+    async def get_attempt_atif(run_id: str, attempt_id: str) -> Response:
         """从沙盒本地会话还原 ATIF-v1.7 对话流（归因数据，独立于 wire/trajectory）。
 
         只读、幂等。``not_available`` 返回 200 + 原因（如 codex 历史单轮
         ``--ephemeral`` 无会话），不假装有数据。
+        带基于源文件 `(path, size, mtime_ns)` 指纹的内存 + 磁盘两层缓存：
+        源文件变化时自动失效重算；纯展示模式下不写盘。
         """
-        from .atif.emitter import emit_attempt_atif
-
         state = runtime_state.get()
-        attempt_dir = await asyncio.to_thread(
-            _artifact_attempt_dir,
-            data_path=state.data_path, db_path=state.db_path,
-            run_id=run_id, attempt_id=attempt_id,
+        display_only = bool(
+            getattr(
+                getattr(getattr(state, "settings", None), "octagon", None),
+                "display_only",
+                False,
+            )
         )
-        agent_name = await asyncio.to_thread(
-            _attempt_agent_name, db_path=state.db_path, attempt_id=attempt_id
+        raw_bytes = await asyncio.to_thread(
+            _get_attempt_atif_bytes_sync,
+            data_path=state.data_path,
+            db_path=state.db_path,
+            run_id=run_id,
+            attempt_id=attempt_id,
+            allow_disk_write=not display_only,
         )
-        outcome = await asyncio.to_thread(
-            emit_attempt_atif, attempt_dir,
-            agent_name=agent_name, attempt_id=attempt_id,
-        )
-        payload: dict[str, Any] = {"status": outcome.status, "attempt_id": attempt_id}
-        if outcome.trajectory is not None:
-            payload["trajectory"] = outcome.trajectory
-        if outcome.reason is not None:
-            payload["reason"] = outcome.reason
-        return payload
+        return Response(content=raw_bytes, media_type="application/json")
 
     @router.get("/runs/{run_id}/attempts/{attempt_id}/artifacts")
     async def list_artifacts(run_id: str, attempt_id: str) -> dict[str, Any]:

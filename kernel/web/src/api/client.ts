@@ -643,7 +643,7 @@ export async function getAttemptDetail(
 ): Promise<AttemptDetail> {
   return normalizeAttemptDetail(
     await apiJson<unknown>(
-      `/api/runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(attemptId)}`,
+      `/api/runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(attemptId)}?include_events=false`,
     ),
   );
 }
