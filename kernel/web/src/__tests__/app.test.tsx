@@ -1201,7 +1201,7 @@ describe('Octagon 执行内核控制台', () => {
     // Switch to Trace tab
     fireEvent.click(await screen.findByRole('tab', { name: /执行过程/ }));
     const group = await screen.findByTestId('context-snapshot-group');
-    expect(group).toHaveTextContent('系统上下文快照 (2 项 · 可用工具、平台能力)');
+    expect(group).toHaveTextContent('系统上下文快照 (2 项 · 可用工具、平台能力 · 13 字符 · 约 4 tokens)');
     expect(group).not.toHaveAttribute('open');
     expect(screen.getByText('请整理数据')).toBeInTheDocument();
     expect(screen.getByText('已完成整理。')).toBeInTheDocument();

@@ -889,6 +889,24 @@ function ToolCard({ item }: { item: ToolItem }) {
   );
 }
 
+function estimateTokens(text: string): number {
+  if (!text) return 0;
+  let cjk = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (
+      (code >= 0x3400 && code <= 0x9fff) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0x3000 && code <= 0x303f) ||
+      (code >= 0xff00 && code <= 0xffef)
+    ) {
+      cjk += 1;
+    }
+  }
+  const nonCjk = text.length - cjk;
+  return Math.max(1, Math.ceil(cjk * 0.7 + nonCjk * 0.25));
+}
+
 function TraceItemView({ item }: { item: TraceItem }) {
   if (item.kind === 'prompt') {
     return (
@@ -947,6 +965,7 @@ function TraceItemView({ item }: { item: TraceItem }) {
   if (item.kind === 'context') {
     const label = item.title || item.contextKey || 'context_snapshot';
     const charCount = item.text.length;
+    const tokenCount = estimateTokens(item.text);
     return (
       <details className="rd-thinking" data-testid="context-snapshot">
         <summary>
@@ -954,7 +973,9 @@ function TraceItemView({ item }: { item: TraceItem }) {
             <span aria-hidden="true">📋</span>
             <span className="truncate">
               系统上下文 · {label}
-              {charCount > 0 ? ` (${charCount.toLocaleString()} 字符)` : ''}
+              {charCount > 0
+                ? ` (${charCount.toLocaleString()} 字符 · 约 ${tokenCount.toLocaleString()} tokens)`
+                : ''}
             </span>
           </span>
           <span className="small muted mono">{item.at ? `${item.at} · ` : ''}点击展开</span>
@@ -980,6 +1001,8 @@ function ContextGroupView({ items }: { items: ContextItem[] }) {
     labels.length > 3
       ? `${labels.slice(0, 3).join('、')} 等 ${labels.length} 项`
       : labels.join('、');
+  const totalChars = items.reduce((sum, item) => sum + item.text.length, 0);
+  const totalTokens = items.reduce((sum, item) => sum + estimateTokens(item.text), 0);
   const firstAt = items[0]?.at ?? '';
   return (
     <details className="rd-thinking" data-testid="context-snapshot-group">
@@ -987,7 +1010,11 @@ function ContextGroupView({ items }: { items: ContextItem[] }) {
         <span className="rd-thinking-preview">
           <span aria-hidden="true">📋</span>
           <span className="truncate">
-            系统上下文快照 ({items.length} 项{preview ? ` · ${preview}` : ''})
+            系统上下文快照 ({items.length} 项{preview ? ` · ${preview}` : ''}
+            {totalChars > 0
+              ? ` · ${totalChars.toLocaleString()} 字符 · 约 ${totalTokens.toLocaleString()} tokens`
+              : ''}
+            )
           </span>
         </span>
         <span className="small muted mono">{firstAt ? `${firstAt} · ` : ''}点击展开</span>
