@@ -1,9 +1,9 @@
 # `backend/skill_eval/` 拆出盘点与迁移改造清单
 
-> **盘点日期**：2026-12-18  
+> **盘点日期**：2026-12-18（历史拆出基线）  
 > **来源**：`open-agent-octagon/backend/skill_eval/`（T1.3 时点）  
 > **目标承接仓**：`octagon-skill-studio`  
-> **目标形态**：独立进程 + 独立 SQLite + 独立文件存储；通过三契约 HTTP（`RunSpec` / `EvidenceBundle` / `Verdict`）调用 Octagon 执行与裁决内核，并作为 `blade-hub` 的 Skill Studio 能力评测/调试/认证工作台。
+> **目标形态**：独立进程 + 独立 SQLite + 独立文件存储；通过三契约 HTTP（`RunSpec` / `EvidenceBundle` / `Verdict`）调用 Octagon 执行与裁决内核，聚焦 **Skill 能力提升与多模型执行稳定性调优**（最新架构设计见 [`design.md`](design.md)）。
 
 ---
 

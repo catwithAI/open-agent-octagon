@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS asset_snapshots (
     snapshot_hash TEXT NOT NULL REFERENCES snapshots(snapshot_hash),
     source_revision TEXT,
     registered_at TEXT NOT NULL,
+    parent_snapshot_hash TEXT,
+    note TEXT,
     PRIMARY KEY (asset_pk, snapshot_hash)
 );
 
@@ -65,7 +67,20 @@ CREATE TABLE IF NOT EXISTS benchmarks (
     result_json TEXT,
     error_json TEXT,
     created_at TEXT NOT NULL,
-    completed_at TEXT
+    completed_at TEXT,
+    mode TEXT,
+    parent_benchmark_id TEXT,
+    progress_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS test_cases (
+    id TEXT PRIMARY KEY,
+    asset_pk TEXT NOT NULL REFERENCES assets(id),
+    name TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    expected_checks_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS passports (
@@ -88,6 +103,8 @@ CREATE INDEX IF NOT EXISTS idx_asset_snapshots_asset
     ON asset_snapshots (asset_pk, registered_at);
 CREATE INDEX IF NOT EXISTS idx_benchmarks_asset
     ON benchmarks (asset_pk, snapshot_hash, created_at);
+CREATE INDEX IF NOT EXISTS idx_test_cases_asset
+    ON test_cases (asset_pk, created_at);
 CREATE INDEX IF NOT EXISTS idx_passports_asset
     ON passports (asset_pk, snapshot_hash, created_at);
 CREATE INDEX IF NOT EXISTS idx_passports_blade_hub
@@ -118,6 +135,21 @@ BEGIN
     SELECT RAISE(ABORT, 'passport_immutable');
 END;
 """
+
+#: 幂等增量迁移表：``{table: [(column, sql_type)]}``。
+#: 只在 ``PRAGMA table_info`` 显示列缺失时 ``ALTER TABLE ... ADD COLUMN``，
+#: 不会触碰既有数据，也不会影响 snapshots / passports 的不可变触发器。
+MIGRATION_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
+    "asset_snapshots": (
+        ("parent_snapshot_hash", "TEXT"),
+        ("note", "TEXT"),
+    ),
+    "benchmarks": (
+        ("mode", "TEXT"),
+        ("parent_benchmark_id", "TEXT"),
+        ("progress_json", "TEXT"),
+    ),
+}
 
 
 class StudioError(Exception):
@@ -156,6 +188,149 @@ def normalize_hash(value: str) -> str:
     return raw
 
 
+def _row_value(row: sqlite3.Row, key: str) -> Any:
+    """安全读取可选列（老库尚未迁移时返回 None）。"""
+    try:
+        return row[key]
+    except (IndexError, KeyError):
+        return None
+
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def migrate_schema(conn: sqlite3.Connection) -> list[str]:
+    """幂等补齐新增可空列，返回本次实际执行的 ALTER 语句描述。"""
+    applied: list[str] = []
+    for table, columns in MIGRATION_COLUMNS.items():
+        existing = _table_columns(conn, table)
+        if not existing:
+            continue
+        for column, sql_type in columns:
+            if column in existing:
+                continue
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
+            applied.append(f"{table}.{column}")
+    return applied
+
+
+def observation_treatment_decision(observation: Mapping[str, Any]) -> str | None:
+    """从观测中归一实验组裁决（``infra_error`` 不计入能力失败）。"""
+    treatment = observation.get("treatment")
+    if not isinstance(treatment, Mapping):
+        return None
+    verdict = treatment.get("verdict")
+    verdict = verdict if isinstance(verdict, Mapping) else {}
+    evidence = treatment.get("evidence")
+    evidence = evidence if isinstance(evidence, Mapping) else {}
+    raw = verdict.get("decision")
+    if raw == "infra_error" or evidence.get("failure_kind") == "infra":
+        return "infra_error"
+    if raw in ("pass", "warn", "block"):
+        return str(raw)
+    return "block"
+
+
+def summarize_benchmark_result(record: Mapping[str, Any]) -> dict[str, Any]:
+    """把一次完成的压测结果压缩成版本演进表所需的稳定性摘要。"""
+    result = record.get("result")
+    result = result if isinstance(result, Mapping) else {}
+    observations = [
+        obs
+        for obs in (result.get("observations") or [])
+        if isinstance(obs, Mapping)
+    ]
+    per_model: dict[tuple[str, str, str], dict[str, Any]] = {}
+    total_runs = 0
+    passed_runs = 0
+    infra_runs = 0
+    score_sum = 0.0
+    for observation in observations:
+        decision = observation_treatment_decision(observation)
+        if decision is None:
+            continue
+        total_runs += 1
+        if decision == "pass":
+            passed_runs += 1
+            score_sum += 1.0
+        elif decision == "infra_error":
+            infra_runs += 1
+        elif decision == "warn":
+            score_sum += 0.5
+        key = (
+            str(observation.get("agent") or ""),
+            str(observation.get("model") or ""),
+            str(observation.get("policy_mode") or "eval_unrestricted"),
+        )
+        bucket = per_model.setdefault(
+            key,
+            {
+                "agent": key[0],
+                "model": key[1],
+                "policy_mode": key[2],
+                "runs": 0,
+                "passed_runs": 0,
+                "infra_runs": 0,
+                "pass_rate": None,
+                "avg_decision_score": None,
+            },
+        )
+        bucket["runs"] += 1
+        if decision == "pass":
+            bucket["passed_runs"] += 1
+            bucket["_score_sum"] = bucket.get("_score_sum", 0.0) + 1.0
+        elif decision == "infra_error":
+            bucket["infra_runs"] += 1
+        elif decision == "warn":
+            bucket["_score_sum"] = bucket.get("_score_sum", 0.0) + 0.5
+    capability_runs = total_runs - infra_runs
+    for bucket in per_model.values():
+        bucket_capability = bucket["runs"] - bucket["infra_runs"]
+        bucket["capability_runs"] = bucket_capability
+        bucket["pass_rate"] = (
+            round(bucket["passed_runs"] / bucket_capability, 6)
+            if bucket_capability
+            else None
+        )
+        bucket["avg_decision_score"] = (
+            round(bucket.pop("_score_sum", 0.0) / bucket_capability, 6)
+            if bucket_capability
+            else None
+        )
+    request = record.get("request")
+    request = request if isinstance(request, Mapping) else {}
+    result_metadata = result.get("metadata")
+    result_metadata = result_metadata if isinstance(result_metadata, Mapping) else {}
+    request_metadata = request.get("metadata")
+    request_metadata = (
+        request_metadata if isinstance(request_metadata, Mapping) else {}
+    )
+    return {
+        "benchmark_id": record.get("benchmark_id"),
+        "status": record.get("status"),
+        "mode": record.get("mode") or result.get("mode"),
+        "parent_benchmark_id": record.get("parent_benchmark_id"),
+        "created_at": record.get("created_at"),
+        "completed_at": record.get("completed_at") or result.get("completed_at"),
+        # Prompt-First 展示所需：``env_ref.name == '__adhoc__'`` 时前端改读
+        # ``metadata.adhoc_prompt`` 而不是展示裸场景名。
+        "env_ref": result.get("env_ref") or request.get("env_ref"),
+        "metadata": {**request_metadata, **result_metadata},
+        "total_runs": total_runs,
+        "passed_runs": passed_runs,
+        "infra_runs": infra_runs,
+        "capability_runs": capability_runs,
+        "pass_rate": (
+            round(passed_runs / capability_runs, 6) if capability_runs else None
+        ),
+        "avg_decision_score": (
+            round(score_sum / capability_runs, 6) if capability_runs else None
+        ),
+        "per_model": list(per_model.values()),
+    }
+
+
 def _asset_row(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": row["id"],
@@ -165,6 +340,30 @@ def _asset_row(row: sqlite3.Row) -> dict[str, Any]:
         "source": row["source"],
         "source_revision": row["source_revision"],
         "metadata": json.loads(row["metadata_json"] or "{}"),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _default_test_case_name(prompt: str, max_len: int = 40) -> str:
+    """未显式命名时，用 Prompt 首行生成可读的用例名。"""
+    first_line = next((line.strip() for line in prompt.splitlines() if line.strip()), "")
+    if len(first_line) <= max_len:
+        return first_line or "未命名用例"
+    return first_line[: max_len - 1] + "…"
+
+
+def _test_case_row(row: sqlite3.Row) -> dict[str, Any]:
+    try:
+        checks = json.loads(row["expected_checks_json"] or "[]")
+    except (TypeError, ValueError):
+        checks = []
+    return {
+        "id": row["id"],
+        "asset_pk": row["asset_pk"],
+        "name": row["name"],
+        "prompt": row["prompt"],
+        "expected_checks": checks if isinstance(checks, list) else [],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -202,6 +401,8 @@ class StudioDB:
         with self.connection() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(SCHEMA_SQL)
+            # 兼容旧库的增量迁移（新增可空列，不破坏已有数据与不可变触发器）。
+            migrate_schema(conn)
             conn.commit()
 
     # ---------- assets ----------
@@ -317,6 +518,86 @@ class StudioDB:
                 ).fetchall()
         return [_asset_row(row) for row in rows]
 
+    # ---------- test cases（Prompt-First 常用用例） ----------
+
+    def create_test_case(
+        self,
+        asset_pk: str,
+        *,
+        name: str | None = None,
+        prompt: str,
+        expected_checks: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """保存一条可复用的 Prompt-First 测试用例（绑定 Studio 资产）。"""
+        self.get_asset(asset_pk)  # 资产不存在 → 404
+        prompt_text = (prompt or "").strip()
+        if not prompt_text:
+            raise StudioError("invalid_prompt", "测试 Prompt 不能为空", 422)
+        checks = [
+            str(item).strip()
+            for item in (expected_checks or [])
+            if str(item).strip()
+        ]
+        case_id = "tcs_" + uuid.uuid4().hex[:16]
+        now = utc_now()
+        display_name = (name or "").strip() or _default_test_case_name(prompt_text)
+        with self.connection() as conn, conn:
+            conn.execute(
+                "INSERT INTO test_cases(id, asset_pk, name, prompt,"
+                " expected_checks_json, created_at, updated_at)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (
+                    case_id,
+                    asset_pk,
+                    display_name,
+                    prompt_text,
+                    canonical_json(checks),
+                    now,
+                    now,
+                ),
+            )
+        return self.get_test_case(case_id)
+
+    def list_test_cases(self, asset_pk: str) -> list[dict[str, Any]]:
+        self.get_asset(asset_pk)
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM test_cases WHERE asset_pk = ?"
+                " ORDER BY created_at DESC, id DESC",
+                (asset_pk,),
+            ).fetchall()
+        return [_test_case_row(row) for row in rows]
+
+    def get_test_case(self, case_id: str) -> dict[str, Any]:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM test_cases WHERE id = ?", (case_id,)
+            ).fetchone()
+        if row is None:
+            raise StudioError(
+                "test_case_not_found", f"测试用例 {case_id!r} 不存在", 404
+            )
+        return _test_case_row(row)
+
+    def delete_test_case(
+        self, case_id: str, *, asset_pk: str | None = None
+    ) -> bool:
+        with self.connection() as conn, conn:
+            if asset_pk is not None:
+                cursor = conn.execute(
+                    "DELETE FROM test_cases WHERE id = ? AND asset_pk = ?",
+                    (case_id, asset_pk),
+                )
+            else:
+                cursor = conn.execute(
+                    "DELETE FROM test_cases WHERE id = ?", (case_id,)
+                )
+            if cursor.rowcount == 0:
+                raise StudioError(
+                    "test_case_not_found", f"测试用例 {case_id!r} 不存在", 404
+                )
+        return True
+
     # ---------- snapshots ----------
 
     def create_snapshot(
@@ -326,6 +607,8 @@ class StudioDB:
         content: Mapping[str, Any],
         source_revision: str | None = None,
         expected_hash: str | None = None,
+        parent_snapshot_hash: str | None = None,
+        note: str | None = None,
     ) -> dict[str, Any]:
         asset = self.get_asset(asset_pk)
         revision = (
@@ -333,6 +616,22 @@ class StudioDB:
             if source_revision is not None
             else asset["source_revision"]
         )
+        parent = (
+            normalize_hash(parent_snapshot_hash)
+            if parent_snapshot_hash and parent_snapshot_hash.strip()
+            else None
+        )
+        if parent is not None:
+            with self.connection() as conn:
+                parent_row = conn.execute(
+                    "SELECT 1 FROM snapshots WHERE snapshot_hash = ?", (parent,)
+                ).fetchone()
+            if parent_row is None:
+                raise StudioError(
+                    "parent_snapshot_not_found",
+                    f"parent snapshot {parent_snapshot_hash!r} 不存在",
+                    404,
+                )
         payload = {
             "schema_version": SNAPSHOT_SCHEMA_VERSION,
             "kind": asset["kind"],
@@ -380,9 +679,19 @@ class StudioDB:
                 )
             conn.execute(
                 "INSERT OR IGNORE INTO asset_snapshots(asset_pk, snapshot_hash,"
-                " source_revision, registered_at) VALUES(?,?,?,?)",
-                (asset_pk, digest, revision, now),
+                " source_revision, registered_at, parent_snapshot_hash, note)"
+                " VALUES(?,?,?,?,?,?)",
+                (asset_pk, digest, revision, now, parent, note),
             )
+            # 同一快照被重复登记时，允许补充血缘/备注（快照本体仍不可变）。
+            if parent is not None or note is not None:
+                conn.execute(
+                    "UPDATE asset_snapshots SET"
+                    " parent_snapshot_hash = COALESCE(?, parent_snapshot_hash),"
+                    " note = COALESCE(?, note)"
+                    " WHERE asset_pk = ? AND snapshot_hash = ?",
+                    (parent, note, asset_pk, digest),
+                )
         return self.get_snapshot(digest)
 
     def _snapshot_row_to_dict(
@@ -399,6 +708,8 @@ class StudioDB:
             "content": payload.get("content", {}),
             "size_bytes": row["size_bytes"],
             "created_at": row["created_at"],
+            "parent_snapshot_hash": _row_value(row, "parent_snapshot_hash"),
+            "note": _row_value(row, "note"),
         }
 
     def get_snapshot(self, snapshot_hash: str) -> dict[str, Any]:
@@ -412,12 +723,16 @@ class StudioDB:
                     "snapshot_not_found", f"snapshot {snapshot_hash!r} 不存在", 404
                 )
             link = conn.execute(
-                "SELECT asset_pk FROM asset_snapshots WHERE snapshot_hash = ?"
-                " ORDER BY registered_at LIMIT 1",
+                "SELECT asset_pk, parent_snapshot_hash, note FROM asset_snapshots"
+                " WHERE snapshot_hash = ? ORDER BY registered_at LIMIT 1",
                 (digest,),
             ).fetchone()
-        studio_asset_id = link["asset_pk"] if link is not None else None
-        return self._snapshot_row_to_dict(row, studio_asset_id)
+        if link is None:
+            return self._snapshot_row_to_dict(row, None)
+        snapshot = self._snapshot_row_to_dict(row, link["asset_pk"])
+        snapshot["parent_snapshot_hash"] = link["parent_snapshot_hash"]
+        snapshot["note"] = link["note"]
+        return snapshot
 
     def get_asset_snapshot(
         self, asset_pk: str, snapshot_hash: str
@@ -425,7 +740,8 @@ class StudioDB:
         digest = normalize_hash(snapshot_hash)
         with self.connection() as conn:
             link = conn.execute(
-                "SELECT 1 FROM asset_snapshots WHERE asset_pk = ? AND snapshot_hash = ?",
+                "SELECT parent_snapshot_hash, note FROM asset_snapshots"
+                " WHERE asset_pk = ? AND snapshot_hash = ?",
                 (asset_pk, digest),
             ).fetchone()
             if link is None:
@@ -441,13 +757,17 @@ class StudioDB:
             raise StudioError(
                 "snapshot_not_found", f"snapshot {snapshot_hash!r} 不存在", 404
             )
-        return self._snapshot_row_to_dict(row, asset_pk)
+        snapshot = self._snapshot_row_to_dict(row, asset_pk)
+        snapshot["parent_snapshot_hash"] = link["parent_snapshot_hash"]
+        snapshot["note"] = link["note"]
+        return snapshot
 
     def list_asset_snapshots(self, asset_pk: str) -> list[dict[str, Any]]:
         self.get_asset(asset_pk)
         with self.connection() as conn:
             rows = conn.execute(
-                "SELECT s.* FROM snapshots s"
+                "SELECT s.*, a.parent_snapshot_hash AS parent_snapshot_hash,"
+                " a.note AS note FROM snapshots s"
                 " JOIN asset_snapshots a ON a.snapshot_hash = s.snapshot_hash"
                 " WHERE a.asset_pk = ?"
                 " ORDER BY a.registered_at DESC, s.snapshot_hash",
@@ -464,13 +784,16 @@ class StudioDB:
         snapshot_hash: str,
         request: Mapping[str, Any],
         run_spec_hash: str | None = None,
+        mode: str | None = None,
+        parent_benchmark_id: str | None = None,
     ) -> dict[str, Any]:
         benchmark_id = "bch_" + uuid.uuid4().hex[:16]
         now = utc_now()
         with self.connection() as conn, conn:
             conn.execute(
                 "INSERT INTO benchmarks(id, asset_pk, snapshot_hash, status,"
-                " request_json, run_spec_hash, created_at) VALUES(?,?,?,?,?,?,?)",
+                " request_json, run_spec_hash, created_at, mode, parent_benchmark_id)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
                 (
                     benchmark_id,
                     asset_pk,
@@ -479,9 +802,25 @@ class StudioDB:
                     canonical_json(dict(request)),
                     run_spec_hash,
                     now,
+                    mode,
+                    parent_benchmark_id,
                 ),
             )
         return self.get_benchmark(benchmark_id)
+
+    def update_benchmark_progress(
+        self, benchmark_id: str, progress: Mapping[str, Any]
+    ) -> None:
+        """异步压测运行中实时落盘逐目标进度（不影响 completed 结果）。"""
+        with self.connection() as conn, conn:
+            cur = conn.execute(
+                "UPDATE benchmarks SET progress_json = ? WHERE id = ?",
+                (canonical_json(dict(progress)), benchmark_id),
+            )
+            if cur.rowcount == 0:
+                raise StudioError(
+                    "benchmark_not_found", f"benchmark {benchmark_id!r} 不存在", 404
+                )
 
     def complete_benchmark(
         self, benchmark_id: str, result: Mapping[str, Any]
@@ -521,6 +860,13 @@ class StudioDB:
             "completed_at": row["completed_at"],
             "kind": row["asset_kind"],
             "asset_id": row["blade_hub_asset_id"],
+            "mode": _row_value(row, "mode"),
+            "parent_benchmark_id": _row_value(row, "parent_benchmark_id"),
+            "progress": (
+                json.loads(row["progress_json"])
+                if _row_value(row, "progress_json")
+                else None
+            ),
         }
 
     def get_benchmark(self, benchmark_id: str) -> dict[str, Any]:
@@ -544,6 +890,7 @@ class StudioDB:
         asset_pk: str | None = None,
         snapshot_hash: str | None = None,
         status: str | None = None,
+        parent_benchmark_id: str | None = None,
         limit: int = 50,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
@@ -557,6 +904,9 @@ class StudioDB:
         if status is not None:
             clauses.append("b.status = ?")
             params.append(status)
+        if parent_benchmark_id is not None:
+            clauses.append("b.parent_benchmark_id = ?")
+            params.append(parent_benchmark_id)
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         params.append(limit)
         with self.connection() as conn:
@@ -568,6 +918,27 @@ class StudioDB:
                 params,
             ).fetchall()
         return [self._benchmark_row_to_dict(row) for row in rows]
+
+    # ---------- version summaries（版本演进概览） ----------
+
+    def list_asset_version_summaries(self, asset_pk: str) -> list[dict[str, Any]]:
+        """返回资产快照演进链，并为每个快照附带最新一次完成评测的稳定性摘要。"""
+        snapshots = self.list_asset_snapshots(asset_pk)
+        complete = self.list_benchmarks(
+            asset_pk=asset_pk, status="completed", limit=500
+        )
+        latest_by_snapshot: dict[str, dict[str, Any]] = {}
+        for record in complete:  # 已按 created_at DESC 排序
+            latest_by_snapshot.setdefault(record["snapshot_hash"], record)
+        for snapshot in snapshots:
+            record = latest_by_snapshot.get(snapshot["snapshot_hash"])
+            snapshot["latest_benchmark"] = (
+                summarize_benchmark_result(record) if record is not None else None
+            )
+            snapshot["latest_benchmark_id"] = (
+                record["benchmark_id"] if record is not None else None
+            )
+        return snapshots
 
     # ---------- passports（认证记录） ----------
 
@@ -714,11 +1085,15 @@ class StudioDB:
 
 __all__ = [
     "ASSET_KINDS",
+    "MIGRATION_COLUMNS",
     "SNAPSHOT_SCHEMA_VERSION",
     "StudioDB",
     "StudioError",
     "canonical_json",
+    "migrate_schema",
     "normalize_hash",
+    "observation_treatment_decision",
     "sha256_prefixed",
+    "summarize_benchmark_result",
     "utc_now",
 ]

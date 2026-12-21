@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import shutil
@@ -229,6 +230,41 @@ async def download_priority_paths(
     return got, missing
 
 
+def _mounted_skill_paths(attempt_dir: Path) -> set[str]:
+    """读取 ``mounted_assets.json`` 中随会话上传的只读 Skill 文件路径。
+
+    这些文件位于 Blade Agent 的技能目录而非会话工作区；若 agent 在执行中读取或引用
+    它们（如 ``studio-word-xxx/SKILL.md``），不应被当作工作区必回收产物而误报
+    ``priority_missing`` / 产物同步异常。
+    """
+    manifest_path = Path(attempt_dir) / "mounted_assets.json"
+    if not manifest_path.is_file():
+        return set()
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(manifest, dict):
+        return set()
+    excluded: set[str] = set()
+    for asset in manifest.get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        asset_id = str(asset.get("asset_id") or "").strip().strip("/")
+        if not asset_id:
+            continue
+        for item in asset.get("files") or []:
+            raw_path = (
+                item.get("path") if isinstance(item, dict) else item
+            )
+            rel = str(raw_path or "").strip().lstrip("/")
+            if not rel:
+                continue
+            excluded.add(f"{asset_id}/{rel}")
+            excluded.add(f"studio/{asset_id}/{rel}")
+    return excluded
+
+
 async def recover_workspace_artifacts(
     client: Any,
     session_id: str,
@@ -284,6 +320,11 @@ async def recover_workspace_artifacts(
     # （/root/智能助手工作空间/<session>），adapter 事前不知具体子目录。
     # `normalize_path` 用工作区标记反查前缀，与安全扫描的做法一致。
     priority_paths, priority_source = agent_edited_paths(attempt_dir)
+    mounted_skill_paths = _mounted_skill_paths(attempt_dir)
+    if priority_paths and mounted_skill_paths:
+        priority_paths = [
+            p for p in priority_paths if p.lstrip("/") not in mounted_skill_paths
+        ]
     priority_downloaded: list[str] = []
     priority_missing: list[str] = []
     priority_downloader = download_priority_fn or download_priority_paths
