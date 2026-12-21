@@ -25,6 +25,7 @@ import json
 import secrets
 import sqlite3
 import threading
+import urllib.parse
 import uuid
 from collections import OrderedDict
 from contextlib import contextmanager
@@ -743,13 +744,16 @@ CREATE INDEX IF NOT EXISTS idx_run_comparison_jobs_run
 """
 
 
-# ---------- 同步路径(短连接 + asyncio.to_thread) -------------------------
+# ---------- 同步路径(线程局部连接池 + asyncio.to_thread) ------------------
 
 _WAL_INITIALIZED_DBS: set[tuple[str, int, int]] = set()
 _WAL_LOCK = threading.Lock()
 
 _INITIALIZED_DBS: set[tuple[str, int, int]] = set()
 _INIT_LOCK = threading.Lock()
+
+_SYNC_POOL_MAX_PER_THREAD = 4
+_SYNC_LOCAL = threading.local()
 
 
 def _db_file_key(db_path: Path) -> tuple[str, int, int] | None:
@@ -761,17 +765,53 @@ def _db_file_key(db_path: Path) -> tuple[str, int, int] | None:
         return None
 
 
-@contextmanager
-def _open_sync(
-    db_path: Path, *, immediate: bool = False
-) -> Iterator[sqlite3.Connection]:
-    db_path = Path(db_path)
+def _thread_pool_state() -> tuple[
+    OrderedDict[str, tuple[tuple[str, int, int] | None, sqlite3.Connection]],
+    set[str],
+    OrderedDict[str, tuple[tuple[str, int, int], sqlite3.Connection]],
+    set[str],
+]:
+    rw_pool = getattr(_SYNC_LOCAL, "rw_pool", None)
+    if rw_pool is None:
+        rw_pool = OrderedDict()
+        _SYNC_LOCAL.rw_pool = rw_pool
+        _SYNC_LOCAL.rw_in_use = set()
+        _SYNC_LOCAL.ro_pool = OrderedDict()
+        _SYNC_LOCAL.ro_in_use = set()
+    return rw_pool, _SYNC_LOCAL.rw_in_use, _SYNC_LOCAL.ro_pool, _SYNC_LOCAL.ro_in_use
+
+
+def _close_quietly(conn: sqlite3.Connection) -> None:
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
+def close_sync_connections() -> None:
+    """关闭当前线程缓存的全部 SQLite 连接（测试清理或线程退出时可用）。"""
+    rw_pool = getattr(_SYNC_LOCAL, "rw_pool", None)
+    if rw_pool is not None:
+        for _key, conn in list(rw_pool.values()):
+            _close_quietly(conn)
+        rw_pool.clear()
+        _SYNC_LOCAL.rw_in_use.clear()
+    ro_pool = getattr(_SYNC_LOCAL, "ro_pool", None)
+    if ro_pool is not None:
+        for _key, conn in list(ro_pool.values()):
+            _close_quietly(conn)
+        ro_pool.clear()
+        _SYNC_LOCAL.ro_in_use.clear()
+
+
+def _connect_rw(db_path: Path) -> tuple[tuple[str, int, int] | None, sqlite3.Connection]:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path, timeout=30.0)
     try:
         conn.execute("PRAGMA busy_timeout=30000")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA temp_store=MEMORY")
         key = _db_file_key(db_path)
         with _WAL_LOCK:
             needs_wal = key is None or key not in _WAL_INITIALIZED_DBS
@@ -781,12 +821,147 @@ def _open_sync(
             if final_key is not None:
                 with _WAL_LOCK:
                     _WAL_INITIALIZED_DBS.add(final_key)
+                key = final_key
+        return key, conn
+    except Exception:
+        _close_quietly(conn)
+        raise
+
+
+@contextmanager
+def _open_sync(
+    db_path: Path, *, immediate: bool = False
+) -> Iterator[sqlite3.Connection]:
+    """线程局部复用 SQLite 连接，避免多线程高频 open/close 触发 WAL shm 锁风暴。
+
+    - 通过 `(resolved_path, st_dev, st_ino)` 校验文件身份：库被删除重建时自动淘汰旧连接。
+    - 同一线程内嵌套调用时自动降级为独立短连接，保持嵌套事务完全隔离。
+    """
+    db_path = Path(db_path)
+    resolved_str = str(db_path.resolve())
+    rw_pool, rw_in_use, _ro_pool, _ro_in_use = _thread_pool_state()
+
+    # 同线程嵌套调用：开独立短连接，不与外层事务串味
+    if resolved_str in rw_in_use:
+        _k, nested_conn = _connect_rw(db_path)
+        try:
+            with nested_conn:
+                if immediate:
+                    nested_conn.execute("BEGIN IMMEDIATE")
+                yield nested_conn
+        finally:
+            _close_quietly(nested_conn)
+        return
+
+    current_key = _db_file_key(db_path)
+    entry = rw_pool.get(resolved_str)
+    conn: sqlite3.Connection | None = None
+    if entry is not None:
+        cached_key, cached_conn = entry
+        if current_key is not None and cached_key == current_key:
+            conn = cached_conn
+            rw_pool.move_to_end(resolved_str)
+        else:
+            rw_pool.pop(resolved_str, None)
+            _close_quietly(cached_conn)
+
+    if conn is None:
+        file_key, conn = _connect_rw(db_path)
+        rw_pool[resolved_str] = (file_key, conn)
+        while len(rw_pool) > _SYNC_POOL_MAX_PER_THREAD:
+            evict_path, (_ek, evict_conn) = rw_pool.popitem(last=False)
+            if evict_path not in rw_in_use:
+                _close_quietly(evict_conn)
+
+    rw_in_use.add(resolved_str)
+    broken = False
+    try:
+        conn.row_factory = None
         with conn:
             if immediate:
                 conn.execute("BEGIN IMMEDIATE")
             yield conn
+    except sqlite3.DatabaseError:
+        broken = True
+        raise
     finally:
-        conn.close()
+        rw_in_use.discard(resolved_str)
+        if broken:
+            rw_pool.pop(resolved_str, None)
+            _close_quietly(conn)
+        else:
+            conn.row_factory = None
+            # 首次创建 DB 文件时回填 file_key，避免下一次调用被误判为失配
+            cur_entry = rw_pool.get(resolved_str)
+            if cur_entry is not None and cur_entry[0] is None:
+                final_key = _db_file_key(db_path)
+                if final_key is not None:
+                    rw_pool[resolved_str] = (final_key, conn)
+
+
+@contextmanager
+def open_readonly_sync(
+    db_path: Path, *, timeout: float = 5.0
+) -> Iterator[sqlite3.Connection]:
+    """严格只读的线程局部 SQLite 连接池（不建库、不迁移、不写入）。"""
+    db_path = Path(db_path)
+    file_key = _db_file_key(db_path)
+    if file_key is None or not db_path.is_file():
+        raise FileNotFoundError(f"sqlite database not found: {db_path}")
+    resolved_str = file_key[0]
+    _rw_pool, _rw_in_use, ro_pool, ro_in_use = _thread_pool_state()
+
+    def _new_ro() -> sqlite3.Connection:
+        uri = "file:" + urllib.parse.quote(resolved_str, safe="/:") + "?mode=ro"
+        c = sqlite3.connect(uri, uri=True, timeout=timeout)
+        c.execute(f"PRAGMA busy_timeout={int(timeout * 1000)}")
+        c.execute("PRAGMA query_only = ON")
+        c.execute("PRAGMA temp_store = MEMORY")
+        return c
+
+    if resolved_str in ro_in_use:
+        nested = _new_ro()
+        try:
+            nested.row_factory = sqlite3.Row
+            yield nested
+        finally:
+            _close_quietly(nested)
+        return
+
+    entry = ro_pool.get(resolved_str)
+    conn: sqlite3.Connection | None = None
+    if entry is not None:
+        cached_key, cached_conn = entry
+        if cached_key == file_key:
+            conn = cached_conn
+            ro_pool.move_to_end(resolved_str)
+        else:
+            ro_pool.pop(resolved_str, None)
+            _close_quietly(cached_conn)
+
+    if conn is None:
+        conn = _new_ro()
+        ro_pool[resolved_str] = (file_key, conn)
+        while len(ro_pool) > _SYNC_POOL_MAX_PER_THREAD:
+            evict_path, (_ek, evict_conn) = ro_pool.popitem(last=False)
+            if evict_path not in ro_in_use:
+                _close_quietly(evict_conn)
+
+    ro_in_use.add(resolved_str)
+    broken = False
+    try:
+        conn.row_factory = sqlite3.Row
+        yield conn
+    except sqlite3.DatabaseError:
+        broken = True
+        raise
+    finally:
+        ro_in_use.discard(resolved_str)
+        if broken:
+            ro_pool.pop(resolved_str, None)
+            _close_quietly(conn)
+        else:
+            conn.row_factory = None
 
 
 def _migrate_runs_table(conn: sqlite3.Connection) -> None:
