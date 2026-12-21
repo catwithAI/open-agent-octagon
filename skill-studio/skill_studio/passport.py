@@ -218,10 +218,14 @@ def _aggregate_states(states: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 def _aggregate_net_gain(pairs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     total_observations = len(pairs)
     comparable = [p for p in pairs if p["comparable"]]
-    control_agg = _aggregate_states([p["control"] for p in comparable])
+    with_control = [p for p in pairs if p["control"] is not None]
+    control_comparable = [p for p in comparable if p["control"] is not None]
+    control_agg = _aggregate_states([p["control"] for p in control_comparable])
     treatment_agg = _aggregate_states([p["treatment"] for p in comparable])
 
     def delta(key: str) -> float | None:
+        if not control_comparable:
+            return None
         left = control_agg[key]
         right = treatment_agg[key]
         if left is None or right is None:
@@ -229,9 +233,10 @@ def _aggregate_net_gain(pairs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         return _round(right - left)
 
     # 成本：仅对双侧成本已知的观测计算差值，避免“偏小假数”。
+    # stability 模式无对照组 → control 侧成本为 None，绝不估算。
     control_known = [
         p["control"]["total_usd"]
-        for p in pairs
+        for p in with_control
         if p["control"]["total_usd"] is not None
     ]
     treatment_known = [
@@ -241,7 +246,7 @@ def _aggregate_net_gain(pairs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     ]
     cost_comparable = [
         (p["control"]["total_usd"], p["treatment"]["total_usd"])
-        for p in pairs
+        for p in with_control
         if p["control"]["total_usd"] is not None
         and p["treatment"]["total_usd"] is not None
     ]
@@ -257,7 +262,7 @@ def _aggregate_net_gain(pairs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
     control_durations = [
         p["control"]["duration_seconds"]
-        for p in pairs
+        for p in with_control
         if p["control"]["duration_seconds"] is not None
     ]
     treatment_durations = [
@@ -267,7 +272,7 @@ def _aggregate_net_gain(pairs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     ]
     duration_comparable = [
         (p["control"]["duration_seconds"], p["treatment"]["duration_seconds"])
-        for p in pairs
+        for p in with_control
         if p["control"]["duration_seconds"] is not None
         and p["treatment"]["duration_seconds"] is not None
     ]
@@ -287,6 +292,7 @@ def _aggregate_net_gain(pairs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "observations": total_observations,
         "capability_observations": len(comparable),
         "excluded_observations": total_observations - len(comparable),
+        "has_control": bool(with_control),
         "control": control_agg,
         "treatment": treatment_agg,
         "pass_rate_delta": delta("pass_rate"),
@@ -310,9 +316,12 @@ def _aggregate_net_gain(pairs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             "comparable_observations": len(cost_comparable),
             "control_known_observations": len(control_known),
             "treatment_known_observations": len(treatment_known),
-            "control_settling_observations": total_observations - len(control_known),
-            "treatment_settling_observations": total_observations
-            - len(treatment_known),
+            "control_settling_observations": sum(
+                1 for p in with_control if p["control"]["total_usd"] is None
+            ),
+            "treatment_settling_observations": sum(
+                1 for p in pairs if p["treatment"]["total_usd"] is None
+            ),
         },
         "duration": {
             "control_total_seconds": (
@@ -329,6 +338,42 @@ def _aggregate_net_gain(pairs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 # ---------- passport builder ------------------------------------------------
+
+
+def _target_average_cost(entry: Mapping[str, Any]) -> float | None:
+    net_gain = entry.get("net_gain") or {}
+    cost = net_gain.get("cost") or {}
+    known = cost.get("treatment_known_observations") or 0
+    total = cost.get("treatment_total_usd")
+    if not known or total is None:
+        return None
+    try:
+        return float(total) / float(known)
+    except (TypeError, ZeroDivisionError):
+        return None
+
+
+def _minimum_stable_model(
+    compatibility_matrix: Sequence[Mapping[str, Any]],
+) -> str | None:
+    """最低稳定可用模型：兼容性 full 中成本最低者；成本未知时取矩阵最后一档。"""
+    candidates = [
+        entry
+        for entry in compatibility_matrix
+        if entry.get("compatibility") == "full"
+    ]
+    if not candidates:
+        return None
+    priced: list[tuple[float, int, Mapping[str, Any]]] = []
+    for index, entry in enumerate(candidates):
+        average = _target_average_cost(entry)
+        if average is not None:
+            priced.append((average, index, entry))
+    if priced:
+        # 成本相同则取矩阵中靠后者（越靠后通常档位越弱）。
+        _cost, _index, chosen = min(priced, key=lambda item: (item[0], -item[1]))
+        return str(chosen.get("model") or "") or None
+    return str(candidates[-1].get("model") or "") or None
 
 
 def build_passport(
@@ -355,6 +400,16 @@ def build_passport(
     studio_asset_id = str(asset.get("id") or "")
 
     # ----- pair analysis -----
+    # stability 模式没有对照组：``obs["control"]`` 为 None（只跑挂载快照的实验组）。
+    has_control_side = any(
+        isinstance(obs.get("control"), Mapping) for obs in observations
+    )
+    declared_mode = str(benchmark.get("mode") or "").strip().lower()
+    if declared_mode in ("stability", "ab"):
+        mode = declared_mode
+    else:
+        mode = "ab" if has_control_side else "stability"
+
     pairs: list[dict[str, Any]] = []
     target_keys: list[tuple[str, str, str]] = []
     for obs in observations:
@@ -362,13 +417,14 @@ def build_passport(
         model = str(obs.get("model") or "")
         policy_mode = str(obs.get("policy_mode") or "eval_unrestricted")
         repeat = int(obs.get("repeat") or 0)
-        control_raw = obs.get("control") or {}
+        control_raw = obs.get("control")
+        if not isinstance(control_raw, Mapping):
+            control_raw = None
         treatment_raw = obs.get("treatment") or {}
-        control = _analyze_side("control", control_raw)
+        control = _analyze_side("control", control_raw) if control_raw else None
         treatment = _analyze_side("treatment", treatment_raw)
-        comparable = (
-            control["decision"] != "infra_error"
-            and treatment["decision"] != "infra_error"
+        comparable = treatment["decision"] != "infra_error" and (
+            control is None or control["decision"] != "infra_error"
         )
         improved = False
         regressed = False
@@ -376,7 +432,7 @@ def build_passport(
         newly_failed_gate_ids: list[str] = []
         decision_rank_delta: int | None = None
         decision_score_delta: float | None = None
-        if comparable:
+        if comparable and control is not None:
             c_rank = DECISION_RANK[control["decision"]]
             t_rank = DECISION_RANK[treatment["decision"]]
             decision_rank_delta = t_rank - c_rank
@@ -400,9 +456,9 @@ def build_passport(
                 and gid in t_gates
                 and t_gates[gid] != "passed"
             )
-        c_cost = control["total_usd"]
+        c_cost = control["total_usd"] if control is not None else None
         t_cost = treatment["total_usd"]
-        c_duration = control["duration_seconds"]
+        c_duration = control["duration_seconds"] if control is not None else None
         t_duration = treatment["duration_seconds"]
         key = (agent, model, policy_mode)
         if key not in target_keys:
@@ -462,7 +518,7 @@ def build_passport(
         infra_observations = sum(
             1
             for p in tpairs
-            if p["control"]["decision"] == "infra_error"
+            if (p["control"] is not None and p["control"]["decision"] == "infra_error")
             or p["treatment"]["decision"] == "infra_error"
         )
         compatibility_matrix.append(
@@ -478,18 +534,24 @@ def build_passport(
                 "improved": any(p["improved"] for p in tpairs_comparable),
                 "regressed": any(p["regressed"] for p in tpairs_comparable),
                 "control": _aggregate_states(
-                    [p["control"] for p in tpairs_comparable]
+                    [p["control"] for p in tpairs_comparable if p["control"] is not None]
                 ),
                 "treatment": _aggregate_states(t_states),
                 "net_gain": _aggregate_net_gain(tpairs),
                 "attempts": [
                     {
                         "repeat": p["repeat"],
-                        "control_attempt_id": p["control"]["attempt_id"],
+                        "control_attempt_id": (
+                            p["control"]["attempt_id"] if p["control"] is not None else None
+                        ),
                         "treatment_attempt_id": p["treatment"]["attempt_id"],
-                        "control_verdict_id": p["control"]["verdict_id"],
+                        "control_verdict_id": (
+                            p["control"]["verdict_id"] if p["control"] is not None else None
+                        ),
                         "treatment_verdict_id": p["treatment"]["verdict_id"],
-                        "control_decision": p["control"]["decision"],
+                        "control_decision": (
+                            p["control"]["decision"] if p["control"] is not None else None
+                        ),
                         "treatment_decision": p["treatment"]["decision"],
                         "cost_delta_usd": p["cost_delta_usd"],
                         "duration_delta_seconds": p["duration_delta_seconds"],
@@ -499,18 +561,23 @@ def build_passport(
             }
         )
 
+    # ----- minimum stable model -----
+    minimum_stable_model = _minimum_stable_model(compatibility_matrix)
+
     # ----- gates & verdict states -----
     verdict_states: dict[str, dict[str, int]] = {
         "control": {d: 0 for d in ALL_DECISIONS},
         "treatment": {d: 0 for d in ALL_DECISIONS},
     }
     for pair in pairs:
-        verdict_states["control"][pair["control"]["decision"]] += 1
+        if pair["control"] is not None:
+            verdict_states["control"][pair["control"]["decision"]] += 1
         verdict_states["treatment"][pair["treatment"]["decision"]] += 1
 
     gate_stats: dict[str, dict[str, Any]] = {}
     for pair in comparable_pairs:
-        for role in ("control", "treatment"):
+        roles = ("control", "treatment") if pair["control"] is not None else ("treatment",)
+        for role in roles:
             for gate in pair[role]["gates"]:
                 entry = gate_stats.setdefault(
                     gate["id"],
@@ -596,7 +663,11 @@ def build_passport(
                 {
                     "agent": pair["agent"],
                     "model": pair["model"],
-                    "control_verdict_id": pair["control"]["verdict_id"],
+                    "control_verdict_id": (
+                        pair["control"]["verdict_id"]
+                        if pair["control"] is not None
+                        else None
+                    ),
                     "treatment_verdict_id": pair["treatment"]["verdict_id"],
                     "diff_vs_baseline": dict(diff),
                 }
@@ -618,7 +689,7 @@ def build_passport(
     for pair in pairs:
         agent, model = pair["agent"], pair["model"]
         control, treatment = pair["control"], pair["treatment"]
-        if control["decision"] == "infra_error":
+        if control is not None and control["decision"] == "infra_error":
             boundaries.append(
                 {
                     "agent": agent,
@@ -694,7 +765,7 @@ def build_passport(
                     "excluded_from_capability_stats": False,
                 }
             )
-        if pair["regressed"]:
+        if pair["regressed"] and control is not None:
             boundaries.append(
                 {
                     "agent": agent,
@@ -735,7 +806,8 @@ def build_passport(
     # ----- evidence references -----
     evidence_refs: list[dict[str, Any]] = []
     for pair in pairs:
-        for role in ("control", "treatment"):
+        roles = ("control", "treatment") if pair["control"] is not None else ("treatment",)
+        for role in roles:
             state = pair[role]
             raw_side = pair[f"{role}_raw"]
             evidence = raw_side.get("evidence") or {}
@@ -823,6 +895,7 @@ def build_passport(
             comparable_pairs,
             len(pairs),
         ),
+        "mode": mode,
         "recommendation": RECOMMENDATION_BY_DECISION[overall_decision],
         "gate_action": GATE_ACTION_BY_DECISION[overall_decision],
         "certified": overall_decision == "pass",
@@ -833,6 +906,7 @@ def build_passport(
         "capability_observations": len(comparable_pairs),
         "infra_observations": infra_side_count,
         "coverage_complete": len(comparable_pairs) == len(pairs) and len(pairs) > 0,
+        "minimum_stable_model": minimum_stable_model,
         "verdict_states": verdict_states,
         "compatibility": compatibility_counts,
     }
@@ -854,6 +928,7 @@ def build_passport(
         },
         "evaluation": {
             "benchmark_id": benchmark_id,
+            "mode": mode,
             "run_spec_hash": benchmark.get("run_spec_hash"),
             "env_ref": benchmark.get("env_ref"),
             "budget": benchmark.get("budget"),

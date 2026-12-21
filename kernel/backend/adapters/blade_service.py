@@ -30,6 +30,7 @@ import inspect
 import json
 import logging
 from importlib.metadata import PackageNotFoundError, version
+import os
 import shutil
 import tempfile
 import time
@@ -150,6 +151,11 @@ from .token_usage import (
 )
 from .error_taxonomy import classify, retry_delay_seconds, should_retry
 from ..artifact_scope import ARTIFACT_SKIP_DIRS
+from ..asset_resolver import (
+    resolve_run_assets,
+    write_asset_refs_manifest,
+    write_resolved_assets_manifest,
+)
 from .edited_paths import agent_edited_paths
 from ..conversation.plan import effective_conversation
 from ..conversation.summary import summarize_conversation
@@ -369,6 +375,9 @@ class BladeServiceAdapter:
         interaction_auto_answered_count = 0
         error_message: str | None = None
         model_used: str | None = None
+        # RunSpec.assets 动态挂载结果：成功上传到 BA session 的 skill 名称。
+        # 空列表时 chat 不加 refs、也不调用 upload_session_skill（历史行为不变）。
+        mounted_skill_names: list[str] = []
         last_activity_monotonic = time.monotonic()
         # 网页端收到服务端 200ms 一批的 turn:events 后才更新一次 store。
         # Python SDK 会把批次重新拆成逐条 RawEvent；若每条都 replace
@@ -535,6 +544,35 @@ class BladeServiceAdapter:
                         transport_status="unknown",
                     )
 
+                # 2.1) 动态挂载 RunSpec.assets（不可变 Skill 快照）。
+                #      仅首跑上传：恢复路径的 session 在崩溃前已挂载过。
+                if resume_session_id is None and task.assets:
+                    try:
+                        mounted_skill_names = await self._mount_studio_assets(
+                            client,
+                            blade_session_id,
+                            task,
+                            attempt_dir,
+                        )
+                    except Exception as exc:
+                        cleaned = await self._cleanup(client, blade_session_id)
+                        if not cleaned:
+                            external_refs["cleanup_pending"] = True
+                            _persist_cleanup_pending_checkpoint(
+                                attempt_dir, blade_session_id, external_refs
+                            )
+                        return AdapterResult(
+                            attempt_id=task.attempt_id,
+                            status="session_create_failed",
+                            external_refs=external_refs,
+                            error_code="asset_mount_failed",
+                            error_message=str(exc),
+                            transport_status="unknown",
+                        )
+                    if mounted_skill_names:
+                        external_refs["mounted_skills"] = list(mounted_skill_names)
+                        _write_json(attempt_dir / "recovery.json", external_refs)
+
                 # 3) 流式 chat（非 headless），用 asyncio.wait_for 包裹 timeout。
                 #
                 # headless=False 是既定选择：headless=True 时 blade 服务端
@@ -617,6 +655,27 @@ class BladeServiceAdapter:
                         effective_chat_opts.setdefault("mode", "executing")
                     if self.config.model:
                         effective_chat_opts.setdefault("model", self.config.model)
+                    # RunSpec.assets 挂载的 skill 必须以引用激活（skill_dir 是
+                    # host 路径，不能塞进 chat）。已有 refs 时安全合并，不覆盖。
+                    if mounted_skill_names:
+                        refs = effective_chat_opts.get("refs")
+                        merged_refs = list(refs) if isinstance(refs, list) else []
+                        known = {
+                            (item.get("provider"), item.get("id"))
+                            for item in merged_refs
+                            if isinstance(item, dict)
+                        }
+                        for skill_name in mounted_skill_names:
+                            if ("skill", skill_name) in known:
+                                continue
+                            merged_refs.append(
+                                {
+                                    "provider": "skill",
+                                    "id": skill_name,
+                                    "label": skill_name,
+                                }
+                            )
+                        effective_chat_opts["refs"] = merged_refs
                     chat_stream = client.chat(
                         blade_session_id,
                         message,
@@ -2313,6 +2372,70 @@ class BladeServiceAdapter:
                 extra=BLADE_SANDBOX_SECURITY_EXTRA,
             ),
         )
+
+    async def _mount_studio_assets(
+        self,
+        client: BladeAgentClient,
+        session_id: str,
+        task: AdapterRunInput,
+        attempt_dir: Path,
+    ) -> list[str]:
+        """Resolve ``task.assets`` and upload skill snapshots into this session.
+
+        Zero import coupling to ``skill-studio``: snapshots are reverse-pulled
+        over HTTP and integrity-checked by :mod:`backend.asset_resolver`.
+        Returns the uploaded Blade skill names (``studio/<asset_id>``).
+        """
+        assets = list(task.assets or [])
+        if not assets:
+            return []
+        if any(not asset.get("resolved") for asset in assets):
+            if (os.environ.get("SKILL_STUDIO_BASE_URL") or "").strip():
+                resolved = await asyncio.to_thread(
+                    resolve_run_assets,
+                    assets,
+                    attempt_dir=attempt_dir,
+                )
+            else:
+                # 无 studio 服务：只审计引用，不上传任何伪造文件。
+                resolved = await asyncio.to_thread(
+                    write_asset_refs_manifest,
+                    assets,
+                    attempt_dir=attempt_dir,
+                )
+        else:
+            resolved = await asyncio.to_thread(
+                write_resolved_assets_manifest,
+                assets,
+                attempt_dir=attempt_dir,
+            )
+
+        mounted: list[str] = []
+        for asset in resolved:
+            if asset.get("kind") != "skill":
+                continue
+            files = asset.get("files") or []
+            if not files:
+                continue
+            name = f"studio/{asset.get('asset_id')}"
+            payload = [
+                {
+                    "path": entry["path"],
+                    "content": entry["content"],
+                    "encoding": entry.get("encoding") or "utf-8",
+                    "executable": bool(entry.get("executable", False)),
+                }
+                for entry in files
+            ]
+            await client.upload_session_skill(session_id, name=name, files=payload)
+            mounted.append(name)
+            logger.info(
+                "mounted studio skill %s (%d files) into blade session %s",
+                name,
+                len(payload),
+                session_id,
+            )
+        return mounted
 
     async def _upload_task_materials(
         self,

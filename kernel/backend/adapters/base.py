@@ -193,6 +193,10 @@ class AdapterRunInput:
     # 动态续聊消息被远端接受后的本地确认钩子。Blade 在收到该 chat 的首个
     # transport event 时调用；None 保持所有历史行为。
     prompt_delivery_handler: Callable[[], Any] | None = None
+    # RunSpec.assets 的不可变引用（序列化后的 AssetRef dict）。空列表保持所有
+    # 历史执行路径逐字节一致；blade adapter 在创建隔离 session 后按需通过
+    # asset_resolver 反拉并上传 skill 文件。文件内容可能含专有指令，故 repr 隐藏。
+    assets: list[dict[str, Any]] = field(default_factory=list, repr=False)
 
 
 _EVALUATION_METADATA_CONTEXT_KEYS = frozenset(

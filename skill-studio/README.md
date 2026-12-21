@@ -1,49 +1,56 @@
 # octagon-skill-studio
 
-面向 `blade-hub`（`skill / solution / plugin / miniapp`）的独立 Skill 评估、对比压测与认证（SkillPassport）发行服务骨架（T3.3）。
+面向 **Skill 能力提升与多模型执行稳定性验证** 的独立调优工作台，通过标准 HTTP 契约对接 Octagon 执行与裁决内核（`kernel/` 或 `octagon-go/`）。
 
-## 定位与边界
+> 详细架构与界面设计见 [`docs/design.md`](docs/design.md) 及交互概念原型 [`docs/reports/261221-skill-studio-concept.html`](../docs/reports/261221-skill-studio-concept.html)。
 
-- **承接拆分来源**：从 `kernel/backend/skill_eval/` 逐步拆出（盘点见 [`docs/extracted-skill-eval.md`](docs/extracted-skill-eval.md)）；
+## 核心定位与目标
+
+Skill Studio 的重点不是证明「不带 Skill 会怎样」，而是解决两个最核心的 Skill 工程问题：
+
+1. **提升 Skill 能力**：在代表场景下检验 Skill 产物质量、L1/L2 硬门禁与 L3 软评分，快速定位未达预期的原因并持续迭代 `SKILL.md` 与辅助脚本；
+2. **保证多模型执行稳定**：同一份不可变 Skill 快照搭配 **强模型 / 主力模型 / 弱（快）模型** 并设置多次重复（如 `repeats=3/5`），验证 Skill 在弱模型条件下能否稳定听话、按预期执行、不偶发翻车；改写 `v1 → v2 → v3` 后复测，确保弱模型拉齐且强模型零回归。
+
+## 架构边界
+
 - **独立部署**：自有进程 + 独立 SQLite（默认 `skill_studio.db`，WAL + 短事务 + 不可变触发器），与 Octagon `octagon.db` 完全物理隔离；
-- **零源码耦合**：`skill_studio/` 不 import `open-agent-octagon` 任何源码，运行期仅依赖 `fastapi / pydantic / httpx / sqlite3`（及标准库）；
-- **统一走 HTTP 契约**：只通过 `POST /api/v1/runs`、`GET /api/v1/attempts/{id}/evidence`、`GET /api/v1/attempts/{id}/verdict` 调用任意兼容 Octagon 内核（Python / Go 均可），支持全部 7 家 Agent 与多模型矩阵：
-  `blade-agent`、`claude-code`、`codex`、`dsh`、`kimi-code`、`opencode`、`mimo-code`。
+- **零源码耦合**：`skill_studio/` 不 import `kernel/` 任何源码，运行期仅依赖 `fastapi / pydantic / httpx / sqlite3`（及标准库）；
+- **统一走 HTTP 契约**：仅通过 `POST /api/v1/runs`、`GET /api/v1/attempts/{id}/evidence`、`GET /api/v1/attempts/{id}/verdict` 与任意兼容 Octagon 内核（Python / Go 均可）交互，支持全部 7 家 Agent 与多模型矩阵：`blade-agent`、`claude-code`、`codex`、`dsh`、`kimi-code`、`opencode`、`mimo-code`；
+- **不重造轮子**：单次执行的完整 ATIF 轨迹、工具调用、Token 统计、Wire 抓包与 Office/PPTX 产物渲染预览完全复用 `kernel/web`，Studio 提供按次一键跳转链接；
+- **面向未来扩展**：数据模型保留 `kind`（`skill | solution | plugin | miniapp`）、`asset_id`、`snapshot_hash` 与只读 `SkillPassport` 契约，当前不强依赖 `blade-hub`，后续可即插即用对接资产市场或 CI 门禁。
 
-## 架构
+## 闭环架构
 
 ```text
- ┌────────────────────────────┐
- │ blade-hub / CI / 发版门禁   │
- └─────────────┬──────────────┘
-               │ FastAPI /v1（资产、快照、对比压测、SkillPassport）
- ┌─────────────▼──────────────────────────────────────────────┐
- │ octagon-skill-studio（独立进程）                             │
- │                                                            │
- │  app.py            FastAPI 路由 + 对比压测编排              │
- │  db.py             独立 SQLite（skill_studio.db）           │
- │    ├─ assets            资产（4 种 kind + blade-hub 映射）   │
- │    ├─ snapshots         不可变内容寻址快照（SHA-256）        │
- │    ├─ benchmarks        对照 vs 实验成对压测记录             │
- │    └─ passports         不可变认证记录（SkillPassport）      │
- │  octagon_client.py 三契约 Pydantic 模型 + HTTP 客户端        │
- │  passport.py       净增益 / 兼容矩阵 / 成本 / 失效边界       │
- └─────────────┬──────────────────────────────────────────────┘
-               │ HTTP JSON（RunSpec → EvidenceBundle → Verdict）
- ┌─────────────▼──────────────────────────────────────────────┐
- │ 任意兼容 Octagon 内核（open-agent-octagon / -go）            │
- └────────────────────────────────────────────────────────────┘
+ ┌───────────────────────────────────────────────────────────────┐
+ │ octagon-skill-studio（独立进程 :8090 · 独立 skill_studio.db）  │
+ │                                                               │
+ │  ① 资产与不可变快照   SHA-256 内容寻址 · v1 → v2 → v3 演进链   │
+ │  ② 多模型稳定性编排   强/中/弱模型 × repeats 并发压测与复测     │
+ │  ③ 稳定性矩阵与诊断   按模型汇总通过率/失败门禁/修改建议        │
+ │  ④ 兼容稳定性证书     SkillPassport（标注最低稳定可用模型）     │
+ └──────────────┬────────────────────────────────▲───────────────┘
+                │ 1. POST /api/v1/runs (RunSpec) │ 2. GET /v1/snapshots/{sha256}
+                │ 3. GET /api/v1/attempts/{id}/{evidence,verdict}
+ ┌──────────────▼────────────────────────────────┴───────────────┐
+ │ Octagon Kernel（kernel/ 或 octagon-go/）                       │
+ │  · 按 snapshot_hash 拉取 Skill 文件并动态挂载进 Agent 会话      │
+ │  · 独立会话执行代表场景 → 输出 EvidenceBundle + Verdict        │
+ │  · kernel/web 提供单次运行的完整轨迹、Wire 抓包与产物预览       │
+ └───────────────────────────────────────────────────────────────┘
 ```
 
-### 核心模块
+### 核心模块（当前代码结构）
 
 | 文件 | 职责 |
 |---|---|
-| `skill_studio/db.py` | 独立 SQLite：资产 upsert（`skill/solution/plugin/miniapp`）、内容寻址快照（规范化 JSON SHA-256，`expected_hash` 校验，UPDATE/DELETE 触发器拒绝）、压测记录、Passport 认证记录（不可变触发器） |
-| `skill_studio/octagon_client.py` | `RunSpec / EvidenceBundle / Verdict` v1 独立模型（`extra="forbid"`）+ `OctagonClient`（`create_run`、`get_evidence`、`get_verdict`、`collect_attempt` 轮询重试、Bearer Token、`Idempotency-Key`） |
-| `skill_studio/passport.py` | 对比“无 Skill 对照组 Verdict vs 加载 Skill 实验组 Verdict”，计算净增益、多模型兼容矩阵、成本/耗时增量与已知失效边界，生成 `blade-hub-skill-passport-v1` JSON（含 hash 与可选 HMAC-SHA256 签名） |
-| `skill_studio/app.py` | FastAPI 应用工厂 `create_app`、统一错误格式 `{"error":{"code","message"}}`、资产快照注册、矩阵压测执行、Passport 生成与查询 |
-| `tests/test_studio.py` | 独立 SQLite / 契约客户端 / Passport 计算 / mock Octagon HTTP 契约端到端 / AST 依赖边界守护测试 |
+| `skill_studio/db.py` | 独立 SQLite：资产注册（`skill/solution/plugin/miniapp`）、内容寻址不可变快照（规范化 JSON SHA-256，`expected_hash` 校验，UPDATE/DELETE 触发器拒绝）、评测记录、只读认证记录（`SkillPassport`） |
+| `skill_studio/octagon_client.py` | `RunSpec / EvidenceBundle / Verdict` v1 独立模型（`extra="forbid"`）+ `OctagonClient`（`create_run`、`get_evidence`、`get_verdict`、`collect_attempt`、Bearer Token、`Idempotency-Key`） |
+| `skill_studio/passport.py` | 汇总多 Agent × 多模型兼容性矩阵、通过率、硬门禁统计、成本/耗时与已知失效边界，生成 `blade-hub-skill-passport-v1` 只读证书（含 SHA-256 hash 与可选 HMAC-SHA256 签名） |
+| `skill_studio/app.py` | FastAPI 应用工厂 `create_app`、统一错误格式 `{"error":{"code","message"}}`、资产快照注册、矩阵评测编排、证书生成与查询 |
+| `tests/test_studio.py` | 独立 SQLite / 契约客户端 / 证书计算 / mock Octagon HTTP 契约端到端 / AST 依赖边界守护测试 |
+
+> 注：当前 `app.py` 为第一阶段基础骨架；下一步演进（异步多模型稳定性压测、可选对照基线、版本纵向对比 `v1 → v2`、失败模型快速复测、极简 Web 工作台及 `kernel/` 动态挂载 `RunSpec.assets`）的完整设计见 [`docs/design.md`](docs/design.md)。
 
 ## 启动
 
@@ -55,16 +62,6 @@ uv sync --extra server
 SKILL_STUDIO_DB_PATH=./skill_studio.db \
 OCTAGON_BASE_URL=http://127.0.0.1:8100 \
 uv run uvicorn skill_studio.app:create_app --factory --host 127.0.0.1 --port 8090
-```
-
-或使用标准 `pip` 安装后启动：
-
-```bash
-cd skill-studio
-pip install -e ".[server]"
-SKILL_STUDIO_DB_PATH=./skill_studio.db \
-OCTAGON_BASE_URL=http://127.0.0.1:8100 \
-uvicorn skill_studio.app:create_app --factory --host 0.0.0.0 --port 8090
 ```
 
 启动后：`GET http://127.0.0.1:8090/healthz`、OpenAPI 文档 `http://127.0.0.1:8090/docs`。
@@ -79,103 +76,40 @@ uvicorn skill_studio.app:create_app --factory --host 0.0.0.0 --port 8090
 | `OCTAGON_HTTP_TIMEOUT_SECONDS` | `30` | 单次 HTTP 请求超时 |
 | `OCTAGON_WAIT_TIMEOUT_SECONDS` | `30` | 轮询等待 Evidence/Verdict 就绪的超时 |
 | `OCTAGON_POLL_INTERVAL_SECONDS` | `0.1` | 轮询间隔 |
-| `SKILL_STUDIO_PASSPORT_TTL_DAYS` | `90` | SkillPassport 默认有效期 |
-| `SKILL_STUDIO_PASSPORT_SECRET` | 空 | 设置后对 Passport 做 HMAC-SHA256 签名 |
+| `SKILL_STUDIO_PASSPORT_TTL_DAYS` | `90` | 兼容稳定性证书默认有效期 |
+| `SKILL_STUDIO_PASSPORT_SECRET` | 空 | 设置后对证书做 HMAC-SHA256 签名 |
 | `SKILL_STUDIO_PASSPORT_KEY_ID` | `default` | 签名 key 标识 |
 
-## HTTP API
+## HTTP API（当前已实现 `/v1` 接口）
 
 统一前缀 `/v1`；错误统一返回 `{"error": {"code": "...", "message": "..."}}`。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `GET` | `/healthz` | 健康检查 |
-| `GET` | `/v1/capabilities` | 支持的 7 家 Agent、4 种资产类别、契约/Passport 版本 |
-| `POST` | `/v1/assets` | 注册/更新 blade-hub 资产（`kind: skill\|solution\|plugin\|miniapp`） |
+| `GET` | `/v1/capabilities` | 支持的 7 家 Agent、4 种资产类别、契约/证书版本 |
+| `POST` | `/v1/assets` | 注册/更新资产（`kind: skill\|solution\|plugin\|miniapp`） |
 | `GET` | `/v1/assets?kind=` | 列出资产 |
 | `GET` | `/v1/assets/{studio_asset_id}` | 资产详情（含快照列表） |
 | `POST` | `/v1/assets/{studio_asset_id}/snapshots` | 注册不可变内容寻址快照（返回 `snapshot_hash`） |
 | `GET` | `/v1/assets/{studio_asset_id}/snapshots` | 列出资产快照 |
-| `GET` | `/v1/snapshots/{snapshot_hash}` | 查询快照内容 |
-| `POST` | `/v1/benchmarks` | 发起对比压测：对每个 `agent × model` 目标分别跑对照组（`assets=[]`）与实验组（携带快照），实验组 Verdict 带 `baseline_attempt_id` 拉取 |
-| `GET` | `/v1/benchmarks/{benchmark_id}` | 压测详情（含成对 EvidenceBundle / Verdict） |
-| `GET` | `/v1/benchmarks?asset_id=&snapshot_hash=&status=` | 压测列表 |
-| `POST` | `/v1/passports` | 由已完成 benchmark 生成并固化 SkillPassport（同一 benchmark 幂等） |
-| `GET` | `/v1/passports/{passport_id}` | 查询 Passport |
-| `GET` | `/v1/passports/latest?asset_id=&snapshot_hash=&kind=` | 发版门禁：按 blade-hub 资产 ID + 快照 hash 查询最新 Passport（也支持 `studio_asset_id`） |
-| `GET` | `/v1/passports?asset_id=&studio_asset_id=&snapshot_hash=&kind=` | 列出 Passport |
+| `GET` | `/v1/snapshots/{snapshot_hash}` | 查询快照内容（供 `kernel/` 按哈希回拉挂载） |
+| `POST` | `/v1/benchmarks` | 发起多 Agent × 多模型评测 |
+| `GET` | `/v1/benchmarks/{benchmark_id}` | 评测详情（含 EvidenceBundle / Verdict） |
+| `GET` | `/v1/benchmarks?asset_id=&snapshot_hash=&status=` | 评测列表 |
+| `POST` | `/v1/passports` | 由已完成评测生成并固化兼容性与稳定性证书（同一 benchmark 幂等） |
+| `GET` | `/v1/passports/{passport_id}` | 查询证书 |
+| `GET` | `/v1/passports/latest?asset_id=&snapshot_hash=&kind=` | 按资产 ID + 快照 hash 查询最新证书（也支持 `studio_asset_id`） |
+| `GET` | `/v1/passports?asset_id=&studio_asset_id=&snapshot_hash=&kind=` | 列出证书 |
 
-### 调用示例
+## SkillPassport（兼容性与稳定性证书）
 
-```bash
-BASE=http://127.0.0.1:8090
+只读、版本化 JSON（`blade-hub-skill-passport-v1`），核心语义：
 
-# 1. 注册资产（kind: skill | solution | plugin | miniapp）
-ASSET=$(curl -s -X POST $BASE/v1/assets -H 'content-type: application/json' -d '{
-  "kind": "skill",
-  "asset_id": "finance-amortization",
-  "name": "Finance Amortization",
-  "source": "blade-hub",
-  "source_revision": "rev-20261218"
-}')
-ASSET_PK=$(echo "$ASSET" | python -c 'import sys,json; print(json.load(sys.stdin)["id"])')
-
-# 2. 注册不可变快照（内容规范化后 SHA-256 寻址）
-SNAP=$(curl -s -X POST $BASE/v1/assets/$ASSET_PK/snapshots -H 'content-type: application/json' -d '{
-  "content": {
-    "files": [{"path": "SKILL.md", "content": "# Finance Amortization"}],
-    "entrypoint": "scripts/run.py"
-  }
-}')
-SNAP_HASH=$(echo "$SNAP" | python -c 'import sys,json; print(json.load(sys.stdin)["snapshot_hash"])')
-
-# 3. 发起 7 家 Agent × 多模型对比压测（对照组自动为 assets=[]）
-BENCH=$(curl -s -X POST $BASE/v1/benchmarks -H 'content-type: application/json' -d "{
-  \"asset_id\": \"$ASSET_PK\",
-  \"snapshot_hash\": \"$SNAP_HASH\",
-  \"targets\": [
-    {\"agent\": \"blade-agent\", \"model\": \"qianwen/qwen3.8-max\"},
-    {\"agent\": \"claude-code\", \"model\": \"claude-opus-4.6\"},
-    {\"agent\": \"codex\", \"model\": \"gpt-5.2-codex\"},
-    {\"agent\": \"dsh\", \"model\": \"deepseek-v4.1\"},
-    {\"agent\": \"kimi-code\", \"model\": \"kimi-k2.5\"},
-    {\"agent\": \"opencode\", \"model\": \"gemini-3.1-pro\"},
-    {\"agent\": \"mimo-code\", \"model\": \"mimo-v3\"}
-  ],
-  \"env_ref\": {\"name\": \"example-coding\", \"version\": \"v1\", \"task_ids\": [\"sum_of_squares\"]},
-  \"budget\": {\"timeout_seconds\": 900, \"max_cost_usd\": 2.0, \"repeats\": 1},
-  \"metadata\": {\"caller\": \"blade-hub-ci\", \"trigger\": \"pr#142\"}
-}")
-BENCH_ID=$(echo "$BENCH" | python -c 'import sys,json; print(json.load(sys.stdin)["benchmark_id"])')
-
-# 4. 生成 SkillPassport
-PASSPORT=$(curl -s -X POST $BASE/v1/passports -H 'content-type: application/json' \
-  -d "{\"benchmark_id\": \"$BENCH_ID\"}")
-
-# 5. 发版门禁查询最新 Passport
-curl -s "$BASE/v1/passports/latest?asset_id=finance-amortization&snapshot_hash=$SNAP_HASH&kind=skill"
-```
-
-## SkillPassport（`blade-hub-skill-passport-v1`）
-
-只读、版本化 JSON，关键字段：
-
-- `asset`：`kind / asset_id / snapshot_hash / source_revision / studio_asset_id`；
-- `evaluation`：`benchmark_id / run_spec_hash / env_ref / budget / targets`；
-- `summary`：`overall_decision`（`pass | warn | block | infra_error`）、`recommendation`、`gate_action`（`allow | allow_with_warnings | deny | retry`）、`certified / requires_ack / retryable`、`probe_certified`、`verdict_states`、`compatibility` 计数；
-- `net_gain`：对照组 vs 实验组的通过率、决策分（`pass=1 / warn=0.5 / block=0`）、硬门禁通过率、恢复/回归门禁 ID、成本与耗时增量；
-- `compatibility_matrix`：每个 `agent × model` 的兼容级别（`full | partial | none | unknown`）、对照/实验统计与逐次 attempt 映射；
-- `cost`：`control_total_usd / treatment_total_usd / delta_usd / comparability(complete|partial|none)` 与 settling 计数；
-- `capabilities_and_gates`：硬门禁（L1/L2）逐项通过率、`soft_findings`（L3）、`probe_certified`；
-- `known_failure_boundaries`：硬门禁失败、软告警、回归、`infra_error`（含是否计入能力统计）；
-- `behavior_diff`：`requested_changes`、`gate_regressions`、`recovered_gate_ids`、`diff_vs_baseline`；
-- `evidence`：每条对照/实验记录的 `provenance` 四锚、`atif_uri`、`artifacts_manifest_hash`、`wire_summary.coverage`、`cost` 引用；
-- `expires_at`、`passport_hash`（规范化 SHA-256）与可选 `signature`（`hmac-sha256`）。
-
-语义约束：
-
-- **`infra_error` 不计入能力失败**：只要 `Verdict.decision == "infra_error"` 或 `EvidenceBundle.failure_kind == "infra"`，该观测即归一为 `infra_error`，从净增益/兼容矩阵的能力统计中剔除，并记录在 `known_failure_boundaries`；全部观测不可比时 Passport 裁决为 `infra_error`（`gate_action=retry`），绝不误判为 `block`；
-- **成本宁可标 settling 也不写偏小假数**：仅在双侧 `total_usd` 均已知时计算 `delta_usd`，否则标记 `comparability=partial|none` 与 settling 计数。
+- **回答核心问题**：这份不可变 Skill 快照在哪些模型上「稳定可用（`full`）」、哪些模型「偶发不稳定（`partial`）」、哪些模型「不可用（`none`）」，以及已知的失败门禁与失效边界是什么；
+- **`infra_error` 不计入能力失败**：只要 `Verdict.decision == "infra_error"` 或 `EvidenceBundle.failure_kind == "infra"`，该次观测即从能力与稳定性统计中剔除，绝不把网络/底座故障误判为 Skill 能力缺陷；
+- **成本如实记录**：成本未结算完成时保留 `settling` 状态，不写入偏小假数；
+- **防篡改可校验**：包含规范化内容 `passport_hash`（SHA-256）、有效期 `expires_at` 与可选 HMAC-SHA256 签名。
 
 ## 测试
 
@@ -184,11 +118,3 @@ cd skill-studio
 uv sync --extra dev
 uv run pytest tests/test_studio.py -v
 ```
-
-测试包含：
-
-- AST 依赖边界守护：`skill_studio/` 仅允许标准库 + `fastapi / pydantic / httpx`，禁止 import `backend` / `open-agent-octagon`；
-- 独立 SQLite：4 种资产类别、内容寻址快照去重/`expected_hash`/不可变触发器；
-- `OctagonClient`：7 家 Agent + 多模型、契约往返、错误/非法响应/传输失败；
-- `passport.py`：净增益、兼容矩阵、成本 settling、签名与篡改检测；
-- mock Octagon HTTP 契约端到端：资产注册 → 快照 → 7 Agent 矩阵对比压测 → SkillPassport 生成/查询/发版门禁查询、失败边界、全 `infra_error` 场景与轮询重试。

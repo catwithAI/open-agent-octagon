@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "octagon-skill-studio"
 version = "0.1.0"
-description = "Standalone Skill Studio service for blade-hub asset evaluation, comparison benchmarking and Skill Passport certification."
+description = "Standalone Skill Studio workbench for improving Skill capability and verifying multi-model execution stability via Octagon Kernel HTTP contracts."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

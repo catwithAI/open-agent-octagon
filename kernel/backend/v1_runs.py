@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import sqlite3
 import uuid
 from pathlib import Path
@@ -24,6 +25,12 @@ import yaml
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
 
 from . import runtime_state
+from .adhoc_env import ADHOC_ENV_NAME, build_adhoc_env
+from .asset_resolver import (
+    STUDIO_BASE_URL_ENV,
+    resolve_run_assets,
+    write_asset_refs_manifest,
+)
 from .contracts import RUN_SPEC_SCHEMA_VERSION, RunSpec
 from .db import _init_db_sync, _now_iso, _open_sync, resolve_db_path
 from .provenance import PROVENANCE_SCHEMA_VERSION, hash_env_dir, hash_task
@@ -124,6 +131,34 @@ def _load_yaml_mapping(path: Path) -> dict[str, Any]:
     except (OSError, yaml.YAMLError):
         return {}
     return raw if isinstance(raw, dict) else {}
+
+
+def _require_adhoc_prompt(spec: RunSpec) -> str:
+    """Return ``metadata.adhoc_prompt`` for ``__adhoc__`` runs or fail 422.
+
+    Ad-hoc runs have no benchmark task on disk, so the prompt is the task.  An
+    empty/blank prompt would silently create an empty attempt; reject it at the
+    boundary instead.
+    """
+    if spec.env_ref.name != ADHOC_ENV_NAME:
+        return ""
+    prompt = str(spec.metadata.get("adhoc_prompt") or "").strip()
+    if not prompt:
+        raise V1RunError(
+            422,
+            "adhoc_prompt_required",
+            (
+                "env_ref.name == '__adhoc__' requires a non-empty "
+                "metadata['adhoc_prompt']"
+            ),
+        )
+    return prompt
+
+
+def _adhoc_task_id(prompt: str) -> str:
+    """Deterministic task id so repeated identical ad-hoc specs collide cleanly."""
+    digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12]
+    return f"adhoc_{digest}"
 
 
 def _load_env_tasks(env_dir: Path, requested_task_ids: list[str]) -> list[dict[str, Any]]:
@@ -313,6 +348,40 @@ def _write_fake_artifacts(
     )
 
 
+def _mount_fake_assets(
+    spec: RunSpec,
+    attempt_records: list[dict[str, Any]],
+    data_path: Path,
+) -> dict[str, list[dict[str, Any]]]:
+    """Resolve ``spec.assets`` for deterministic fake attempts.
+
+    With ``SKILL_STUDIO_BASE_URL`` configured this performs the real HTTP
+    reverse-pull + canonical SHA-256 verification so end-to-end suites exercise
+    the mount path.  Without it, only the immutable refs are audited, keeping
+    fake contract runs usable with no studio server.
+    """
+    studio_base_url = (os.environ.get(STUDIO_BASE_URL_ENV) or "").strip() or None
+    mounted: dict[str, list[dict[str, Any]]] = {}
+    for record in attempt_records:
+        attempt_dir = Path(data_path) / "attempts" / record["id"]
+        try:
+            if studio_base_url:
+                mounted[record["id"]] = resolve_run_assets(
+                    list(spec.assets),
+                    attempt_dir=attempt_dir,
+                    studio_base_url=studio_base_url,
+                )
+            else:
+                mounted[record["id"]] = write_asset_refs_manifest(
+                    list(spec.assets), attempt_dir=attempt_dir
+                )
+        except ValueError as exc:
+            raise V1RunError(
+                422, "asset_resolution_failed", str(exc)
+            ) from exc
+    return mounted
+
+
 def _create_fake_run(
     spec: RunSpec,
     *,
@@ -321,15 +390,26 @@ def _create_fake_run(
     envs_root: Path | None,
 ) -> dict[str, Any]:
     env_name = spec.env_ref.name
-    env_dir = _find_env_dir(envs_root, env_name)
-    if env_dir is None:
-        raise V1RunError(
-            404,
-            "env_not_found",
-            f"env not found: {env_name}",
-        )
-    meta = _load_yaml_mapping(env_dir / "meta.yaml")
-    raw_tasks = _load_env_tasks(env_dir, list(spec.env_ref.task_ids))
+    if env_name == ADHOC_ENV_NAME:
+        # Ad-hoc prompt runs execute a caller-supplied prompt directly; there is
+        # no benchmark env directory on disk.  Use the virtual env only for its
+        # env_dir/meta anchors so the rest of the fake pipeline (assets, ATIF,
+        # provenance, scores) stays byte-identical.
+        adhoc_prompt = _require_adhoc_prompt(spec)
+        adhoc_env = build_adhoc_env(data_path)
+        env_dir = adhoc_env.env_dir
+        meta = dict(adhoc_env.meta)
+        raw_tasks = [{"id": _adhoc_task_id(adhoc_prompt), "prompt": adhoc_prompt}]
+    else:
+        env_dir = _find_env_dir(envs_root, env_name)
+        if env_dir is None:
+            raise V1RunError(
+                404,
+                "env_not_found",
+                f"env not found: {env_name}",
+            )
+        meta = _load_yaml_mapping(env_dir / "meta.yaml")
+        raw_tasks = _load_env_tasks(env_dir, list(spec.env_ref.task_ids))
     tasks = [
         _normalize_task(
             raw,
@@ -402,6 +482,10 @@ def _create_fake_run(
             now=now,
         )
 
+    mounted_assets_by_attempt: dict[str, list[dict[str, Any]]] = {}
+    if spec.assets:
+        mounted_assets_by_attempt = _mount_fake_assets(spec, attempt_records, data_path)
+
     first_task_id = tasks[0]["id"]
     try:
         with _open_sync(db_path, immediate=True) as conn:
@@ -464,6 +548,18 @@ def _create_fake_run(
                     "env_version": spec.env_ref.version,
                     "metadata": spec.metadata,
                 }
+                mounted_assets = mounted_assets_by_attempt.get(attempt_id)
+                if mounted_assets:
+                    external_refs["mounted_assets"] = [
+                        {
+                            "kind": asset.get("kind"),
+                            "asset_id": asset.get("asset_id"),
+                            "snapshot_hash": asset.get("snapshot_hash"),
+                            "resolved": bool(asset.get("resolved")),
+                            "file_count": len(asset.get("files") or []),
+                        }
+                        for asset in mounted_assets
+                    ]
                 conn.execute(
                     "INSERT INTO attempts("
                     " id, run_id, task_id, env_name, agent_name, model,"
@@ -660,6 +756,10 @@ async def _create_real_run(
     background_tasks: BackgroundTasks,
     db_path: Path,
 ) -> dict[str, Any]:
+    is_adhoc = spec.env_ref.name == ADHOC_ENV_NAME
+    # Validate the prompt before runtime lookup: an __adhoc__ spec without a
+    # prompt is a caller error (422), not "runtime not initialized" (501).
+    adhoc_prompt = _require_adhoc_prompt(spec)
     try:
         state = runtime_state.get()
     except RuntimeError as exc:
@@ -672,27 +772,45 @@ async def _create_real_run(
             ),
         ) from exc
 
-    env = state.envs.get(spec.env_ref.name)
-    if env is None:
-        raise V1RunError(404, "env_not_found", f"env not found: {spec.env_ref.name}")
+    if is_adhoc:
+        # No on-disk benchmark env exists for ad-hoc prompts. Register the
+        # virtual env lazily so run_service / run_dispatch / blade_service /
+        # scoring_queue / verdict all resolve the same env object.
+        env = state.envs.get(ADHOC_ENV_NAME)
+        if env is None:
+            env = build_adhoc_env(state.data_path)
+            state.envs[ADHOC_ENV_NAME] = env
+    else:
+        env = state.envs.get(spec.env_ref.name)
+        if env is None:
+            raise V1RunError(
+                404, "env_not_found", f"env not found: {spec.env_ref.name}"
+            )
 
     if await asyncio.to_thread(_run_exists_in_db, db_path, spec.run_id):
         raise V1RunError(409, "run_id_conflict", f"run already exists: {spec.run_id}")
 
-    available_tasks = {t.id: t for t in (getattr(env, "tasks", None) or [])}
-    if spec.env_ref.task_ids:
-        missing = [tid for tid in spec.env_ref.task_ids if tid not in available_tasks]
-        if missing:
-            raise V1RunError(
-                404,
-                "task_not_found",
-                f"task not found in env: {', '.join(missing)}",
-            )
-        selected_task_id = spec.env_ref.task_ids[0]
+    if is_adhoc:
+        # The prompt is the task; env_ref.task_ids is irrelevant (there are no
+        # benchmark tasks) and must not trigger env_has_no_tasks.
+        selected_task_id: str | None = None
     else:
-        if not available_tasks:
-            raise V1RunError(400, "env_has_no_tasks", "env has no tasks to run")
-        selected_task_id = sorted(available_tasks)[0]
+        available_tasks = {t.id: t for t in (getattr(env, "tasks", None) or [])}
+        if spec.env_ref.task_ids:
+            missing = [
+                tid for tid in spec.env_ref.task_ids if tid not in available_tasks
+            ]
+            if missing:
+                raise V1RunError(
+                    404,
+                    "task_not_found",
+                    f"task not found in env: {', '.join(missing)}",
+                )
+            selected_task_id = spec.env_ref.task_ids[0]
+        else:
+            if not available_tasks:
+                raise V1RunError(400, "env_has_no_tasks", "env has no tasks to run")
+            selected_task_id = sorted(available_tasks)[0]
 
     from .run_service import (
         NormalizedRunRequest,
@@ -706,10 +824,12 @@ async def _create_real_run(
     repeats = max(1, int(spec.budget.repeats or 1))
     model = spec.target.model.strip() if spec.target.model else None
     timeout_override = spec.budget.timeout_seconds
+    assets = [asset.model_dump(mode="json") for asset in spec.assets]
     if repeats > 1:
         service_request = NormalizedRunRequest(
             env_name=spec.env_ref.name,
             task_id=selected_task_id,
+            prompt=adhoc_prompt or None,
             timeout_seconds=timeout_override,
             timeout_seconds_explicit=timeout_override is not None,
             agents=[agent],
@@ -717,17 +837,20 @@ async def _create_real_run(
             model=model,
             models=[model] * repeats if model else None,
             blade_model=model if agent == "blade-agent" else None,
+            assets=assets,
         )
     else:
         service_request = NormalizedRunRequest(
             env_name=spec.env_ref.name,
             task_id=selected_task_id,
+            prompt=adhoc_prompt or None,
             timeout_seconds=timeout_override,
             timeout_seconds_explicit=timeout_override is not None,
             agents=[agent],
             compare_mode="multi-agent",
             model=model,
             blade_model=model if agent == "blade-agent" else None,
+            assets=assets,
         )
 
     settings = getattr(request.app.state, "settings", None) or state.settings
@@ -919,4 +1042,10 @@ def register_routes(
     )
 
 
-__all__ = ["V1RunError", "build_router", "register_routes"]
+__all__ = [
+    "ADHOC_ENV_NAME",
+    "V1RunError",
+    "build_adhoc_env",
+    "build_router",
+    "register_routes",
+]

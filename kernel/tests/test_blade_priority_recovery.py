@@ -331,3 +331,64 @@ def test_bfs_recovered_priority_file_is_promoted_from_priority_missing(tmp_path)
     assert "deck.pptx" not in result["priority_missing"]
     assert result["priority_missing"] == ["render/montage.png"]
     assert not artifact_recovery_failed({"artifact_sync": result})
+
+
+def test_mounted_skill_files_are_excluded_from_priority_missing(tmp_path: Path) -> None:
+    """挂载到 BA 技能目录的只读 Skill 文件不应被当作工作区缺失产物误报同步异常。"""
+    import types
+    from backend.adapters.blade_service import artifact_recovery_failed
+
+    attempt = tmp_path / "att_skill"
+    (attempt / "skill_workspace").mkdir(parents=True)
+    (attempt / "mounted_assets.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "octagon-mounted-assets-v1",
+                "assets": [
+                    {
+                        "asset_id": "studio-word-mxwzy5da",
+                        "kind": "skill",
+                        "files": [
+                            {"path": "SKILL.md", "executable": False},
+                            {"path": "scripts/check.py", "executable": True},
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (attempt / "events.jsonl").write_text(
+        json.dumps({"delta": {"arguments": '{"file_path": "studio-word-mxwzy5da/SKILL.md"}'}}) + "\n"
+        + json.dumps({"delta": {"arguments": '{"file_path": "studio/studio-word-mxwzy5da/scripts/check.py"}'}}) + "\n"
+        + json.dumps({"delta": {"arguments": '{"file_path": "report.docx"}'}}) + "\n",
+        encoding="utf-8",
+    )
+
+    class _Client:
+        async def list_dir(self, session_id, path):
+            if path == ".":
+                return [
+                    types.SimpleNamespace(
+                        name="report.docx",
+                        path="report.docx",
+                        is_dir=False,
+                    )
+                ]
+            return []
+
+        async def download_file(self, session_id, path):
+            if path == "report.docx":
+                return b"PK\x03\x04docx"
+            raise FileNotFoundError(path)
+
+    task = types.SimpleNamespace(task_context={})
+    result = _run(
+        _adapter()._recover_workspace_artifacts(
+            _Client(), "sess", attempt, task, overwrite_existing_files=False
+        )
+    )
+
+    assert result["priority_missing"] == []
+    assert "report.docx" in result["priority_downloaded"]
+    assert not artifact_recovery_failed({"artifact_sync": result})

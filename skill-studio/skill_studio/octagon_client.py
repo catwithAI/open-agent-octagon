@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Literal
+from typing import Any, Literal, Mapping
 from urllib.parse import quote
 
 import httpx
@@ -42,6 +42,41 @@ SUPPORTED_AGENTS: tuple[str, ...] = (
     "kimi-code",
     "opencode",
     "mimo-code",
+)
+
+#: ``EvidenceBundle.execution_status`` 终态集合：进入终态后才允许拉取最终 Verdict。
+TERMINAL_EXECUTION_STATUSES: set[str] = {
+    "completed",
+    "succeeded",
+    "failed",
+    "error",
+    "cancelled",
+    "canceled",
+    "timeout",
+    "timed_out",
+    "scored",
+}
+
+#: 非终态集合：仍需继续轮询 evidence（不拉取 verdict，避免半成品裁决）。
+NON_TERMINAL_EXECUTION_STATUSES: set[str] = {
+    "queued",
+    "pending",
+    "running",
+    "preparing",
+    "active",
+    "scoring",
+    "in_progress",
+}
+
+#: 目录发现类接口可能使用的集合字段名。
+_COLLECTION_KEYS: tuple[str, ...] = (
+    "items",
+    "envs",
+    "environments",
+    "models",
+    "data",
+    "results",
+    "list",
 )
 
 
@@ -224,6 +259,22 @@ class RunCreateResponse(BaseModel):
     status: str = "unknown"
 
 
+def _extract_items(payload: Any) -> list[dict[str, Any]]:
+    """把内核目录响应归一为 ``list[dict]``（兼容 list / items / envs / models ...）。"""
+    if isinstance(payload, list):
+        return [dict(item) for item in payload if isinstance(item, Mapping)]
+    if isinstance(payload, Mapping):
+        for key in _COLLECTION_KEYS:
+            value = payload.get(key)
+            if isinstance(value, list):
+                return [dict(item) for item in value if isinstance(item, Mapping)]
+            if isinstance(value, Mapping):
+                nested = _extract_items(value)
+                if nested:
+                    return nested
+    return []
+
+
 class OctagonError(Exception):
     """Octagon HTTP 内核调用错误。"""
 
@@ -333,6 +384,14 @@ class OctagonClient:
             f"{quote(attempt_id, safe='')}/verdict"
         )
 
+    @property
+    def envs_url(self) -> str:
+        return f"{self._base_url}{self._api_prefix}/envs"
+
+    @property
+    def models_url(self) -> str:
+        return f"{self._base_url}{self._api_prefix}/models"
+
     # ---------- low-level request ----------
 
     def _request(
@@ -385,6 +444,51 @@ class OctagonClient:
         return payload
 
     # ---------- contract calls ----------
+
+    def _get_collection(self, url: str) -> list[dict[str, Any]]:
+        """读取内核目录类 GET 接口（允许返回 JSON 数组）。"""
+        try:
+            response = self._client.request("GET", url)
+        except httpx.HTTPError as exc:
+            raise OctagonError(
+                f"Octagon 请求失败（GET {url}）：{exc}",
+                code="transport_error",
+            ) from exc
+        if response.status_code >= 400:
+            code, message = _extract_error(response)
+            raise OctagonError(
+                f"Octagon 返回 HTTP {response.status_code}：{message}",
+                status_code=response.status_code,
+                code=code,
+                body=response.text[:2000],
+            )
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise OctagonError(
+                f"Octagon 返回非 JSON 响应（GET {url}）",
+                status_code=response.status_code,
+                code="invalid_response",
+                body=response.text[:2000],
+            ) from exc
+        return _extract_items(payload)
+
+    def list_envs(self) -> list[dict[str, Any]]:
+        """``GET {base}{api_prefix}/envs``：内核可用场景 / 任务目录。"""
+        return self._get_collection(self.envs_url)
+
+    @property
+    def blade_models_url(self) -> str:
+        return f"{self._base_url}{self._api_prefix}/blade/models"
+
+    def list_models(self) -> list[dict[str, Any]]:
+        """``GET {base}{api_prefix}/models``（404 时自动回退 ``/blade/models``）。"""
+        try:
+            return self._get_collection(self.models_url)
+        except OctagonError as exc:
+            if exc.status_code == 404:
+                return self._get_collection(self.blade_models_url)
+            raise
 
     def create_run(
         self,
@@ -455,22 +559,48 @@ class OctagonClient:
         timeout: float | None = None,
         poll_interval: float | None = None,
     ) -> tuple[EvidenceBundle, Verdict]:
-        """轮询并读取 EvidenceBundle + Verdict（异步内核就绪前自动重试）。"""
+        """轮询直到终态后读取 EvidenceBundle + Verdict。
+
+        语义：
+        1. evidence 未就绪（可重试 HTTP 错误）时按 ``poll_interval`` 重试；
+        2. ``execution_status`` 仍处于 ``queued / running / scoring`` 等非终态时
+           **不**拉取 verdict，继续轮询 evidence，避免拿到半成品裁决；
+        3. 进入终态（``completed / failed / error / cancelled / timeout / scored``）
+           后再拉取最终 Verdict 并返回。
+        """
         wait_timeout = self.wait_timeout if timeout is None else timeout
         interval = self.poll_interval if poll_interval is None else poll_interval
         deadline = time.monotonic() + max(0.0, wait_timeout)
         while True:
             try:
                 evidence = self.get_evidence(attempt_id)
+            except OctagonError as exc:
+                if (
+                    exc.status_code not in self._RETRYABLE_STATUS
+                    or time.monotonic() >= deadline
+                ):
+                    raise
+                time.sleep(interval)
+                continue
+
+            status = (evidence.execution_status or "").strip().lower()
+            if status in NON_TERMINAL_EXECUTION_STATUSES and time.monotonic() < deadline:
+                time.sleep(interval)
+                continue
+
+            try:
                 verdict = self.get_verdict(
                     attempt_id, baseline_attempt_id=baseline_attempt_id
                 )
-                return evidence, verdict
             except OctagonError as exc:
-                retryable = exc.status_code in self._RETRYABLE_STATUS
-                if not retryable or time.monotonic() >= deadline:
+                if (
+                    exc.status_code not in self._RETRYABLE_STATUS
+                    or time.monotonic() >= deadline
+                ):
                     raise
                 time.sleep(interval)
+                continue
+            return evidence, verdict
 
 
 __all__ = [
@@ -488,6 +618,7 @@ __all__ = [
     "HardGateLayer",
     "HardGateResult",
     "ModelIntegrityStatus",
+    "NON_TERMINAL_EXECUTION_STATUSES",
     "OctagonClient",
     "OctagonError",
     "PROVENANCE_SCHEMA_VERSION",
@@ -500,6 +631,7 @@ __all__ = [
     "SUPPORTED_AGENTS",
     "SoftFinding",
     "SoftFindingLayer",
+    "TERMINAL_EXECUTION_STATUSES",
     "TargetSpec",
     "VERDICT_SCHEMA_VERSION",
     "Verdict",

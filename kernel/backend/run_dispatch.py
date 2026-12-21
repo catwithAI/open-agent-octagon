@@ -23,6 +23,7 @@ from .adapters.blade_service import (
     BladeAdapterConfig,
     BladeServiceAdapter,
 )
+from .adhoc_env import ADHOC_ENV_NAME
 from .config import Settings
 from .db import _iso_after, _now_iso, _open_sync, append_attempt_observation
 from .runner import run_attempt
@@ -380,10 +381,23 @@ def _build_blade_adapter_env(env: Any) -> AdapterEnv:
 
     - coding：软件工厂 project bootstrap（app-dev/default）；
     - 显式 blade_native：benchmark 声明的原生 skill / solution；
+    - adhoc：无预置 skill/solution，仅挂载 RunSpec.assets 上传的 skill；
     - 其它（办公、文件处理、通用问答等）：普通聊天（general_chat）。
     """
     blade_skill_dir = Path(env.env_dir) / "blade_skill"
     has_blade_skill_dir = blade_skill_dir.is_dir()
+
+    if getattr(env, "name", None) == ADHOC_ENV_NAME:
+        # Ad-hoc prompt runs have no pre-existing benchmark skill/solution.
+        # Keep surface "native" (non web-chat) so blade_service creates the
+        # session with memory_enabled=False (repeat isolation) and without a
+        # forced primary_skill_id/solution_id; only uploaded assets are used.
+        return AdapterEnv(
+            name=env.name,
+            skill_id="",
+            blade_skill_dir=blade_skill_dir if has_blade_skill_dir else None,
+            surface="native",
+        )
 
     if env.meta.get("type") == "coding":
         return AdapterEnv(
@@ -431,6 +445,7 @@ async def dispatch(
     compare_mode: str = "multi-agent",
     blade_enable_thinking: bool | None = None,
     capture_policy: str | None = None,
+    assets: list[dict[str, Any]] | None = None,
 ) -> None:
     state = runtime_state.get()
     # Execution input is immutable for every newly-created attempt. Historical
@@ -771,6 +786,7 @@ async def dispatch(
             wire_injection=injection,
             conversation_turns=conversation_turns,
             iteration_turn_handler=iteration_handler,
+            assets=list(assets or []),
         )
 
         # 把 env scripts 拷贝到 workspace（防止 agent 修改源文件）

@@ -73,6 +73,10 @@ class NormalizedRunRequest:
     blade_model: str | None = None
     blade_enable_thinking: bool | None = None
     capture_policy: CapturePolicyName | None = None
+    # Immutable RunSpec.assets refs (serialized AssetRef dicts). Adapters that
+    # support dynamic skill mounting resolve them at attempt start; empty list
+    # keeps every pre-existing execution path byte-identical.
+    assets: list[dict[str, Any]] = field(default_factory=list, repr=False)
 
 
 @dataclass(slots=True)
@@ -674,6 +678,7 @@ async def create_run_plan(
                         "compare_mode": request.compare_mode,
                         "blade_enable_thinking": blade_thinking,
                         "capture_policy": request.capture_policy,
+                        "assets": copy.deepcopy(request.assets),
                     }
                 )
                 attempts_info.append(

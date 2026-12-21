@@ -129,6 +129,34 @@ jobs:
           uv sync --extra dev
           uv run pytest -q
 
+  skill-studio-web:
+    name: skill-studio-web (node 20)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: skill-studio/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: skill-studio/web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc -b
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
   octagon-go:
     name: octagon-go (go)
     runs-on: ubuntu-latest
