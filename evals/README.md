@@ -1,16 +1,16 @@
-# open-octagon-evals
+# open-octagon-evals (`evals/`)
 
-Agent Octagon 的评分层独立仓库。Python 包名保持为 `octagon-evals`，导入名为 `octagon_evals`。
+Agent Octagon 的独立评分层服务（位于 Monorepo `evals/` 目录，原独立仓 `open-octagon-evals`）。Python 包名保持为 `octagon-evals`，导入名为 `octagon_evals`。
 
-本仓库接收 `open-agent-octagon` 已完成采集的单次 agent run（最终产物、trajectory、actions 等历史），把它拆成维度级评分任务，交给 deterministic checker、agent judge 或 human reviewer，最后生成该 run 的总分。
+本服务接收 `kernel/`（`open-agent-octagon` 执行内核）已完成采集的单次 agent run（最终产物、trajectory、actions 等历史），把它拆成维度级评分任务，交给 deterministic checker、agent judge 或 human reviewer，最后生成该 run 的总分。
 
-它不负责运行 agent、调度场景、判断模型/agent/环境故障归因，也不负责创建场景。相关职责属于上游仓库：
+它不负责运行 agent、调度场景、判断模型/agent/环境故障归因，也不负责创建场景。相关职责划分见 [Monorepo 总览](../README.md)：
 
-| 仓库 | 职责 |
+| 组件 / 仓库 | 职责 |
 |---|---|
-| [`open-agent-octagon`](https://github.com/catwithAI/open-agent-octagon) | 场景调度、agent 执行、观测和运行历史采集 |
+| [`kernel/`](../kernel/) | 场景调度、agent 执行、观测和运行历史采集 |
 | [`agent-octagon-envs`](https://github.com/blade-hq/agent-octagon-envs) | 场景、任务和固定 EvalPlan |
-| `octagon-evals` | 维度评分、human task、聚合和评分血统 |
+| [`evals/`](.)（`octagon-evals`） | 维度评分、human task、聚合和评分血统 |
 
 ## 当前状态
 

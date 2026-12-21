@@ -25,15 +25,27 @@ Claude Code 可以选择 WebSearch，Codex 可以选择自身搜索或 shell/Pyt
 
 ## 整体架构
 
+### Monorepo 多服务拓扑
+
+仓库采用**多服务根目录平级并列**的 Monorepo 结构，各服务逻辑严格解耦（由 `kernel/tests/test_monorepo_boundaries.py` 通过 AST 自动守护），统一经由 `RunSpec / EvidenceBundle / Verdict` v1 契约通信：
+
+- **`kernel/`**：Python 执行与采集内核（FastAPI 后端 `backend/` + 极简中文控制台 `web/` + 场景运行时 `octagon/`）。默认仅挂载执行与采集内核接口，历史非内核路由（`skill_eval`、`research_api`、`decision_fork` 等）隐藏在 `OCTAGON_LEGACY_API=1` 开关后，`rubric_evolution` 运行时钩子已彻底剥离。
+- **`octagon-go/`**：Go 轻量执行面参考实现，已通过语言无关 v1 HTTP 契约一致性测试（`kernel/tests/contract/test_v1_conformance.py`）。
+- **`release-gate/`**：独立 CI 发版门禁 CLI，消费只读 `octagon-verdict-v1` API，提供红黄灯分层退出码、影子模式账本与审计例外放行。
+- **`skill-studio/`**：独立 Skill Studio 服务，拥有独立 SQLite，经 HTTP 调用任意兼容内核做对照组/实验组矩阵压测并签发 `SkillPassport`。
+- **`evals/`**：独立评分与裁决服务（原 `open-octagon-evals`），负责维度评分、pi Agent-as-a-Judge 与人工评审。
+
+### 执行内核内部架构（`kernel/`）
+
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│                  前端 (web/, React + Vite + TS)                │
-│   提交任务 · 多列对比 · 思考/工具/产物/wire 观测 tab 切换        │
+│            极简中文控制台 (kernel/web/, React + Vite + TS)     │
+│     执行记录 · 发起执行(RunSpec v1) · 执行详情 · 评测场景       │
 └───────────────────────┬──────────────────────────────────────┘
-                        │ HTTP
+                        │ HTTP (/api/v1/*, /api/runs/*, SSE)
                         ▼
 ┌──────────────────────────────────────────────────────────────┐
-│                 Octagon Backend (FastAPI, backend/main.py)     │
+│          Octagon Kernel (FastAPI, kernel/backend/main.py)    │
 │                                                              │
 │   ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌────────────┐ │
 │   │Dispatch  │→ │  Runner  │→ │Evaluator │  │  Security   │ │
@@ -356,56 +368,41 @@ docx/pptx/xlsx）的安全预览渲染系统，供前端展示和评分使用：
 ## 目录结构
 
 ```
-agent-octagon/
-├── CLAUDE.md
-├── pyproject.toml
-├── backend/
-│   ├── main.py                  # FastAPI 工厂 + lifespan（env 扫描、恢复、wire 恢复）
-│   ├── api.py                   # 前端 REST API + 挂载 wire 只读路由
-│   ├── run_dispatch.py          # 多 agent 对比调度核心
-│   ├── runner.py                # attempt 执行编排（adapter → scorer → 终态）
-│   ├── evaluator.py             # scorer 调度 + 加权聚合 + 安全扫描触发
-│   ├── db.py                    # SQLite（tasks/runs/attempts/scores）
-│   ├── models.py                # Pydantic IO 模型
-│   ├── config.py                # Settings（octagon/blade/model_providers/...）
-│   ├── env_loader.py            # 扫描 envs/*/meta.yaml + core.py + scorer.py
-│   ├── env_attempt_server.py    # env 工具调用 HTTP 端点 + wire env-inbound 采集点
-│   ├── model_providers.py       # 第三方模型 provider 配置与 wire_api 推导
-│   ├── selfcheck.py             # 启动自检（12 项独立检查）
-│   ├── recovery.py              # 启动时收敛遗留 in-progress attempts
-│   ├── artifact_preview.py      # 产物安全预览：bounded ZIP 检查
-│   ├── artifact_worker.py       # 隔离子进程渲染入口
-│   ├── artifact_{docx,pptx,xlsx}.py  # 各格式 bounded 结构化渲染器
-│   ├── adapters/
-│   │   ├── base.py              # AgentAdapter 协议、AttemptHandle/Result
-│   │   ├── blade_service.py     # 基于 blade_agent_kit.BladeAgentClient SDK
-│   │   ├── claude_code.py       # CLI 子进程 + 可选场景 MCP
-│   │   ├── codex.py             # CLI 子进程 + 可选场景 MCP
-│   │   └── ssh_claude_code.py   # 远端 SSH 版本，保留代码但未接入 dispatch
-│   ├── security/                # 安全维度离线扫描
-│   └── wire/                    # wire 可观测性子系统（source/spool/correlate/finalize）
-│       ├── normalizers/         # 各 adapter events.jsonl → native_llm_call + trajectory
-│       └── sources/             # http_proxy / mcp_stdio 等采集源
-├── octagon/
-│   └── env_api.py               # env 作者面向的窄 API（@env_tool 装饰器）
-├── envs/
-│   ├── travel-planner/          # skill 场景 env（薄壳注册通道示例）
-│   │   ├── meta.yaml
-│   │   ├── schema.sql
-│   │   ├── core.py
-│   │   ├── scorer.py
-│   │   ├── mcp_server.py        # Claude/Codex 的 MCP 入口
-│   │   ├── blade_skill/
-│   │   │   ├── SKILL.md
-│   │   │   └── tools.py
-│   │   └── tasks/
-│   ├── example-tool-use-*/          # 路线 A：blade_native 直连外部专有 skill
-│   ├── ad-placement/、apple-incremental-game/、edgebench-juliet/  # 编程场景
-│   ├── gaia-capability-sample-*/    # GAIA 移植的单题评测（12 个）
-│   ├── gdpval-prepaid-amortization-*/  # GDPval 移植
-│   └── presentbench-*-official/     # PresentBench 演示文稿评测
-├── scripts/                     # 批量评测、env lint、外部 benchmark 导入等运维脚本
-├── web/                         # React + Vite + TS 前端
-├── tests/
-└── docs/
+open-agent-octagon/
+├── README.md                    # Monorepo 总览（中英双语）
+├── Makefile                     # 沙盒构建、归档与全服务测试入口（test-all / test-kernel / test-services）
+├── kernel/                      # Python 执行与采集内核
+│   ├── pyproject.toml / uv.lock
+│   ├── octagon.yaml.example
+│   ├── start.sh                 # 一键启动后端 (:8100) + 极简中文控制台 (:5172)
+│   ├── Dockerfile / docker-compose.yaml
+│   ├── backend/
+│   │   ├── main.py              # FastAPI 工厂 + lifespan（默认仅挂内核面，OCTAGON_LEGACY_API=1 开历史路由）
+│   │   ├── contracts.py         # v1 三契约 Pydantic 模型（RunSpec / EvidenceBundle / Verdict）
+│   │   ├── verdict.py           # 只读 EvidenceBundle 与 Verdict 投影引擎
+│   │   ├── probes.py            # Probe 探针认证框架
+│   │   ├── api.py               # 执行与采集 REST API + 挂载 wire 只读路由
+│   │   ├── run_dispatch.py      # 多 agent 对比调度核心
+│   │   ├── runner.py            # attempt 执行编排（adapter → scorer → 终态）
+│   │   ├── evaluator.py         # scorer 调度 + 加权聚合 + 安全扫描触发
+│   │   ├── db.py                # SQLite（tasks/runs/attempts/scores/attempt_provenance）
+│   │   ├── config.py            # Settings（octagon/blade/model_providers/...）
+│   │   ├── env_loader.py        # 扫描 envs/*/meta.yaml + core.py + scorer.py
+│   │   ├── env_attempt_server.py# env 工具调用 HTTP 端点 + wire env-inbound 采集点
+│   │   ├── artifact_{preview,worker,docx,pptx,xlsx}.py  # 产物 bounded 安全预览渲染
+│   │   ├── adapters/            # blade-agent / claude-code / codex / dsh / kimi / opencode / mimo / fake
+│   │   ├── security/            # 安全维度离线扫描
+│   │   └── wire/                # wire 可观测性子系统（source/spool/correlate/finalize/normalizers）
+│   ├── octagon/
+│   │   └── env_api.py           # env 作者面向的窄 API（@env_tool 装饰器）
+│   ├── web/                     # 极简中文控制台（React 18 + Vite + TS）
+│   ├── scripts/                 # 批量评测、env lint、外部 benchmark 导入等运维脚本
+│   └── tests/                   # 内核全量单测、tests/contract/ v1 契约一致性测试、边界守护测试
+├── octagon-go/                  # Go 轻量执行面参考实现
+├── release-gate/                # 独立 CI 发版门禁 CLI（消费 Verdict API）
+├── skill-studio/                # 独立 Skill Studio 服务（独立 SQLite + SkillPassport）
+├── evals/                       # 独立评分与裁决服务（原 open-octagon-evals）
+├── envs/                        # 共享示例评测场景（example-tool-use / example-coding）
+├── docker/                      # 共享 Agent 运行时沙盒镜像（docker/agent-runtime）
+└── docs/                        # 共享架构、契约规格与战略演进报告
 ```

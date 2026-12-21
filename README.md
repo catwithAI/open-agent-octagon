@@ -24,20 +24,28 @@ a quantitative anchor for locating those differences. Each comparison captures t
 
 Stack: Python 3.12+ / FastAPI / SQLite / uv (`kernel/`), React + Vite + TypeScript (`kernel/web/`), Go (`octagon-go/`).
 
-## Monorepo 目录结构
+## Monorepo layout
 
-各核心服务在仓库根目录**平级并列**，逻辑严格解耦、物理同仓演进，统一经由 `RunSpec / EvidenceBundle / Verdict` v1 契约通信（跨服务零耦合边界由 `kernel/tests/test_monorepo_boundaries.py` 通过 AST 自动守护）：
+All core services live side-by-side at the repository root — logically decoupled, co-located in one repo, and communicating strictly through the v1 contracts (`RunSpec` / `EvidenceBundle` / `Verdict`). Cross-service zero-coupling boundaries are automatically enforced via AST tests in [`kernel/tests/test_monorepo_boundaries.py`](kernel/tests/test_monorepo_boundaries.py).
 
-| 目录 | 定位 | 独立测试命令 |
+| Directory | Role | Independent test command |
 | :--- | :--- | :--- |
-| [`kernel/`](kernel/) | **Python 执行与采集内核**（FastAPI 后端 `backend/` + 极简中文控制台 `web/` + 场景运行时 `octagon/`） | `cd kernel && uv run pytest -q` / `cd kernel/web && npm test` |
-| [`octagon-go/`](octagon-go/) | **Go 轻量执行面参考实现**（已通过跨语言 v1 契约一致性测试） | `cd octagon-go && go test ./...` |
-| [`release-gate/`](release-gate/) | **CI 发版门禁 CLI**（消费 `Verdict` API，支持红黄灯退出码、影子模式账本、带审计例外放行） | `cd release-gate && uv run --with pytest pytest -q` |
-| [`skill-studio/`](skill-studio/) | **独立 Skill Studio 服务**（独立 SQLite、HTTP 调任意内核、生成含对照组净增益的 `SkillPassport`） | `cd skill-studio && uv run --with pytest pytest -q` |
-| [`evals/`](evals/) | **独立裁决与评分服务**（原 `open-octagon-evals`） | `cd evals && pytest` |
-| [`envs/`](envs/) | 共享示例评测场景（真实业务场景库保持独立私仓挂载） | — |
-| [`docker/`](docker/) | 共享 Agent 运行时沙盒镜像（`docker/agent-runtime`） | `make sandbox-image` |
-| [`docs/`](docs/) | 共享架构、契约规格与调研报告 | — |
+| [`kernel/`](kernel/) | **Python execution & collection kernel** (FastAPI backend `backend/` + minimal Chinese console `web/` + scenario SDK `octagon/`) | `cd kernel && uv run pytest -q` / `cd kernel/web && npx tsc -b && npm test` |
+| [`octagon-go/`](octagon-go/) | **Go lightweight execution plane** (passes language-agnostic v1 HTTP contract conformance tests) | `cd octagon-go && go test ./...` |
+| [`release-gate/`](release-gate/) | **CI release gate CLI** (consumes `Verdict` API; tiered exit codes, shadow ledger, audited overrides) | `cd release-gate && uv sync --extra dev && uv run pytest -q` |
+| [`skill-studio/`](skill-studio/) | **Standalone Skill Studio service** (isolated SQLite, HTTP-only calls to any kernel, issues `SkillPassport`) | `cd skill-studio && uv sync --extra dev && uv run pytest -q` |
+| [`evals/`](evals/) | **Standalone scoring & judge service** (formerly `open-octagon-evals`) | `cd evals && pytest` |
+| [`envs/`](envs/) | Shared example scenarios (real production scenario suites stay in separate private repos) | — |
+| [`docker/`](docker/) | Shared agent runtime sandbox image (`docker/agent-runtime`) | `make sandbox-image` |
+| [`docs/`](docs/) | Shared architecture, v1 contract specs, and evolution reports | — |
+
+Run all kernel + service tests from the repo root:
+
+```bash
+make test-all       # test-kernel + test-services
+make test-kernel    # kernel backend pytest + kernel/web tsc & vitest
+make test-services  # release-gate + skill-studio + octagon-go
+```
 
 ---
 
@@ -102,14 +110,14 @@ different agents pick different paths — and those differences are themselves t
 ```bash
 # 1. Clone
 git clone https://github.com/catwithAI/open-agent-octagon
-cd open-agent-octagon
+cd open-agent-octagon/kernel
 
 # 2. Configure
 cp octagon.yaml.example octagon.yaml
 # Edit octagon.yaml: at minimum set envs_path (pointing at your scenario checkout);
-# to use the bundled examples, point it at this repo's ./envs.
+# to use the bundled examples, point it at ../envs.
 
-# 3. Start (backend 8100, frontend 5172; first run auto-installs npm deps)
+# 3. Start (backend 8100, minimal console 5172; first run auto-installs npm deps)
 ./start.sh
 ```
 
@@ -118,34 +126,49 @@ After startup:
 ```bash
 curl -s localhost:8100/api/healthz          # health check
 curl -s localhost:8100/api/envs | jq        # loaded scenarios
+curl -s localhost:8100/api/v1/runs | jq     # recent runs (v1 contract API)
 ```
 
-`start.sh` launches both the backend (`uvicorn`) and the frontend (`npm run dev`); it needs
-Node.js / npm locally. To run the API only:
+`kernel/start.sh` launches both the backend (`uvicorn`) and the minimal Chinese console
+(`kernel/web`, `npm run dev`, with light/dark theme toggle, searchable model selector,
+readable execution timeline, and one-click jump to Blade Agent sessions). To run the API only:
 
 ```bash
+cd kernel
 uv run uvicorn backend.main:create_app --factory --host 0.0.0.0 --port 8100
 ```
 
-### Credential-free smoke test
+> **Kernel API boundary:** By default only the execution & collection kernel routes
+> (`/api/v1/*`, `/api/runs/*`, `/api/envs*`, `/api/agents`, Wire proxy, Env Attempt Server)
+> are mounted. Legacy non-kernel routes (`skill_eval`, `research_api`, `decision_fork`, etc.)
+> are disabled by default and can be re-enabled with `OCTAGON_LEGACY_API=1`.
+
+### Credential-free smoke test & contract conformance
 
 Without installing any agent CLI or configuring any key, the built-in `fake` agent runs the
-whole pipeline (dispatch → execute → scorer → API query). The example scenarios
-`example-tool-use` / `example-coding` ship their own deterministic fake-agent artifacts.
-This is also the basis for CI.
+whole pipeline (dispatch → execute → scorer → `EvidenceBundle` / `Verdict` API query). The
+example scenarios `envs/example-tool-use` and `envs/example-coding` ship their own
+deterministic fake-agent artifacts.
+
+```bash
+# Language-agnostic v1 HTTP contract conformance suite (local Python kernel)
+cd kernel && uv run pytest tests/contract/test_v1_conformance.py -v
+```
 
 ---
 
 ## Docker
 
 ```bash
+cd kernel
 docker compose up -d --build
 ```
 
-The image provides the backend API only (no frontend, no agent CLI, no scenarios). Agent CLIs
-are bind-mounted from the host, scenarios are mounted via a volume + `OCTAGON_ENVS_PATH`, and
-the frontend is started separately from source or deployed elsewhere. See the top of
-`Dockerfile` and `docker-compose.yaml` for details.
+The image provides the kernel backend API only (no frontend, no agent CLI, no scenarios).
+Agent CLIs are bind-mounted from the host, scenarios are mounted via a volume +
+`OCTAGON_ENVS_PATH`, and the frontend is started separately from source or deployed elsewhere.
+See the top of [`kernel/Dockerfile`](kernel/Dockerfile) and
+[`kernel/docker-compose.yaml`](kernel/docker-compose.yaml) for details.
 
 ---
 
@@ -179,10 +202,14 @@ framework changes for those envs; judge anchors depend on `judge_result.json` su
 ## Docs
 
 - [docs/architecture.md](docs/architecture.md) — architecture & data flow
+- [docs/frontend-and-api.md](docs/frontend-and-api.md) — kernel API boundary & minimal console
+- [docs/specs/261218-kernel-api-and-console/design.md](docs/specs/261218-kernel-api-and-console/design.md) — execution kernel API convergence & minimal console design
+- [docs/specs/261218-platform-split-and-contracts/design.md](docs/specs/261218-platform-split-and-contracts/design.md) — platform split & v1 contracts (`RunSpec` / `EvidenceBundle` / `Verdict`)
+- [docs/reports/261218-octagon-strategic-evolution.md](docs/reports/261218-octagon-strategic-evolution.md) — strategic evolution report
+- [kernel/tests/contract/README.md](kernel/tests/contract/README.md) — language-agnostic v1 HTTP contract conformance suite
 - [docs/environments.md](docs/environments.md) — scenario & task spec (read before writing scenarios)
 - [docs/env-prerequisites.md](docs/env-prerequisites.md) — scenario prerequisite tiers
 - [docs/scoring-principles.md](docs/scoring-principles.md) — scoring principles
-- [docs/frontend-and-api.md](docs/frontend-and-api.md) — frontend & API
 - [docs/wire-observability.md](docs/wire-observability.md) — Wire observability (capture tiers, redaction boundary, threat model)
 - [docs/wire-observability-demo.md](docs/wire-observability-demo.md) — Wire end-to-end demo
 - [docs/comparison.md](docs/comparison.md) — multi-agent comparison design
@@ -222,7 +249,30 @@ OpenAgentOctagon 是**对比分析工具**，不是打分排行榜。核心输�
 2. **思考差异** —— 任务理解、计划、决策分叉、修正方式
 3. **最终产物** —— 业务状态、代码文件、测试结果、评分
 
-技术栈：Python 3.12+ / FastAPI / SQLite / uv（后端）＋ React + Vite + TypeScript（前端）。
+技术栈：Python 3.12+ / FastAPI / SQLite / uv（`kernel/`）、React + Vite + TypeScript（`kernel/web/`）、Go（`octagon-go/`）。
+
+## Monorepo 目录结构
+
+各核心服务在仓库根目录**平级并列**，逻辑严格解耦、物理同仓演进，统一经由 `RunSpec / EvidenceBundle / Verdict` v1 契约通信（跨服务零耦合边界由 [`kernel/tests/test_monorepo_boundaries.py`](kernel/tests/test_monorepo_boundaries.py) 通过 AST 自动守护）：
+
+| 目录 | 定位 | 独立测试命令 |
+| :--- | :--- | :--- |
+| [`kernel/`](kernel/) | **Python 执行与采集内核**（FastAPI 后端 `backend/` + 极简中文控制台 `web/` + 场景运行时 `octagon/`） | `cd kernel && uv run pytest -q` / `cd kernel/web && npx tsc -b && npm test` |
+| [`octagon-go/`](octagon-go/) | **Go 轻量执行面参考实现**（已通过跨语言 v1 契约一致性测试） | `cd octagon-go && go test ./...` |
+| [`release-gate/`](release-gate/) | **CI 发版门禁 CLI**（消费 `Verdict` API，支持红黄灯退出码、影子模式账本、带审计例外放行） | `cd release-gate && uv sync --extra dev && uv run pytest -q` |
+| [`skill-studio/`](skill-studio/) | **独立 Skill Studio 服务**（独立 SQLite、HTTP 调任意内核、生成含对照组净增益的 `SkillPassport`） | `cd skill-studio && uv sync --extra dev && uv run pytest -q` |
+| [`evals/`](evals/) | **独立裁决与评分服务**（原 `open-octagon-evals`） | `cd evals && pytest` |
+| [`envs/`](envs/) | 共享示例评测场景（真实业务场景库保持独立私仓挂载） | — |
+| [`docker/`](docker/) | 共享 Agent 运行时沙盒镜像（`docker/agent-runtime`） | `make sandbox-image` |
+| [`docs/`](docs/) | 共享架构、契约规格与调研报告 | — |
+
+在仓库根目录一键跑全部服务测试：
+
+```bash
+make test-all       # test-kernel + test-services
+make test-kernel    # kernel 后端 pytest + kernel/web 类型检查与单测
+make test-services  # release-gate + skill-studio + octagon-go
+```
 
 ---
 
@@ -284,14 +334,14 @@ skills 或任务分解方式。面对同一个任务，不同 agent 选择不同
 ```bash
 # 1. 克隆
 git clone https://github.com/catwithAI/open-agent-octagon
-cd open-agent-octagon
+cd open-agent-octagon/kernel
 
 # 2. 配置
 cp octagon.yaml.example octagon.yaml
 # 编辑 octagon.yaml：至少设 envs_path（指向你的场景仓 checkout），
-# 想用示例场景的话指向本仓库的 ./envs 即可。
+# 想用示例场景的话指向 ../envs 即可。
 
-# 3. 启动（后端 8100，前端 5172；首次会自动跑 npm install）
+# 3. 启动（后端 8100，极简中文控制台 5172；首次会自动跑 npm install）
 ./start.sh
 ```
 
@@ -300,42 +350,59 @@ cp octagon.yaml.example octagon.yaml
 ```bash
 curl -s localhost:8100/api/healthz          # 健康检查
 curl -s localhost:8100/api/envs | jq        # 已加载的场景
+curl -s localhost:8100/api/v1/runs | jq     # 最近执行记录（v1 契约接口）
 ```
 
-`start.sh` 同时拉起后端（`uvicorn`）与前端（`npm run dev`），需要本机有 Node.js / npm。
+`kernel/start.sh` 同时拉起后端（`uvicorn`）与极简中文控制台（`kernel/web`，`npm run dev`，
+支持明暗主题切换、可搜索模型下拉框、可读执行时间线、一键跳转 Blade Agent 会话等）。
 只想跑 API 的话可以直接起后端：
 
 ```bash
+cd kernel
 uv run uvicorn backend.main:create_app --factory --host 0.0.0.0 --port 8100
 ```
 
-### 无凭据冒烟
+> **内核接口边界**：默认仅挂载执行与采集内核面（`/api/v1/*`、`/api/runs/*`、`/api/envs*`、
+> `/api/agents`、Wire 反代与 Env Attempt Server）。非内核历史路由（`skill_eval`、
+> `research_api`、`decision_fork` 等）默认关闭，如需兼容可设置环境变量 `OCTAGON_LEGACY_API=1`。
+
+### 无凭据冒烟与契约一致性测试
 
 不装任何 agent CLI、不配任何 key，也能用内置的 `fake` agent 把整条链路跑通
-（dispatch → 执行 → scorer → API 查询），示例场景 `example-tool-use` / `example-coding`
-都自带 fake agent 的确定性产物。这也是 CI 的基础。
+（dispatch → 执行 → scorer → `EvidenceBundle` / `Verdict` API 查询），示例场景
+`envs/example-tool-use` / `envs/example-coding` 都自带 fake agent 的确定性产物。
+
+```bash
+# 语言无关 v1 HTTP 契约一致性测试（默认本地 Python 内核）
+cd kernel && uv run pytest tests/contract/test_v1_conformance.py -v
+```
 
 ---
 
 ## 容器化
 
 ```bash
+cd kernel
 docker compose up -d --build
 ```
 
-镜像只提供后端 API（不含前端、不含 agent CLI、不含场景）。agent CLI 从宿主机 bind mount
+镜像只提供内核后端 API（不含前端、不含 agent CLI、不含场景）。agent CLI 从宿主机 bind mount
 注入，场景通过 volume 挂载 + `OCTAGON_ENVS_PATH` 指定，前端在源码侧单独启动或另行部署。
-详见 `Dockerfile` 与 `docker-compose.yaml` 顶部说明。
+详见 [`kernel/Dockerfile`](kernel/Dockerfile) 与 [`kernel/docker-compose.yaml`](kernel/docker-compose.yaml) 顶部说明。
 
 ---
 
 ## 文档
 
 - [docs/architecture.md](docs/architecture.md) — 架构与数据流
+- [docs/frontend-and-api.md](docs/frontend-and-api.md) — 内核接口与极简控制台说明
+- [docs/specs/261218-kernel-api-and-console/design.md](docs/specs/261218-kernel-api-and-console/design.md) — 执行内核接口收敛与极简控制台设计
+- [docs/specs/261218-platform-split-and-contracts/design.md](docs/specs/261218-platform-split-and-contracts/design.md) — 平台拆分与 v1 三契约（`RunSpec` / `EvidenceBundle` / `Verdict`）
+- [docs/reports/261218-octagon-strategic-evolution.md](docs/reports/261218-octagon-strategic-evolution.md) — 战略演进报告
+- [kernel/tests/contract/README.md](kernel/tests/contract/README.md) — 语言无关 v1 HTTP 契约一致性测试套件
 - [docs/environments.md](docs/environments.md) — 场景与任务规范（写场景必读）
 - [docs/env-prerequisites.md](docs/env-prerequisites.md) — 场景前置依赖分级
 - [docs/scoring-principles.md](docs/scoring-principles.md) — 评分原则
-- [docs/frontend-and-api.md](docs/frontend-and-api.md) — 前端与 API
 - [docs/wire-observability.md](docs/wire-observability.md) — Wire 通信观测（采集档位、脱敏边界、威胁模型）
 - [docs/wire-observability-demo.md](docs/wire-observability-demo.md) — Wire 观测端到端演示
 - [docs/comparison.md](docs/comparison.md) — 多 agent 对比方案设计
