@@ -253,6 +253,11 @@ class _State:
     # 的确定性序号，重跑幂等）与产出的 evidence
     call_seq: int = 0
     call_evidence: list[Any] = field(default_factory=list)
+    # blade-agent-kit 2702+：socket turn:snapshot（同一 turn_id 可能多次推送，
+    # 保留首次出现顺序与最后一份 completed 快照，仅在无 llm:response:done 时回退产出）
+    snapshot_turns: dict[str, tuple[int, dict[str, Any], dict[str, Any]]] = field(
+        default_factory=dict
+    )
 
 
 class BladeNormalizer:
@@ -308,6 +313,20 @@ class BladeNormalizer:
                             topo.add_call(tc.get("id"), loop)
                 elif etype == "llm:tool_call:created":
                     topo.add_call(payload.get("id") or payload.get("tool_call_id"), loop)
+                elif etype == "turn:snapshot":
+                    turn = payload.get("turn") if isinstance(payload.get("turn"), dict) else {}
+                    t_loop = turn.get("loop_id") or loop
+                    for tc in turn.get("tool_calls") or []:
+                        if isinstance(tc, dict):
+                            topo.add_call(tc.get("id") or tc.get("tool_call_id"), t_loop)
+                    for blk in turn.get("blocks") or []:
+                        if isinstance(blk, dict) and str(blk.get("type") or "").lower() in {
+                            "tool_use", "tool_call", "function"
+                        }:
+                            topo.add_call(
+                                blk.get("tool_call_id") or blk.get("id") or blk.get("call_id"),
+                                t_loop,
+                            )
             elif source in {"messages_poll", "blade_cli_history"}:
                 message = raw.get("message") if isinstance(raw.get("message"), dict) else {}
                 if message.get("role") == "assistant":
@@ -330,6 +349,11 @@ class BladeNormalizer:
                     raise _RowParseError(f"未知 source: {source!r}")
             except _RowParseError:
                 result.record_error(lineno)
+
+        # blade-agent-kit 2702+ 降级/新协议路径：无 llm:response:done 时，从
+        # 去重后的 completed assistant turn:snapshot 产出 per-call evidence 与 steps。
+        if st.call_seq == 0 and st.snapshot_turns:
+            self._emit_snapshot_turns(attempt_id, st, topo)
 
         # per-call evidence（方案1）在前，capture_event 在后
         result.evidence.extend(st.call_evidence)
@@ -407,8 +431,87 @@ class BladeNormalizer:
                 tool_call_id=tool_call_id,
             )
             return
+
+        if etype == "turn:snapshot":
+            turn = payload.get("turn")
+            if (
+                isinstance(turn, dict)
+                and turn.get("kind") == "message"
+                and turn.get("role") == "assistant"
+                and turn.get("status") == "completed"
+            ):
+                turn_key = turn.get("turn_id") or turn.get("id")
+                if not isinstance(turn_key, str) or not turn_key:
+                    turn_key = f"line:{lineno}"
+                st.snapshot_turns[turn_key] = (lineno, row, turn)
+            return
         # llm:tool_call:created（流式分片，权威列表在 response:done）、
         # llm:*:delta、loop:turn、agent:start/end、chat:end 等：不建 step
+
+    def _emit_snapshot_turns(
+        self, attempt_id: str, st: _State, topo: _Topology,
+    ) -> None:
+        """从 blade-agent-kit 2702+ 的 completed assistant turn:snapshot 产出
+        native_llm_call evidence 与对应 trajectory steps。"""
+        for lineno, row, turn in st.snapshot_turns.values():
+            ts = row.get("timestamp")
+            agent_id = _agent_of(turn.get("loop_id"))
+            parent_id, reason = self._parent_of(agent_id, topo, st)
+            turn_id = row.get(_TURN_ID_KEY)
+            turn_index = row.get(_TURN_INDEX_KEY)
+
+            text_parts: list[str] = []
+            block_tool_calls: list[dict[str, Any]] = []
+            for blk in turn.get("blocks") or []:
+                if not isinstance(blk, dict):
+                    continue
+                btype = str(blk.get("type") or blk.get("kind") or "").lower()
+                if btype in {"text", "assistant"}:
+                    txt = blk.get("content") or blk.get("text")
+                    if isinstance(txt, str) and txt:
+                        text_parts.append(txt)
+                elif btype in {"tool_use", "tool_call", "function"}:
+                    block_tool_calls.append({
+                        "id": blk.get("tool_call_id") or blk.get("id") or blk.get("call_id"),
+                        "function": {
+                            "name": blk.get("tool_name") or blk.get("name") or blk.get("function_name"),
+                            "arguments": blk.get("content") or blk.get("arguments") or blk.get("input"),
+                        },
+                    })
+
+            raw_tool_calls = [
+                tc for tc in (turn.get("tool_calls") or []) if isinstance(tc, dict)
+            ]
+            tool_calls = raw_tool_calls or block_tool_calls
+            content = "\n".join(text_parts) if text_parts else None
+            synth_payload: dict[str, Any] = {
+                "model": turn.get("model"),
+                "usage": turn.get("usage"),
+                "content": content,
+                "tool_calls": tool_calls,
+                "finish_reason": turn.get("status"),
+                "started_at": turn.get("started_at"),
+            }
+
+            anchor = correlate.sequence_anchor(
+                SOURCE_KIND, SOURCE_INSTANCE, st.call_seq
+            )
+            lc = ids.logical_call_id(attempt_id=attempt_id, call_anchor=anchor)
+            st.call_evidence.append(_call_evidence(
+                attempt_id=attempt_id, payload=synth_payload, lineno=lineno,
+                seq_no=st.call_seq, ts=ts if isinstance(ts, str) else None,
+                agent_id=agent_id, parent_id=parent_id,
+                turn_id=turn_id if isinstance(turn_id, str) else None,
+                turn_index=turn_index if isinstance(turn_index, int) else None,
+            ))
+            st.call_seq += 1
+            self._emit_turn(
+                envelope="socket", raw_file=RAW_FILE, lineno=lineno,
+                attempt_id=attempt_id, st=st, ts=ts,
+                agent_id=agent_id, parent_id=parent_id, reason=reason,
+                content=content, tool_calls=tool_calls,
+                logical_call_id=lc,
+            )
 
     # ---- messages_poll 行 --------------------------------------------------
 
@@ -776,6 +879,8 @@ def _call_evidence(
     model = payload.get("model") if isinstance(payload.get("model"), str) else None
     finish = payload.get("finish_reason")
     tool_calls = [tc for tc in (payload.get("tool_calls") or []) if isinstance(tc, dict)]
+    started_at = payload.get("started_at")
+    started_at_str = started_at if isinstance(started_at, str) and started_at else None
     return NativeLlmCallEvidence(
         evidence_id=ids.evidence_id(
             attempt_id=attempt_id, source_kind=SOURCE_KIND,
@@ -787,7 +892,11 @@ def _call_evidence(
         phase="agent_run",
         source=EvidenceSource(kind=SOURCE_KIND, instance=SOURCE_INSTANCE),
         producer=EvidenceProducer(name=PRODUCER_NAME, version=PARSER_VERSION),
-        time=EvidenceTime(observed_at=ts or _EPOCH_TS, started_at=None, finished_at=ts),
+        time=EvidenceTime(
+            observed_at=ts or _EPOCH_TS,
+            started_at=started_at_str,
+            finished_at=ts,
+        ),
         raw_ref=EvidenceRawRef(kind="events-jsonl", file=RAW_FILE, line=lineno),
         correlation_hints=CorrelationHints(
             producer_call_id=None,

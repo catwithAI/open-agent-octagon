@@ -121,3 +121,131 @@ async def test_recover_workspace_artifacts_handles_absolute_sandbox_paths(tmp_pa
     assert (attempt_dir / "skill_workspace" / "new_content.txt").read_bytes() == b"hello"
     assert (attempt_dir / "skill_workspace" / "output" / "deck.pptx").read_bytes() == b"PK\x03\x04pptx"
 
+
+def test_blade_normalizer_emits_llm_calls_from_turn_snapshot(tmp_path: Path) -> None:
+    """blade-agent-kit 2702+ emits turn:snapshot instead of llm:response:done.
+
+    Repeated completed snapshots for the same turn_id must deduplicate to one
+    NativeLlmCallEvidence preserving chronological order, model, usage, and started_at.
+    """
+    rows = [
+        {
+            "source": "socket",
+            "timestamp": "2026-12-18T09:52:05.178Z",
+            "raw": {
+                "type": "turn:snapshot",
+                "payload": {
+                    "turn": {
+                        "id": "ctx:1",
+                        "turn_id": "ctx:1",
+                        "loop_id": "root",
+                        "kind": "context",
+                        "role": "system",
+                        "status": "completed",
+                    }
+                },
+            },
+        },
+        {
+            "source": "socket",
+            "timestamp": "2026-12-18T09:52:06.100Z",
+            "raw": {
+                "type": "turn:snapshot",
+                "payload": {
+                    "turn": {
+                        "id": "turn:a",
+                        "turn_id": "turn:a",
+                        "loop_id": "root",
+                        "kind": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "model": "qwen/deepseek-v4.1-flash-1214",
+                        "started_at": "2026-12-18T09:52:05.000Z",
+                        "usage": {
+                            "prompt_tokens": 12000,
+                            "completion_tokens": 140,
+                            "prompt_tokens_details": {"cached_tokens": 9000},
+                        },
+                        "blocks": [
+                            {
+                                "type": "tool_use",
+                                "tool_call_id": "call-bash-1",
+                                "tool_name": "Bash",
+                                "content": '{"command":"ls"}',
+                            }
+                        ],
+                    }
+                },
+            },
+        },
+        # Duplicate snapshot for turn:a with updated blocks — must deduplicate
+        {
+            "source": "socket",
+            "timestamp": "2026-12-18T09:52:06.500Z",
+            "raw": {
+                "type": "turn:snapshot",
+                "payload": {
+                    "turn": {
+                        "id": "turn:a",
+                        "turn_id": "turn:a",
+                        "loop_id": "root",
+                        "kind": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "model": "qwen/deepseek-v4.1-flash-1214",
+                        "started_at": "2026-12-18T09:52:05.000Z",
+                        "usage": {
+                            "prompt_tokens": 12000,
+                            "completion_tokens": 140,
+                            "prompt_tokens_details": {"cached_tokens": 9000},
+                        },
+                        "blocks": [
+                            {
+                                "type": "tool_use",
+                                "tool_call_id": "call-bash-1",
+                                "tool_name": "Bash",
+                                "content": '{"command":"ls"}',
+                            },
+                            {"type": "tool_result", "tool_call_id": "call-bash-1", "content": "ok"},
+                        ],
+                    }
+                },
+            },
+        },
+        {
+            "source": "socket",
+            "timestamp": "2026-12-18T09:52:10.000Z",
+            "raw": {
+                "type": "turn:snapshot",
+                "payload": {
+                    "turn": {
+                        "id": "turn:b",
+                        "turn_id": "turn:b",
+                        "loop_id": "root",
+                        "kind": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "model": "qwen/deepseek-v4.1-flash-1214",
+                        "started_at": "2026-12-18T09:52:07.000Z",
+                        "usage": {"prompt_tokens": 15000, "completion_tokens": 220},
+                        "blocks": [{"type": "text", "content": "Done!"}],
+                    }
+                },
+            },
+        },
+    ]
+    (tmp_path / "events.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    result = BladeNormalizer().normalize(attempt_id="attempt-snap", attempt_dir=tmp_path)
+    assert result.parse_errors == 0
+    calls = [e for e in result.evidence if getattr(e, "evidence_type", None) == "native_llm_call"]
+    assert len(calls) == 2
+    assert calls[0].payload.model == "qwen/deepseek-v4.1-flash-1214"
+    assert calls[0].payload.usage.input_tokens == 12000
+    assert calls[0].payload.usage.output_tokens == 140
+    assert calls[0].payload.usage.cache_read_tokens == 9000
+    assert calls[0].time.started_at == "2026-12-18T09:52:05.000Z"
+    assert calls[1].payload.usage.input_tokens == 15000
+    assert calls[1].payload.usage.output_tokens == 220
+    assert any(s.get("tool_call_id") == "call-bash-1" for s in result.trajectory["steps"])
+
+

@@ -1117,4 +1117,121 @@ describe('Octagon 执行内核控制台', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(screen.getByRole('button', { name: '切换明暗主题' })).toHaveTextContent('浅色');
   });
+
+  it('collapses consecutive context_snapshot turns in TraceTab and renders blade llm_call telemetry in WireTab', async () => {
+    installFetch({
+      '/api/healthz': ok(health),
+      '/api/blade/config': ok({ configured: true, public_web_url: 'https://agent.test' }),
+      '/api/v1/runs/run_ba1': ok({
+        id: 'run_ba1',
+        env_name: 'demo-env',
+        task_id: 'task_1',
+        status: 'completed',
+        created_at: '2026-12-18T10:00:00Z',
+        attempts: [
+          {
+            id: 'att_ba1',
+            agent_name: 'blade-agent',
+            model: 'qwen/deepseek-v4.1-flash-1214',
+            status: 'completed',
+            duration_ms: 4200,
+          },
+        ],
+      }),
+      '/api/v1/attempts/att_ba1/evidence': ok({
+        schema_version: 'octagon-evidence-bundle-v1',
+        attempt_id: 'att_ba1',
+        wire: { coverage: 'partial', claims_checked: 0, unverified_claims: 0, security_events: [] },
+      }),
+      '/api/v1/attempts/att_ba1/verdict': ok({
+        schema_version: 'octagon-verdict-v1',
+        verdict_id: 'vrd_att_ba1',
+        decision: 'pass',
+        summary: 'ok',
+        hard_gates: [],
+        soft_findings: [],
+        requested_changes: [],
+      }),
+      '/api/runs/run_ba1/attempts/att_ba1/scores': ok({ status: 'scored', total_score: 90, scores: [] }),
+      '/api/runs/run_ba1/attempts/att_ba1/atif': ok({
+        status: 'ok',
+        steps: [
+          {
+            step_id: 1,
+            source: 'user',
+            message:
+              '<context_snapshot key="runtime-context/lazy_tool_catalog" title="可用工具">tool list</context_snapshot>',
+          },
+          {
+            step_id: 2,
+            source: 'user',
+            message:
+              '<context_snapshot key="runtime-context/platform_capabilities" title="平台能力">caps</context_snapshot>',
+          },
+          { step_id: 3, source: 'user', message: '请整理数据' },
+          {
+            step_id: 4,
+            source: 'agent',
+            message: '',
+            tool_calls: [
+              {
+                tool_call_id: 'call_bash_01',
+                function_name: 'Bash',
+                arguments: { command: 'ls -la', description: '读取输入材料' },
+              },
+            ],
+            observation: {
+              results: [{ source_call_id: 'call_bash_01', content: 'brief.md' }],
+            },
+          },
+          { step_id: 5, source: 'assistant', message: '已完成整理。' },
+        ],
+      }),
+      '/api/runs/run_ba1/attempts/att_ba1/events': ok([]),
+      '/api/runs/run_ba1/attempts/att_ba1/wire': ok({
+        manifest_status: 'partial',
+        items: [
+          {
+            record_type: 'llm_call',
+            phase: 'agent_run',
+            time: {
+              started_at: '2026-12-18T10:00:00.000Z',
+              finished_at: '2026-12-18T10:00:01.500Z',
+            },
+            data: {
+              model_resolved: 'qwen/deepseek-v4.1-flash-1214',
+              call_role: 'main',
+              finish_reason: 'completed',
+              usage: { input_tokens: 12000, output_tokens: 140, cache_read_tokens: 9000 },
+            },
+          },
+        ],
+      }),
+      '/api/runs/run_ba1/attempts/att_ba1/wire/trajectory': ok({ steps: [] }),
+      '/api/runs/run_ba1/attempts/att_ba1/files': ok({ files: [] }),
+    });
+
+    renderAt('/runs/run_ba1');
+
+    // Switch to Trace tab
+    fireEvent.click(await screen.findByRole('tab', { name: /执行过程/ }));
+    const group = await screen.findByTestId('context-snapshot-group');
+    expect(group).toHaveTextContent('系统上下文快照 (2 项 · 可用工具、平台能力 · 13 字符 · 约 4 tokens)');
+    expect(group).not.toHaveAttribute('open');
+    expect(screen.getByText('请整理数据')).toBeInTheDocument();
+    const bashTool = document.getElementById('call_bash_01');
+    expect(bashTool).not.toBeNull();
+    expect(bashTool).toHaveTextContent('读取输入材料 · Bash');
+    expect(bashTool).not.toHaveTextContent('未知工具');
+    expect(bashTool).toHaveTextContent(/约 \d+ tokens/);
+    expect(screen.getByText('已完成整理。')).toBeInTheDocument();
+
+    // Switch to Wire tab
+    fireEvent.click(screen.getByRole('tab', { name: /Wire 抓包/ }));
+    expect(await screen.findByText('BA 服务端遥测 · 1 次调用')).toBeInTheDocument();
+    const callRow = screen.getByTestId('wire-record-llm_call');
+    expect(callRow).toHaveTextContent('qwen/deepseek-v4.1-flash-1214');
+    expect(callRow).toHaveTextContent('输入 12,000 · 输出 140 · 缓存 9,000');
+    expect(callRow).toHaveTextContent('1.50s');
+  });
 });

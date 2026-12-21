@@ -285,3 +285,49 @@ def test_recovery_runs_end_to_end_without_nameerror(tmp_path: Path) -> None:
     assert "error" not in result, result.get("error")
     # 优先阶段已落地的文件不该被 BFS 再拉一遍
     assert result["downloaded"].count("out.md") == 1
+
+
+def test_bfs_recovered_priority_file_is_promoted_from_priority_missing(tmp_path):
+    """优先定向下载 miss、但 BFS 兜底成功拉回的文件应晋升至 priority_downloaded，
+    避免把已正常回收产物的 attempt 误判为 artifact_recovery_failed。"""
+    import types
+    from backend.adapters.blade_service import artifact_recovery_failed
+
+    attempt = tmp_path / "att"
+    attempt.mkdir()
+    (attempt / "events.jsonl").write_text(
+        json.dumps({"kind": "file_written", "raw": {"path": "deck.pptx"}}) + "\n"
+        + json.dumps({"kind": "file_written", "raw": {"path": "render/montage.png"}}) + "\n",
+        encoding="utf-8",
+    )
+
+    class _Client:
+        async def list_dir(self, session_id, path):
+            if path == ".":
+                return [
+                    types.SimpleNamespace(
+                        name="deck.pptx",
+                        path="/root/智能助手工作空间/sess/deck.pptx",
+                        is_dir=False,
+                    )
+                ]
+            return []
+
+        async def download_file(self, session_id, path):
+            if path == "/root/智能助手工作空间/sess/deck.pptx":
+                return b"PK\x03\x04pptx"
+            raise FileNotFoundError(path)
+
+    task = types.SimpleNamespace(task_context={})
+    adapter = _adapter()
+    result = _run(
+        adapter._recover_workspace_artifacts(
+            _Client(), "sess", attempt, task, overwrite_existing_files=False
+        )
+    )
+
+    assert "deck.pptx" in result["downloaded"]
+    assert "deck.pptx" in result["priority_downloaded"]
+    assert "deck.pptx" not in result["priority_missing"]
+    assert result["priority_missing"] == ["render/montage.png"]
+    assert not artifact_recovery_failed({"artifact_sync": result})
