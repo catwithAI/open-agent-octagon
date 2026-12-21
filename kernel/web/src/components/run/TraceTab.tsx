@@ -184,12 +184,57 @@ interface CompactionItem {
   at: string;
 }
 
+interface ContextItem {
+  kind: 'context';
+  key: string;
+  title: string;
+  contextKey: string;
+  text: string;
+  at: string;
+}
+
 type TraceItem =
   | PromptItem
   | ThinkingItem
   | AssistantItem
   | ToolItem
-  | CompactionItem;
+  | CompactionItem
+  | ContextItem;
+
+interface ParsedContextSnapshot {
+  title: string;
+  contextKey: string;
+  content: string;
+}
+
+const CONTEXT_SNAPSHOT_RE =
+  /<context_snapshot([^>]*)>([\s\S]*?)<\/context_snapshot>/g;
+
+function parseXmlAttr(attrs: string, name: string): string {
+  const match = new RegExp(`${name}\\s*=\\s*["']([^"']*)["']`).exec(attrs);
+  return match ? match[1].trim() : '';
+}
+
+function extractContextSnapshots(text: string): {
+  snapshots: ParsedContextSnapshot[];
+  remainder: string;
+} {
+  if (!text.includes('<context_snapshot')) {
+    return { snapshots: [], remainder: text };
+  }
+  const snapshots: ParsedContextSnapshot[] = [];
+  const remainder = text
+    .replace(CONTEXT_SNAPSHOT_RE, (_full, attrs: string, body: string) => {
+      snapshots.push({
+        title: parseXmlAttr(attrs, 'title'),
+        contextKey: parseXmlAttr(attrs, 'key'),
+        content: body.trim(),
+      });
+      return '';
+    })
+    .trim();
+  return { snapshots, remainder };
+}
 
 function itemsFromSteps(steps: AtifStep[]): TraceItem[] {
   const items: TraceItem[] = [];
@@ -201,21 +246,45 @@ function itemsFromSteps(steps: AtifStep[]): TraceItem[] {
     const text = messageText(step.message).trim();
     const reasoning =
       typeof step.reasoning_content === 'string' ? step.reasoning_content.trim() : '';
+    const isSystemContext =
+      source.includes('system') || source.includes('context');
     const isUser =
-      source.includes('user') ||
-      source.includes('human') ||
-      source.includes('prompt');
+      !isSystemContext &&
+      (source.includes('user') ||
+        source.includes('human') ||
+        source.includes('prompt'));
     const isToolSource =
       source.includes('tool') ||
       source.includes('observation') ||
       source.includes('function') ||
       source.includes('result');
 
-    if (isUser && text) {
+    const { snapshots, remainder } = extractContextSnapshots(text);
+    snapshots.forEach((snap, snapIndex) => {
+      items.push({
+        kind: 'context',
+        key: `ctx-${step.step_id ?? index}-${snapIndex}`,
+        title: snap.title,
+        contextKey: snap.contextKey,
+        text: snap.content,
+        at,
+      });
+    });
+
+    if (isSystemContext && remainder) {
+      items.push({
+        kind: 'context',
+        key: `sys-${step.step_id ?? index}`,
+        title: '系统上下文',
+        contextKey: source,
+        text: remainder,
+        at,
+      });
+    } else if (isUser && remainder) {
       items.push({
         kind: 'prompt',
         key: `prompt-${step.step_id ?? index}`,
-        text,
+        text: remainder,
         at,
       });
     }
@@ -230,11 +299,11 @@ function itemsFromSteps(steps: AtifStep[]): TraceItem[] {
       });
     }
 
-    if (text && !isUser && !isToolSource) {
+    if (remainder && !isUser && !isToolSource && !isSystemContext) {
       items.push({
         kind: 'assistant',
         key: `assistant-${step.step_id ?? index}`,
-        text,
+        text: remainder,
         at,
         turnId: '',
       });
@@ -302,9 +371,38 @@ function itemsFromSteps(steps: AtifStep[]): TraceItem[] {
 function aggregateEvents(events: AttemptEvent[]): TraceItem[] {
   const items: TraceItem[] = [];
   const tools = new Map<string, ToolItem>();
+  const contextItems = new Map<string, ContextItem>();
   const assistantTurns = new Set<string>();
   const thinkingTurns = new Set<string>();
   let ordinal = 0;
+
+  const upsertContext = (
+    dedupeKey: string,
+    title: string,
+    contextKey: string,
+    text: string,
+    at: string,
+  ) => {
+    const trimmed = text.trim();
+    const key = dedupeKey || contextKey || `ctx-${ordinal++}`;
+    const existing = contextItems.get(key);
+    if (existing) {
+      if (trimmed && trimmed.length > existing.text.length) existing.text = trimmed;
+      if (title && !existing.title) existing.title = title;
+      if (contextKey && !existing.contextKey) existing.contextKey = contextKey;
+      return;
+    }
+    const item: ContextItem = {
+      kind: 'context',
+      key,
+      title,
+      contextKey,
+      text: trimmed,
+      at,
+    };
+    contextItems.set(key, item);
+    items.push(item);
+  };
 
   const appendText = (
     kind: 'assistant' | 'thinking',
@@ -313,6 +411,20 @@ function aggregateEvents(events: AttemptEvent[]): TraceItem[] {
     at: string,
   ) => {
     if (!text) return;
+    if (kind === 'assistant' && text.includes('<context_snapshot')) {
+      const { snapshots, remainder } = extractContextSnapshots(text);
+      snapshots.forEach((snap, idx) => {
+        upsertContext(
+          snap.contextKey || `${turnId || 'ctx'}-${idx}`,
+          snap.title,
+          snap.contextKey,
+          snap.content,
+          at,
+        );
+      });
+      if (!remainder) return;
+      text = remainder;
+    }
     if (kind === 'assistant' && turnId) assistantTurns.add(turnId);
     if (kind === 'thinking' && turnId) thinkingTurns.add(turnId);
     const last = items[items.length - 1];
@@ -335,7 +447,17 @@ function aggregateEvents(events: AttemptEvent[]): TraceItem[] {
   };
 
   const appendPrompt = (text: string, at: string) => {
-    const trimmed = text.trim();
+    const { snapshots, remainder } = extractContextSnapshots(text);
+    snapshots.forEach((snap, idx) => {
+      upsertContext(
+        snap.contextKey || `prompt-ctx-${idx}`,
+        snap.title,
+        snap.contextKey,
+        snap.content,
+        at,
+      );
+    });
+    const trimmed = remainder.trim();
     if (!trimmed) return;
     if (items.some((item) => item.kind === 'prompt' && item.text === trimmed)) return;
     items.push({ kind: 'prompt', key: `prompt-${ordinal++}`, text: trimmed, at });
@@ -473,7 +595,37 @@ function aggregateEvents(events: AttemptEvent[]): TraceItem[] {
 
     if (kind === 'turn:snapshot' || kind === 'turn:end' || kind === 'turn:events') {
       const turn = asRecord(payload.turn) ?? payload;
-      const blockTurnId = firstString(turn.id, turn.turn_id, turnId);
+      const turnKind = firstString(turn.kind, record.kind).toLowerCase();
+      const turnRole = firstString(turn.role, record.role).toLowerCase();
+      const blockTurnId = firstString(turn.id, turn.turn_id, record.id, turnId);
+      if (turnKind === 'context' || turnRole === 'system') {
+        const msg = asRecord(record.message) ?? asRecord(turn.message);
+        const dataRec = asRecord(record.data) ?? asRecord(turn.data);
+        const displayRec = asRecord(dataRec?.display);
+        const rawText = firstString(
+          turn.context_content,
+          msg?.content,
+          turn.display_summary,
+        );
+        const { snapshots, remainder } = extractContextSnapshots(rawText);
+        const title = firstString(
+          snapshots[0]?.title,
+          turn.display_title,
+          displayRec?.title,
+          turn.context_name,
+          dataRec?.contribution_name,
+        );
+        const contextKey = firstString(
+          snapshots[0]?.contextKey,
+          turn.context_key,
+          dataRec?.contribution_name,
+        );
+        const body = snapshots.length > 0
+          ? snapshots.map((s) => s.content).filter(Boolean).join('\n\n')
+          : remainder;
+        upsertContext(blockTurnId || contextKey, title, contextKey, body, at);
+        continue;
+      }
       for (const rawBlock of asArray(turn.blocks)) {
         const block = asRecord(rawBlock);
         if (block) handleBlock(block, blockTurnId, at);
@@ -792,7 +944,82 @@ function TraceItemView({ item }: { item: TraceItem }) {
     );
   }
 
+  if (item.kind === 'context') {
+    const label = item.title || item.contextKey || 'context_snapshot';
+    const charCount = item.text.length;
+    return (
+      <details className="rd-thinking" data-testid="context-snapshot">
+        <summary>
+          <span className="rd-thinking-preview">
+            <span aria-hidden="true">📋</span>
+            <span className="truncate">
+              系统上下文 · {label}
+              {charCount > 0 ? ` (${charCount.toLocaleString()} 字符)` : ''}
+            </span>
+          </span>
+          <span className="small muted mono">{item.at ? `${item.at} · ` : ''}点击展开</span>
+        </summary>
+        <div className="rd-thinking-body">
+          <pre className="rd-pre">{item.text || '（无内容）'}</pre>
+        </div>
+      </details>
+    );
+  }
+
   return <ToolCard item={item} />;
+}
+
+function ContextGroupView({ items }: { items: ContextItem[] }) {
+  if (items.length === 1) {
+    return <TraceItemView item={items[0]} />;
+  }
+  const labels = items
+    .map((item) => item.title || item.contextKey || 'snapshot')
+    .filter(Boolean);
+  const preview =
+    labels.length > 3
+      ? `${labels.slice(0, 3).join('、')} 等 ${labels.length} 项`
+      : labels.join('、');
+  const firstAt = items[0]?.at ?? '';
+  return (
+    <details className="rd-thinking" data-testid="context-snapshot-group">
+      <summary>
+        <span className="rd-thinking-preview">
+          <span aria-hidden="true">📋</span>
+          <span className="truncate">
+            系统上下文快照 ({items.length} 项{preview ? ` · ${preview}` : ''})
+          </span>
+        </span>
+        <span className="small muted mono">{firstAt ? `${firstAt} · ` : ''}点击展开</span>
+      </summary>
+      <div className="rd-thinking-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {items.map((item, idx) => (
+          <TraceItemView key={`${item.key}-${idx}`} item={item} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+type RenderEntry =
+  | { grouped: false; item: TraceItem }
+  | { grouped: true; items: ContextItem[] };
+
+function groupConsecutiveContexts(items: TraceItem[]): RenderEntry[] {
+  const entries: RenderEntry[] = [];
+  for (const item of items) {
+    if (item.kind === 'context') {
+      const prev = entries[entries.length - 1];
+      if (prev && prev.grouped) {
+        prev.items.push(item);
+      } else {
+        entries.push({ grouped: true, items: [item] });
+      }
+    } else {
+      entries.push({ grouped: false, item });
+    }
+  }
+  return entries;
 }
 
 export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
@@ -874,6 +1101,10 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
     }
     return true;
   });
+  const renderEntries = useMemo(
+    () => groupConsecutiveContexts(visibleItems),
+    [visibleItems],
+  );
   const toolCount = items.filter((item) => item.kind === 'tool').length;
   const outputCount = items.filter(
     (item) => item.kind === 'prompt' || item.kind === 'assistant' || item.kind === 'thinking',
@@ -935,11 +1166,18 @@ export function TraceTab({ runId, attemptId, attemptStatus }: TraceTabProps) {
           <ErrorNotice message={atifError} />
         ) : null}
 
-        {visibleItems.length > 0 ? (
+        {renderEntries.length > 0 ? (
           <div className="rd-timeline">
-            {visibleItems.map((item, index) => (
-              <TraceItemView key={`${item.kind}-${item.key}-${index}`} item={item} />
-            ))}
+            {renderEntries.map((entry, index) =>
+              entry.grouped ? (
+                <ContextGroupView key={`ctx-group-${index}`} items={entry.items} />
+              ) : (
+                <TraceItemView
+                  key={`${entry.item.kind}-${entry.item.key}-${index}`}
+                  item={entry.item}
+                />
+              ),
+            )}
           </div>
         ) : running || eventsLoading || atifStatus === 'loading' ? (
           <LoadingState label="正在接收执行事件…" />
