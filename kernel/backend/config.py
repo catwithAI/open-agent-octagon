@@ -24,9 +24,17 @@ logger = logging.getLogger(__name__)
 DEFAULT_CONFIG_PATH = Path("octagon.yaml")
 
 
+def _default_envs_path() -> Path:
+    if Path("./envs").is_dir():
+        return Path("./envs")
+    if Path("../envs").is_dir():
+        return Path("../envs")
+    return Path("./envs")
+
+
 class OctagonSection(BaseModel):
     data_path: Path = Path("./data")
-    envs_path: Path = Path("./envs")
+    envs_path: Path = Field(default_factory=_default_envs_path)
     profiles_path: Path = Path("./profiles")
     # blade skill `tools.py` 通过 HTTP 回调 Env Attempt Server 的地址。
     # blade-agent 进程访问此地址,所以必须是 blade 容器/进程能解析到的对外

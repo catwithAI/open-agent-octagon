@@ -16,10 +16,11 @@ Pydantic 模型严格校验：
 FastAPI `TestClient` 验证接口，同时确认只读查询不会改写 SQLite 文件。
 
 ```bash
-/Users/thoma/self_codes/open-agent-octagon/.venv/bin/pytest tests/contract/test_v1_conformance.py -v
+cd kernel
+uv run pytest tests/contract/test_v1_conformance.py -v
 ```
 
-## 外部服务模式（如 `open-agent-octagon-go`）
+## 外部服务模式（如 `octagon-go/`）
 
 设置 `OCTAGON_CONTRACT_BASE_URL` 后，测试通过 `httpx` 直接请求外部服务：
 
@@ -28,8 +29,9 @@ FastAPI `TestClient` 验证接口，同时确认只读查询不会改写 SQLite 
 3. 用同一套 Pydantic 契约与语义检查校验返回 JSON、404 语义和重复调用幂等性。
 
 ```bash
+cd kernel
 OCTAGON_CONTRACT_BASE_URL=http://127.0.0.1:8100 \
-  /Users/thoma/self_codes/open-agent-octagon/.venv/bin/pytest tests/contract/test_v1_conformance.py -v
+  uv run pytest tests/contract/test_v1_conformance.py -v
 ```
 
 默认提交的 `RunSpec` 使用 `env_ref.name=example-coding`、`task_ids=["sum_of_squares"]`，

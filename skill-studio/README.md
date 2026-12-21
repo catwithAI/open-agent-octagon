@@ -4,7 +4,7 @@
 
 ## 定位与边界
 
-- **承接拆分来源**：从 `open-agent-octagon/backend/skill_eval/` 逐步拆出（盘点见 [`docs/extracted-skill-eval.md`](docs/extracted-skill-eval.md)）；
+- **承接拆分来源**：从 `kernel/backend/skill_eval/` 逐步拆出（盘点见 [`docs/extracted-skill-eval.md`](docs/extracted-skill-eval.md)）；
 - **独立部署**：自有进程 + 独立 SQLite（默认 `skill_studio.db`，WAL + 短事务 + 不可变触发器），与 Octagon `octagon.db` 完全物理隔离；
 - **零源码耦合**：`skill_studio/` 不 import `open-agent-octagon` 任何源码，运行期仅依赖 `fastapi / pydantic / httpx / sqlite3`（及标准库）；
 - **统一走 HTTP 契约**：只通过 `POST /api/v1/runs`、`GET /api/v1/attempts/{id}/evidence`、`GET /api/v1/attempts/{id}/verdict` 调用任意兼容 Octagon 内核（Python / Go 均可），支持全部 7 家 Agent 与多模型矩阵：
@@ -47,17 +47,20 @@
 
 ## 启动
 
-依赖已存在于 `open-agent-octagon/.venv`（含 `fastapi / pydantic / httpx / uvicorn`），直接以 factory 模式启动：
+推荐使用 `uv` 在 `skill-studio/` 目录下以 factory 模式启动：
 
 ```bash
-cd /Users/thoma/self_codes/octagon-skill-studio
-PYTHONPATH=. /Users/thoma/self_codes/open-agent-octagon/.venv/bin/uvicorn \
-  skill_studio.app:create_app --factory --host 127.0.0.1 --port 8090
+cd skill-studio
+uv sync --extra server
+SKILL_STUDIO_DB_PATH=./skill_studio.db \
+OCTAGON_BASE_URL=http://127.0.0.1:8100 \
+uv run uvicorn skill_studio.app:create_app --factory --host 127.0.0.1 --port 8090
 ```
 
-或作为独立包安装后启动：
+或使用标准 `pip` 安装后启动：
 
 ```bash
+cd skill-studio
 pip install -e ".[server]"
 SKILL_STUDIO_DB_PATH=./skill_studio.db \
 OCTAGON_BASE_URL=http://127.0.0.1:8100 \
@@ -177,8 +180,9 @@ curl -s "$BASE/v1/passports/latest?asset_id=finance-amortization&snapshot_hash=$
 ## 测试
 
 ```bash
-cd /Users/thoma/self_codes/octagon-skill-studio
-PYTHONPATH=. /Users/thoma/self_codes/open-agent-octagon/.venv/bin/pytest tests/test_studio.py -v
+cd skill-studio
+uv sync --extra dev
+uv run pytest tests/test_studio.py -v
 ```
 
 测试包含：

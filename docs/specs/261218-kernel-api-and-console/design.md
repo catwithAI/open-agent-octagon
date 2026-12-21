@@ -8,7 +8,7 @@
 
 ## 1. 设计目标与原则
 
-随着 `open-agent-octagon` 完成 Monorepo 整合（`packages/release-gate`、`packages/skill-studio`、`packages/evals`、`packages/octagon-go`）与三契约落地（`RunSpec` / `EvidenceBundle` / `Verdict`），主仓回归单一核心定位：**中立、轻量、可审计的执行与采集内核（Execution & Collection Kernel）**。
+随着 `open-agent-octagon` 完成 Monorepo 整合（`kernel/`、`release-gate/`、`skill-studio/`、`evals/`、`octagon-go/` 根目录平级并列）与三契约落地（`RunSpec` / `EvidenceBundle` / `Verdict`），`kernel/` 回归单一核心定位：**中立、轻量、可审计的执行与采集内核（Execution & Collection Kernel）**。
 
 本次改造遵循三条硬原则：
 1. **接口只留执行与采集内核面**：保留 `/api/v1/*` 三契约、`/api/runs/*` 执行采集、`/api/envs*`、`/api/healthz`、`/api/agents`、Wire 抓包反代与 Env Attempt Server；将非内核历史业务（`skill_eval`、`research_api`、`decision_fork`、`rubric-evolution`、`evolution`、`compare`、`attribute`）隔离到 `OCTAGON_LEGACY_API=1` 开关后，默认关闭。
@@ -43,7 +43,7 @@
 ### 2.2 隔离的非内核历史接口（默认关闭，`OCTAGON_LEGACY_API=1` 开启）
 
 以下接口属于上层业务产品或历史演进实验，不属于执行内核职责，默认不再挂载到 FastAPI 应用：
-- `backend/skill_eval/*`（已演进至 `packages/skill-studio`）
+- `kernel/backend/skill_eval/*`（已演进至 `skill-studio/`）
 - `backend/research_api.py`（profiles / recommendations / experiments / attack-coverage）
 - `backend/decision_fork.py`（`/api/runs/{run_id}/decision-forks`）
 - `backend/api.py` 中的历史杂项：`/api/rubrics`、`/api/evolution/*`、`/api/rubric-evolution/*`、`/api/runs/{run_id}/compare`、`/api/runs/{run_id}/comparisons`、`/api/runs/{run_id}/attempts/{attempt_id}/attribute`

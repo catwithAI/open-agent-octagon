@@ -1,277 +1,142 @@
-# 前端与 API
+# 内核接口与极简控制台
 
-## 前端职责
+> 详细设计规格见 [`docs/specs/261218-kernel-api-and-console/design.md`](specs/261218-kernel-api-and-console/design.md)。
 
-提交对比任务 + 多列对比视图。核心价值是**让差异可见**。技术栈：React + Vite +
-TypeScript（`web/src/`：`pages/` 页面、`api/client.ts` API 封装、`components/`
-共享组件、`wire/` wire 曲线处理逻辑、`artifacts/` 产物预览面板）。
+## 前端定位与结构（`kernel/web/`）
 
-## 核心页面
+`kernel/web/` 是围绕执行内核三契约（`RunSpec` / `EvidenceBundle` / `Verdict`）重建的**极简中文控制台**，
+技术栈为 React 18 + Vite + TypeScript + `react-router-dom`，不引入重型 UI 框架，支持**明暗主题切换**。
 
-### AppShell 与兼容路由
+源码结构：
 
-统一入口为 `Experiments / Runs / Scenarios / Profiles / System`。旧 `/`、
-`/same-model`、`/multi-model`、`/runs/:id` 全部保留在 Quick run 导航中；关闭 research
-capability 只降级新入口，不改变旧深链。Experiment 采用 `Overview → Live → Results →
-Evidence/Insights` 渐进披露；RunDetail 继续保留 conversation/tool/trajectory/wire/security/
-artifact。RunList 的 attempt 摘要由列表 API 批量返回，不再逐行请求详情。
-
-### Research 页面
-
-- `/experiments`：Experiment 列表；`/experiments/new`：协议 Builder + preview/create；
-- `/experiments/:id`：Overview 与 RunGroup 导航；
-- `/experiments/:id/groups/:gid`：权威 snapshot + SSE Live；
-- `/experiments/:id/groups/:gid/results`：Robustness 与独立 Safety axis；
-- `/experiments/:id/insights`：版本化陈述、limitations、Evidence Anchor 与反馈；
-- `/profiles`：只读 Profile catalog；`/system`：capability 原因诊断。
-
-前端研究 DTO 在 `web/src/api/researchTypes.ts` 做运行时校验。SSE reducer 忽略重复/
-乱序事件，gap 时等待 reconnect snapshot；capability=false 时 mutation 在 `fetch` 前阻断。
-Cell 表每页 100，timeline 最多保留 1000 条；Raw 默认，Normalized 必须按需生成。
-
-### 1. Submit / MultiModelSubmit / SameModelSubmit（提交任务）
-
-- `Submit.tsx`：单次提交，选 env + task（或自由输入 prompt）+ agents（blade-agent /
-  claude-code / codex，至少选两个）
-- `MultiModelSubmit.tsx`：固定 blade-agent，多模型对比（`compare_mode=multi-model`）
-- `SameModelSubmit.tsx`：同一逻辑模型跨 agent 对比（`compare_mode=same-model`，
-  per-agent 各自指定 provider 前缀）
-- 可选配置覆盖（blade server 地址、model、capture_policy、执行方式 serial/parallel 等）
-- 点"开打" → 跳转到 RunDetail
-
-### 2. Scenarios（场景与标准）
-
-- 展示 `envs/*/meta.yaml` 中的 `test_focus` / `description` / `dimensions` /
-  `pass_threshold` / `prerequisites`，供提交前了解场景评分标准
-
-### 3. RunList（历史列表）
-
-- 表格展示历史 run
-- 每行：task 摘要、参与 agents、各 agent 总分、状态、时间
-- 按 env / agent / status 过滤
-
-### 4. RunDetail（对比详情） ← 核心页面，也是前端最重的页面
-
-顶部概况卡片：
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│ Task: 北京→东京五日游，预算1.5万                              │
-├───────────────┬───────────────┬───────────────┬─────────────┤
-│               │  blade-agent  │  claude code  │   codex     │
-├───────────────┼───────────────┼───────────────┼─────────────┤
-│ 状态          │  completed    │  completed    │  timeout    │
-│ 总分          │  72           │  85           │  -          │
-│ 耗时          │  45s          │  32s          │  >600s      │
-│ Token         │  12.4k        │  8.2k         │  -          │
-│ 工具调用次数   │  14           │  9            │  -          │
-│ 预估成本       │  $0.12        │  $0.08        │  -          │
-└───────────────┴───────────────┴───────────────┴─────────────┘
+```text
+kernel/web/src/
+├── App.tsx                       # 4 个主路由
+├── api/
+│   ├── client.ts                 # 内核 REST / SSE API 封装
+│   └── types.ts                  # RunSpec / EvidenceBundle / Verdict / Run 类型定义
+├── components/
+│   ├── Layout.tsx                # 顶栏导航（执行记录 / 评测场景 / + 发起执行）+ 健康状态 + 主题切换
+│   ├── ModelCombobox.tsx         # 自定义可搜索模型下拉框
+│   ├── Badges.tsx / CopyButton.tsx / JsonView.tsx / StateMessage.tsx
+│   └── run/
+│       ├── ScoreTab.tsx          # 评分与结果（四态 Verdict、硬门禁、软发现）
+│       ├── TraceTab.tsx          # 可读执行过程时间线 + 运行中 SSE 实时流
+│       ├── ArtifactsTab.tsx      # 产物文件树 + 文本/代码/Office 预览 + 下载
+│       ├── ArtifactPreview.tsx / OfficePreview.tsx
+│       ├── WireTab.tsx           # Wire 抓包摘要与请求时间线
+│       └── DeveloperDrawer.tsx   # 原始 EvidenceBundle / Verdict JSON 与复现命令抽屉
+├── lib/                          # artifacts / format / runSpec / theme
+└── pages/
+    ├── RunsPage.tsx              # /                 执行记录总览
+    ├── NewRunPage.tsx            # /new              发起执行（RunSpec v1）
+    ├── RunDetailPage.tsx         # /runs/:runId      执行详情与 Attempt 检视
+    └── EnvsPage.tsx              # /envs             评测场景目录
 ```
 
-下方 Tab 区域：
+### 四个核心视图
 
-#### Tab: 思考过程
+1. **`/` — 执行记录（`RunsPage`）**
+   - 展示历史 Run 列表（Run ID、场景/任务、Agent × Model、状态、Attempt 摘要、耗时、创建时间）；
+   - 支持按状态与关键字筛选，存在运行中任务时自动轮询刷新。
 
-三列并排，滚动同步。每个 thinking block 显示时间戳和内容。
-M1 先做纯文本展示，M3 再做差异高亮和步骤对齐。
+2. **`/new` — 发起执行（`NewRunPage`）**
+   - 基于标准 `octagon-run-spec-v1` 构造执行请求，右侧提供实时 JSON 预览与一键复制；
+   - 选择场景与任务、选择 Agent（含无凭据冒烟用的 `fake` 与各真实 Agent）及可搜索模型下拉框（`ModelCombobox`）；
+   - `budget` 中的超时与成本上限为**可选**配置，高级资产挂载（`skill / solution / plugin / miniapp`）默认折叠；
+   - 提交调用 `POST /api/v1/runs`，创建后直接跳转至 `/runs/:runId`。
 
-#### Tab: 工具调用
+3. **`/runs/:runId`（含 `/runs/:runId/attempts/:attemptId`）— 执行详情（`RunDetailPage`）**
+   - 顶部摘要条展示 Run/Attempt 状态、停止按钮（运行中可用）、Attempt 切换、Provenance 四锚信息与开发者抽屉入口；
+   - 当执行对象为 `blade-agent` 且后端配置了 Blade Web 地址时，支持**一键跳转至 BA 对应会话**（`打开 BA 会话 ↗`）；
+   - 四个主检视 Tab：
+     - **评分与结果（`ScoreTab`）**：四态裁决结果（`PASS` / `WARN` / `BLOCK` / `INFRA_ERROR`）、L1/L2 硬门禁（含 `probe_certified` 标记）、L3 软发现与 `requested_changes`；
+     - **执行过程（`TraceTab`）**：运行中直连 `/api/runs/{run_id}/stream` SSE 实时流，完成后呈现可读的执行过程时间线；
+     - **产物文件（`ArtifactsTab`）**：产物文件树、文本/代码/JSON 与 bounded Office（docx/pptx/xlsx）安全预览及下载；
+     - **Wire 抓包（`WireTab`）**：`wire_summary` 覆盖率与 `/wire/trajectory` 请求明细；`blade-agent` 不经反代时按实际覆盖状态如实展示。
 
-三列时间线，每次调用一个卡片：工具名、参数、结果摘要、耗时。
-相同工具调用自动对齐，差异处标色。
+4. **`/envs` — 评测场景（`EnvsPage`）**
+   - 只读展示已加载场景的描述、任务列表、评分维度权重、输入物料与前置依赖提示，支持一键携带 `env` 跳转到 `/new`。
 
-#### Tab: 最终产物
+---
 
-Skill 场景：维度得分表 + 关键业务数据。
-编程场景：代码文件树 + 内容 diff + 测试通过率。
+## 内核 REST API（`/api`）
 
-#### Tab: 原始日志
+`kernel/backend/main.py` 默认仅挂载**执行与采集内核面**；非内核历史路由（`skill_eval`、`research_api`、`decision_fork`、`rubric_evolution`、`compare`、`attribute` 等）默认关闭，仅在设置环境变量 `OCTAGON_LEGACY_API=1`（或配置 `octagon.legacy_api: true`）时挂载。
 
-agent 原始事件流，调试用。
+### 1. v1 三契约主接口（跨服务与跨语言标准面）
 
-#### Wire 观测（内嵌在 RunDetail，非独立 tab）
-
-`RunDetail.tsx` 直接内联展示 wire 可观测性数据（详见
-[architecture.md](./architecture.md) 的"Wire 可观测性子系统"一节）：
-
-- wire 采集状态徽标（`wire_status` / `wire_record_count` / `wire_call_count` /
-  `wire_error_count`）
-- 上下文曲线可视化（`web/src/wire/curve.ts` 抽出共享的曲线分段/gap 处理逻辑）
-- MCP 工具帧时间线、hop 详情展开
-- blob 内容查看（受 `wire_blob_api_enabled` 门控，未开启时明确提示"内容不可
-  下载"，不假装有正文）
-- attempt 累计 token/调用量卡片
-
-blade-agent 因不经反代，wire transport 正文列显示为"不可用（不经反代）"，
-而非空白或错误——见 [wire-observability-demo.md](./wire-observability-demo.md)。
-
-## 前端技术选型
-
-- React + Vite + TypeScript
-- 裸 CSS / CSS Modules
-- `useState` + fetch
-- react-router
-
-## REST API
-
-### Research API（均在 `/api` 下）
+`kernel/` 与 `octagon-go/` 共同遵守该契约，并由 [`kernel/tests/contract/test_v1_conformance.py`](../kernel/tests/contract/test_v1_conformance.py) 做语言无关一致性校验：
 
 | 方法 | 路径 | 说明 |
-|------|------|------|
-| GET | `/capabilities` | flag/schema/dependency 投影 |
-| POST | `/experiments/preview` | 无执行副作用的 variant/protocol 预览 |
-| POST | `/experiments` | 使用 preview token + Idempotency-Key 创建，提交后自动异步执行；replay 不重复启动 |
-| POST | `/experiments/{id}/clone` | 克隆冻结协议并自动异步执行；replay 不重复启动 |
-| GET | `/experiments/{id}/groups/{gid}` | 权威 redacted snapshot |
-| GET | `/experiments/{id}/groups/{gid}/stream` | 带 sequence 的 SSE |
-| GET | `/experiments/{id}/groups/{gid}/robustness` | 后端聚合结果 |
-| GET | `/experiments/{id}/attack-coverage` | 独立安全 coverage |
-| POST | `/experiments/{id}/attack-coverage/rerun-preview` | forensic 草案，不执行 |
-| GET/POST | `/experiments/{id}/insights...` | 版本列表/生成/反馈 |
-| GET/POST | `/attempts/{id}/normalized...` | derived output 查询/生成 |
-| GET | `/experiments/{id}/evidence/resolve` | metadata-only anchor resolver |
+|---|---|---|
+| `POST` | `/api/v1/runs` | 接收严格 `octagon-run-spec-v1`（支持 `fake` 与真实 Agent 调度） |
+| `GET` | `/api/v1/runs` | 列出最近 Runs（聚合状态、env、agent/model、attempts 摘要、耗时、成本） |
+| `GET` | `/api/v1/runs/{run_id}` | 单个 Run 详情与旗下 Attempt 列表 |
+| `POST` | `/api/v1/runs/{run_id}/stop` | 停止运行中的 Run |
+| `GET` | `/api/v1/attempts/{attempt_id}/evidence` | 获取只读 `EvidenceBundle`（`octagon-evidence-bundle-v1`） |
+| `GET` | `/api/v1/attempts/{attempt_id}/verdict` | 获取只读派生 `Verdict`（`octagon-verdict-v1`，支持 `?baseline_attempt_id=`） |
 
-SSE 首条永远是 `event: snapshot`；后续 envelope 为
-`octagon-run-group-event-v1`，客户端以 `sequence` 去重。API 不把 prompt/context 放入
-snapshot 或 SSE。
-
-### 任务管理
+### 2. 基建与目录发现
 
 | 方法 | 路径 | 说明 |
-|------|------|------|
-| GET | `/envs` | 列出所有环境 |
-| GET | `/envs/{name}/tasks` | 环境下的任务列表 |
-| GET | `/agents` | 可用 agent 列表 + 健康状态 |
+|---|---|---|
+| `GET` | `/api/healthz` | 健康检查、只读模式标识 |
+| `GET` | `/api/platform/events` | 平台进程启停与运行事件 |
+| `GET` | `/api/envs` | 已加载的场景列表 |
+| `GET` | `/api/envs/{name}/{tasks,meta,inputs}` | 场景任务、元信息/评分维度、输入物料预览 |
+| `GET` | `/api/agents` | 可用 Agent 列表与健康状态 |
+| `GET` | `/api/blade/{config,models}` | Blade Agent 配置（含 `public_web_url`）与可用模型 |
+| `GET` | `/api/models/providers` | 已配置的模型 Provider 目录 |
+| `GET` | `/api/openrouter/models` | OpenRouter 模型列表 |
+| `POST` | `/api/upload` | 输入物料上传 |
+| `GET` | `/api/selfcheck` | 内核自检 |
 
-### Run 管理
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| POST | `/runs` | 创建一次对比 |
-| GET | `/runs` | 历史列表 |
-| GET | `/runs/{id}` | run 详情（含所有 attempt 概况） |
-| GET | `/runs/{id}/attempts/{aid}` | 单个 attempt 详情 |
-| GET | `/runs/{id}/attempts/{aid}/thinking` | 思考过程日志 |
-| GET | `/runs/{id}/attempts/{aid}/trace` | 工具调用日志 |
-| GET | `/runs/{id}/attempts/{aid}/events` | 原始事件日志 |
-
-### POST /runs
-
-```json
-{
-  "env_name": "travel-planner",
-  "task_id": "travel_001",
-  "agents": ["blade-agent", "claude-code"]
-}
-```
-
-也允许自由 prompt：
-
-```json
-{
-  "env_name": "travel-planner",
-  "prompt": "我要2月16日从北京出发，东京五日游，预算1.5万",
-  "context": {"current_date": "2026-02-10"},
-  "agents": ["blade-agent", "claude-code", "codex"]
-}
-```
-
-### GET /runs/{id} 响应
-
-```json
-{
-  "id": "run_123",
-  "task": {"id": "travel_001", "prompt": "...", "env_name": "travel-planner"},
-  "created_at": "...",
-  "attempts": [
-    {
-      "id": "att_001",
-      "agent_name": "blade-agent",
-      "status": "completed",
-      "score_total": 72,
-      "duration_ms": 45000,
-      "token_usage": {"input_tokens": 8000, "output_tokens": 4400},
-      "tool_call_count": 14
-    },
-    {
-      "id": "att_002",
-      "agent_name": "claude-code",
-      "status": "completed",
-      "score_total": 85,
-      "duration_ms": 32000,
-      "token_usage": {"input_tokens": 5000, "output_tokens": 3200},
-      "tool_call_count": 9
-    }
-  ]
-}
-```
-
-### Attempt 详情响应
-
-```json
-{
-  "id": "att_001",
-  "run_id": "run_123",
-  "agent_name": "blade-agent",
-  "status": "completed",
-  "score_total": 72,
-  "scores": [
-    {"dimension": "task_completion", "value": 90, "detail": "已预订往返机票和酒店"}
-  ],
-  "duration_ms": 45000,
-  "token_usage": {"input_tokens": 8000, "output_tokens": 4400},
-  "tool_call_count": 14,
-  "thinking_summary": "共 12 个思考步骤",
-  "final_state": {},
-  "execution_locus": "docker-sandbox",
-  "permission_mode": null,
-  "security_event_count": 0,
-  "security_max_severity": null,
-  "wire_status": "ready",
-  "wire_record_count": 0,
-  "wire_call_count": 0
-}
-```
-
-`security_*` 字段来自独立的安全维度离线扫描（`backend/security/`），与
-`score_total` 并列展示、不参与其计算。`wire_*` 字段是 wire 子系统写入的摘要列，
-明细通过上面的 wire 只读路由单独获取。blade-agent 因不经反代，`wire_record_count`
-等字段通常为 0 或仅含 env-inbound 记录，前端需按此如实展示而非报错。
-
-## Wire 观测只读路由
-
-由 `backend/wire/api.py` 提供，挂载在 `backend/api.py:register_routes()` 中，仅四条只读路由：
+### 3. 执行与证据采集（`/api/runs/*`）
 
 | 方法 | 路径 | 说明 |
-|------|------|------|
-| GET | `/runs/{run_id}/attempts/{attempt_id}/wire` | canonical wire records 列表 |
-| GET | `/runs/{run_id}/attempts/{attempt_id}/wire/manifest` | wire manifest（各 source 状态、record/call/error 计数） |
-| GET | `/runs/{run_id}/attempts/{attempt_id}/wire/trajectory` | normalizer 产出的 trajectory.json |
-| GET | `/runs/{run_id}/attempts/{attempt_id}/wire/blobs/{ref}` | 下载 content-addressed blob（受 `wire_blob_api_enabled` 门控，默认关闭） |
+|---|---|---|
+| `POST` | `/api/runs/preflight` | 发起前预检 |
+| `POST` / `GET` | `/api/runs` | 兼容创建与历史列表查询 |
+| `GET` | `/api/runs/{run_id}` | Run 详情（含所有 Attempt 概况） |
+| `POST` | `/api/runs/{run_id}/stop` | 停止运行中的 Run |
+| `GET` | `/api/runs/{run_id}/stream` | 实时 SSE 事件流 |
+| `GET` | `/api/runs/{run_id}/cost` | 真实账单与成本结算 |
+| `GET` | `/api/runs/{run_id}/attempts/{aid}` | 单个 Attempt 详情（含 `score_*`、`security_*`、`wire_*`、`execution_locus` 等） |
+| `GET` | `/api/runs/{run_id}/attempts/{aid}/{atif,events,trace,observations,thinking,security_events}` | ATIF 轨迹、原始事件、env trace、思考过程与安全扫描事件 |
+| `GET` | `/api/runs/{run_id}/attempts/{aid}/{artifacts,artifact-previews}` | 产物文件树、预览与下载 |
+| `GET` / `POST` | `/api/runs/{run_id}/attempts/{aid}/{judge-runs,rejudge}` | Judge 记录与重评 |
+
+> `security_*` 字段来自独立的安全维度离线扫描（`kernel/backend/security/`），与 `score_total` 并列展示、不参与总分计算。`wire_*` 字段是 Wire 子系统写入的摘要列，明细通过下方 Wire 只读路由获取。
+
+### 4. Wire 观测只读路由
+
+由 `kernel/backend/wire/api.py` 提供，仅四条只读路由：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/runs/{run_id}/attempts/{attempt_id}/wire` | canonical wire records 列表 |
+| `GET` | `/api/runs/{run_id}/attempts/{attempt_id}/wire/manifest` | wire manifest（各 source 状态、record/call/error 计数） |
+| `GET` | `/api/runs/{run_id}/attempts/{attempt_id}/wire/trajectory` | normalizer 产出的 trajectory.json |
+| `GET` | `/api/runs/{run_id}/attempts/{attempt_id}/wire/blobs/{ref}` | 下载 content-addressed blob（受 `wire_blob_api_enabled` 门控，默认关闭） |
 
 前端不理解任何厂商私有事件格式，只消费 canonical record。
 
-## Env Attempt Server（内部 API）
+### 5. Env Attempt Server（内部回调 API）
 
-给 blade skill tools.py 和 mcp_server.py 调用，不直接给前端，挂根路径（非 `/api`）：
+供 blade skill `tools.py` 和 `mcp_server.py` 调用，不直接暴露给前端，挂载在根路径（非 `/api`）：
 
 | 方法 | 路径 | 说明 |
-|------|------|------|
-| POST | `/attempts/{attempt_id}/tools/{tool_name}` | 调用 env 工具（同时是 wire env-inbound source 的采集点） |
-| GET | `/attempts/{attempt_id}/trace` | 读取 trace |
-| GET | `/attempts/{attempt_id}/final_state` | 读取最终状态 |
+|---|---|---|
+| `POST` | `/attempts/{attempt_id}/tools/{tool_name}` | 调用 env 工具（同时是 wire `env-inbound` source 的采集点） |
+| `GET` | `/attempts/{attempt_id}/trace` | 读取 trace |
+| `GET` | `/attempts/{attempt_id}/final_state` | 读取最终状态 |
 
-必须校验 `env_token`（Bearer token，attempt 结束后失效）。
+请求必须校验 `env_token`（Bearer token，attempt 结束后失效）。
 
-## 实时进度
+### 6. Agent 健康检查示例
 
-M1 轮询：`GET /runs/{id}` 每 2s。
-后续可加 SSE：attempt 状态变化、新工具调用、评分完成。
-
-## Agent 健康检查
-
-`GET /agents` 返回各 agent 的可用状态：
+`GET /api/agents` 返回各 agent 的可用状态：
 
 ```json
 {
@@ -283,5 +148,4 @@ M1 轮询：`GET /runs/{id}` 每 2s。
 }
 ```
 
-`ssh-claude-code` adapter 保留代码但当前不由 dispatch 自动选用，不出现在这里的
-默认 agent 列表中（详见 [agents.md](./agents.md) 文末）。
+`ssh-claude-code` adapter 保留代码但当前不由 dispatch 自动选用，不出现在默认 agent 列表中（详见 [agents.md](./agents.md)）。
