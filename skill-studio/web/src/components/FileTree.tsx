@@ -1,6 +1,13 @@
-import { useMemo, useState } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { SnapshotFile } from "../api/types";
-import { Badge } from "./Badge";
+import type { FileChangeStatus } from "../lib/diff";
 
 interface FileTreeNode {
   type: "dir" | "file";
@@ -33,11 +40,75 @@ const TYPE_LABELS: Record<string, string> = {
   xml: "XML",
 };
 
-export function fileTypeLabel(path: string): string {
+function extensionOf(path: string): string {
   const name = path.split("/").pop() ?? path;
   const dot = name.lastIndexOf(".");
-  if (dot < 0 || dot === name.length - 1) return "FILE";
-  return TYPE_LABELS[name.slice(dot + 1).toLowerCase()] ?? name.slice(dot + 1).toUpperCase();
+  if (dot < 0 || dot === name.length - 1) return "";
+  return name.slice(dot + 1).toLowerCase();
+}
+
+export function fileTypeLabel(path: string): string {
+  const ext = extensionOf(path);
+  if (!ext) return "FILE";
+  return TYPE_LABELS[ext] ?? ext.toUpperCase();
+}
+
+type FileKind =
+  | "md"
+  | "py"
+  | "json"
+  | "yaml"
+  | "xml"
+  | "js"
+  | "html"
+  | "css"
+  | "text"
+  | "binary"
+  | "other";
+
+function fileKind(path: string, encoding?: string): FileKind {
+  if (encoding === "base64") return "binary";
+  switch (extensionOf(path)) {
+    case "md":
+    case "markdown":
+    case "mdx":
+      return "md";
+    case "py":
+    case "pyi":
+      return "py";
+    case "json":
+      return "json";
+    case "yaml":
+    case "yml":
+      return "yaml";
+    case "xml":
+    case "xsd":
+    case "xsl":
+      return "xml";
+    case "js":
+    case "jsx":
+    case "ts":
+    case "tsx":
+    case "mjs":
+    case "cjs":
+      return "js";
+    case "html":
+    case "htm":
+      return "html";
+    case "css":
+    case "scss":
+    case "less":
+      return "css";
+    case "txt":
+    case "log":
+    case "csv":
+    case "sh":
+    case "toml":
+    case "ini":
+      return "text";
+    default:
+      return extensionOf(path) ? "other" : "text";
+  }
 }
 
 function buildTree(files: SnapshotFile[]): FileTreeNode[] {
@@ -92,53 +163,90 @@ function collectFiles(nodes: FileTreeNode[]): SnapshotFile[] {
   return files;
 }
 
-export interface FileTreeProps {
-  files: SnapshotFile[];
-  selectedPath: string;
-  modifiedPaths?: string[];
-  onSelect: (path: string) => void;
-  onAddFile?: (path: string) => void;
-  onDeleteFile?: (path: string) => void;
-  searchPlaceholder?: string;
-  emptyHint?: string;
+function collectDirectoryPaths(nodes: FileTreeNode[]): string[] {
+  const paths: string[] = [];
+  for (const node of nodes) {
+    if (node.type === "dir") {
+      paths.push(node.path);
+      if (node.children) paths.push(...collectDirectoryPaths(node.children));
+    }
+  }
+  return paths;
+}
+
+/** 极简文件类型图标：文档轮廓 + 按扩展名着色的矢量线条。 */
+export function FileTypeGlyph({
+  path,
+  encoding,
+}: {
+  path: string;
+  encoding?: string;
+}) {
+  return (
+    <span
+      className={`ftb-glyph ftb-glyph-${fileKind(path, encoding)}`}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 16 16" width="13" height="13" focusable="false">
+        <path d="M4 1.6h5.2L12.8 5v9.4H4z" fill="none" stroke="currentColor" strokeWidth="1.15" />
+        <path d="M9.2 1.7V5h3.5" fill="none" stroke="currentColor" strokeWidth="1.15" />
+      </svg>
+    </span>
+  );
+}
+
+function StatusLetter({ status }: { status?: FileChangeStatus }) {
+  if (!status) return null;
+  return (
+    <span className={`ftb-status ftb-status-${status}`} aria-hidden="true">
+      {status}
+    </span>
+  );
 }
 
 function FileRow({
   file,
   depth,
   active,
-  modified,
+  status,
   onSelect,
   onDeleteFile,
 }: {
   file: SnapshotFile;
   depth: number;
   active: boolean;
-  modified: boolean;
+  status?: FileChangeStatus;
   onSelect: (path: string) => void;
   onDeleteFile?: (path: string) => void;
 }) {
+  const name = file.path.split("/").pop() ?? file.path;
   return (
-    <div className="file-row" style={{ paddingLeft: depth * 12 }}>
+    <div
+      className={`ftb-row${active ? " ftb-row-active" : ""}`}
+      style={{ paddingLeft: 6 + depth * 12 }}
+    >
+      {depth > 0 ? (
+        <span
+          className="ftb-indent"
+          style={{ left: 6, width: depth * 12 }}
+          aria-hidden="true"
+        />
+      ) : null}
       <button
         type="button"
-        className={`file-item${active ? " file-item-active" : ""}`}
+        className="ftb-item"
         title={file.path}
         onClick={() => onSelect(file.path)}
       >
-        <span className="file-item-name">{file.path.split("/").pop() ?? file.path}</span>
-        <span className="file-item-meta">
-          {modified ? <Badge tone="amber">已修改</Badge> : null}
-          {file.encoding === "base64" ? (
-            <Badge tone="muted">二进制</Badge>
-          ) : (
-            <span className="file-type">{fileTypeLabel(file.path)}</span>
-          )}
+        <FileTypeGlyph path={file.path} encoding={file.encoding} />
+        <span className="ftb-name">{name}</span>
+        <span className="ftb-meta">
+          <StatusLetter status={status} />
         </span>
       </button>
       {onDeleteFile && file.path !== PINNED_PATH ? (
         <button
-          className="file-delete"
+          className="ftb-delete"
           type="button"
           title={`删除 ${file.path}`}
           aria-label={`删除文件 ${file.path}`}
@@ -157,7 +265,7 @@ function DirectoryRows({
   collapsed,
   toggle,
   selectedPath,
-  modifiedPaths,
+  statusMap,
   onSelect,
   onDeleteFile,
 }: {
@@ -166,7 +274,7 @@ function DirectoryRows({
   collapsed: Set<string>;
   toggle: (path: string) => void;
   selectedPath: string;
-  modifiedPaths: string[];
+  statusMap: Record<string, FileChangeStatus>;
   onSelect: (path: string) => void;
   onDeleteFile?: (path: string) => void;
 }) {
@@ -177,19 +285,29 @@ function DirectoryRows({
           const isCollapsed = collapsed.has(node.path);
           return (
             <div key={`dir-${node.path}`}>
-              <button
-                type="button"
-                className="file-dir"
-                style={{ paddingLeft: depth * 12 + 4 }}
-                aria-expanded={!isCollapsed}
-                onClick={() => toggle(node.path)}
-              >
-                <span className="file-dir-caret" aria-hidden="true">
-                  {isCollapsed ? "▸" : "▾"}
-                </span>
-                <span className="file-item-name">{node.name}/</span>
-                <span className="file-dir-count">{collectFiles(node.children ?? []).length}</span>
-              </button>
+              <div className="ftb-row ftb-row-dir" style={{ paddingLeft: 6 + depth * 12 }}>
+                {depth > 0 ? (
+                  <span
+                    className="ftb-indent"
+                    style={{ left: 6, width: depth * 12 }}
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  className="ftb-dir"
+                  aria-expanded={!isCollapsed}
+                  onClick={() => toggle(node.path)}
+                >
+                  <span className="ftb-caret" aria-hidden="true">
+                    {isCollapsed ? "▸" : "▾"}
+                  </span>
+                  <span className="ftb-dir-name">{node.name}/</span>
+                  <span className="ftb-dir-count">
+                    {collectFiles(node.children ?? []).length}
+                  </span>
+                </button>
+              </div>
               {isCollapsed ? null : (
                 <DirectoryRows
                   nodes={node.children ?? []}
@@ -197,7 +315,7 @@ function DirectoryRows({
                   collapsed={collapsed}
                   toggle={toggle}
                   selectedPath={selectedPath}
-                  modifiedPaths={modifiedPaths}
+                  statusMap={statusMap}
                   onSelect={onSelect}
                   onDeleteFile={onDeleteFile}
                 />
@@ -211,7 +329,7 @@ function DirectoryRows({
             file={node.file ?? { path: node.path, content: "" }}
             depth={depth}
             active={node.path === selectedPath}
-            modified={modifiedPaths.includes(node.path)}
+            status={statusMap[node.path]}
             onSelect={onSelect}
             onDeleteFile={onDeleteFile}
           />
@@ -221,22 +339,55 @@ function DirectoryRows({
   );
 }
 
-export default function FileTree({
-  files,
-  selectedPath,
-  modifiedPaths = [],
-  onSelect,
-  onAddFile,
-  onDeleteFile,
-  searchPlaceholder = "搜索文件名…",
-  emptyHint = "快照中还没有文件。",
-}: FileTreeProps) {
+export interface FileTreeHandle {
+  /** 打开面板头「+」触发的内联新建输入框。 */
+  beginAdd: () => void;
+  /** 全部折叠 / 全部展开目录。 */
+  toggleAll: () => void;
+}
+
+export interface FileTreeProps {
+  files: SnapshotFile[];
+  selectedPath: string;
+  modifiedPaths?: string[];
+  /** 逐文件变更状态（M / A / D），优先于 modifiedPaths。 */
+  statusMap?: Record<string, FileChangeStatus>;
+  onSelect: (path: string) => void;
+  onAddFile?: (path: string) => void;
+  onDeleteFile?: (path: string) => void;
+  searchPlaceholder?: string;
+  emptyHint?: string;
+  /** IDE 模式下由独立 Search 视图接管，可隐藏树内搜索框。 */
+  showSearch?: boolean;
+  /** 是否显示底部轻量「新建文件」入口（抽屉内使用）。 */
+  showAddFooter?: boolean;
+}
+
+const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileTree(
+  {
+    files,
+    selectedPath,
+    modifiedPaths = [],
+    statusMap,
+    onSelect,
+    onAddFile,
+    onDeleteFile,
+    searchPlaceholder = "搜索文件名…",
+    emptyHint = "快照中还没有文件。",
+    showSearch = true,
+    showAddFooter = true,
+  },
+  ref,
+) {
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [adding, setAdding] = useState(false);
   const [newFileName, setNewFileName] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
+  const addInputRef = useRef<HTMLInputElement | null>(null);
 
   const tree = useMemo(() => buildTree(files), [files]);
+  const directoryPaths = useMemo(() => collectDirectoryPaths(tree), [tree]);
   const pinned = files.find((file) => file.path === PINNED_PATH) ?? null;
   const normalized = query.trim().toLowerCase();
   const searchResults = useMemo(
@@ -245,6 +396,35 @@ export default function FileTree({
         ? files.filter((file) => file.path.toLowerCase().includes(normalized))
         : [],
     [files, normalized],
+  );
+
+  const resolvedStatus = useMemo<Record<string, FileChangeStatus>>(() => {
+    if (statusMap) return statusMap;
+    const fallback: Record<string, FileChangeStatus> = {};
+    for (const path of modifiedPaths) fallback[path] = "M";
+    return fallback;
+  }, [modifiedPaths, statusMap]);
+
+  useEffect(() => {
+    if (!adding) return;
+    addInputRef.current?.focus();
+  }, [adding]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      beginAdd: () => {
+        if (!onAddFile) return;
+        setAdding(true);
+        setAddError(null);
+      },
+      toggleAll: () => {
+        setCollapsed((current) =>
+          current.size > 0 ? new Set() : new Set(directoryPaths),
+        );
+      },
+    }),
+    [directoryPaths, onAddFile],
   );
 
   function toggle(path: string) {
@@ -270,26 +450,62 @@ export default function FileTree({
       onSelect(path);
       setNewFileName("");
       setAddError(null);
+      setAdding(false);
       return;
     }
     onAddFile?.(path);
     setNewFileName("");
     setAddError(null);
+    setAdding(false);
   }
 
   return (
-    <div className="file-tree" data-testid="file-tree">
-      <div className="file-tree-search">
-        <input
-          className="field-input"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={searchPlaceholder}
-          aria-label="搜索文件名"
-        />
-      </div>
+    <div className="ftb-root" data-testid="file-tree">
+      {showSearch ? (
+        <div className="ftb-search">
+          <input
+            className="field-input"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={searchPlaceholder}
+            aria-label="搜索文件名"
+          />
+        </div>
+      ) : null}
 
-      <div className="file-tree-scroll" role="tree" aria-label="快照文件树">
+      {adding ? (
+        <div className="ftb-add">
+          <input
+            ref={addInputRef}
+            className="field-input ftb-add-input"
+            value={newFileName}
+            onChange={(event) => setNewFileName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                handleAdd();
+              }
+              if (event.key === "Escape") {
+                setAdding(false);
+                setAddError(null);
+              }
+            }}
+            placeholder="scripts/check.py"
+            aria-label="新文件路径"
+          />
+          <button
+            className="ftb-add-ok"
+            type="button"
+            title="确认新建文件"
+            aria-label="确认新建文件"
+            onClick={handleAdd}
+          >
+            ↵
+          </button>
+        </div>
+      ) : null}
+
+      <div className="ftb-scroll" role="tree" aria-label="快照文件树">
         {normalized ? (
           searchResults.length ? (
             searchResults.map((file) => (
@@ -298,7 +514,7 @@ export default function FileTree({
                 file={file}
                 depth={0}
                 active={file.path === selectedPath}
-                modified={modifiedPaths.includes(file.path)}
+                status={resolvedStatus[file.path]}
                 onSelect={onSelect}
                 onDeleteFile={onDeleteFile}
               />
@@ -315,7 +531,7 @@ export default function FileTree({
                 file={pinned}
                 depth={0}
                 active={pinned.path === selectedPath}
-                modified={modifiedPaths.includes(pinned.path)}
+                status={resolvedStatus[pinned.path]}
                 onSelect={onSelect}
               />
             ) : null}
@@ -325,7 +541,7 @@ export default function FileTree({
               collapsed={collapsed}
               toggle={toggle}
               selectedPath={selectedPath}
-              modifiedPaths={modifiedPaths}
+              statusMap={resolvedStatus}
               onSelect={onSelect}
               onDeleteFile={onDeleteFile}
             />
@@ -333,31 +549,25 @@ export default function FileTree({
         )}
       </div>
 
-      {onAddFile ? (
-        <div className="file-tree-add">
-          <input
-            className="field-input"
-            value={newFileName}
-            onChange={(event) => setNewFileName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                handleAdd();
-              }
-            }}
-            placeholder="scripts/check.py"
-            aria-label="新文件路径"
-          />
-          <button className="btn btn-sm" type="button" onClick={handleAdd}>
-            + 添加文件
-          </button>
-        </div>
+      {onAddFile && showAddFooter && !adding ? (
+        <button
+          className="ftb-add-trigger"
+          type="button"
+          onClick={() => {
+            setAdding(true);
+            setAddError(null);
+          }}
+        >
+          <span aria-hidden="true">+</span> 新建文件
+        </button>
       ) : null}
       {addError ? (
-        <div style={{ color: "var(--red)", fontSize: 11.5, marginTop: 6 }} role="alert">
+        <div className="ftb-add-error" role="alert">
           {addError}
         </div>
       ) : null}
     </div>
   );
-}
+});
+
+export default FileTree;

@@ -1822,3 +1822,1321 @@
     font-size: 21px;
   }
 }
+
+/* ==========================================================================
+   VS Code Web 风格全屏 IDE 工作台（SkillEditorPage）
+   独立于 ide-* 历史样式的 wb-* / ftb-* 命名空间。
+   ========================================================================== */
+
+.layout-root {
+  min-height: 100vh;
+}
+
+.layout-root-ide {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.layout-root-ide .topbar {
+  height: 52px;
+  flex-shrink: 0;
+}
+
+.container-ide {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  height: calc(100vh - 52px);
+  overflow: hidden;
+}
+
+.wb {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* ① 顶部极简命令条 */
+.wb-commandbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 36px;
+  flex-shrink: 0;
+  padding: 0 8px;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+}
+
+.wb-command-left,
+.wb-command-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wb-command-right {
+  flex-shrink: 0;
+}
+
+.wb-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.wb-icon-btn:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  color: var(--text);
+}
+
+.wb-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.wb-icon-btn-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.wb-icon-btn-accent {
+  color: var(--accent);
+}
+
+.wb-cmd-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.wb-cmd-asset {
+  max-width: 300px;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-cmd-version {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.wb-cmd-hash {
+  color: var(--text-dim);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.wb-cmd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wb-cmd-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.wb-cmd-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+.wb-cmd-dot-on {
+  background: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-soft);
+}
+
+/* ②③④⑤ 主体 */
+.wb-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.wb-activitybar {
+  display: flex;
+  flex: 0 0 44px;
+  flex-direction: column;
+  gap: 2px;
+  width: 44px;
+  padding: 6px 0;
+  background: var(--bg-subtle);
+  border-right: 1px solid var(--border);
+}
+
+.wb-activity-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.wb-activity-btn:hover {
+  background: rgba(127, 127, 127, 0.09);
+  color: var(--text);
+}
+
+.wb-activity-btn-active {
+  color: var(--text);
+}
+
+.wb-activity-btn-active::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 0;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
+}
+
+.wb-activity-badge {
+  position: absolute;
+  right: 7px;
+  bottom: 6px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+.wb-sidebar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-card);
+  border-right: 1px solid var(--border);
+}
+
+.wb-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  flex-shrink: 0;
+  padding: 0 8px 0 12px;
+}
+
+.wb-panel-title {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.wb-panel-sub {
+  flex-shrink: 0;
+  padding: 0 12px 6px;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-panel-actions {
+  display: inline-flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.wb-panel-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.wb-panel-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text);
+}
+
+.wb-panel-count {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.wb-panel-vertical {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.wb-sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 4px 8px;
+}
+
+.wb-panel-hint {
+  padding: 10px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.wb-resizer {
+  flex: 0 0 4px;
+  width: 4px;
+  background: transparent;
+  cursor: col-resize;
+  transition: background 0.12s;
+}
+
+.wb-resizer:hover {
+  background: var(--accent);
+}
+
+.wb-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+/* 多文件 Tab 栏 */
+.wb-tabs {
+  display: flex;
+  align-items: stretch;
+  height: 36px;
+  flex-shrink: 0;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+}
+
+.wb-tablist {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.wb-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 230px;
+  height: 35px;
+  flex-shrink: 0;
+  padding: 0 6px 0 10px;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+}
+
+.wb-tab:hover {
+  color: var(--text);
+}
+
+.wb-tab-active {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 var(--accent);
+}
+
+.wb-tab-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 9px;
+  flex-shrink: 0;
+  color: var(--amber);
+  font-size: 9px;
+  line-height: 1;
+}
+
+.wb-tab-dot-dirty {
+  color: var(--amber);
+}
+
+.wb-tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-tab-close {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.wb-tab:hover .wb-tab-close,
+.wb-tab-active .wb-tab-close,
+.wb-tab-close:focus-visible {
+  opacity: 1;
+}
+
+.wb-tab-close:hover {
+  background: var(--bg-subtle);
+  color: var(--text);
+}
+
+.wb-tab-empty {
+  padding: 0 12px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 35px;
+}
+
+.wb-view-switch {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-left: 1px solid var(--border);
+}
+
+.wb-view-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wb-view-btn:hover:not(:disabled) {
+  background: var(--bg-card);
+  color: var(--text);
+}
+
+.wb-view-btn-active {
+  background: var(--bg-card);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.wb-view-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 面包屑 */
+.wb-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wb-breadcrumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wb-breadcrumb-seg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-breadcrumb-current {
+  color: var(--text-muted);
+}
+
+.wb-breadcrumb-sep {
+  opacity: 0.7;
+}
+
+/* 中央编辑区 */
+.wb-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.wb-editor-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+
+/* 全高编辑器 */
+.editor-shell-fill {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+}
+
+.editor-shell-fill .editor-surface-fill {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.editor-shell-fill .skill-codemirror {
+  height: 100%;
+  min-height: 0;
+}
+
+.editor-shell-fill .editor-surface .cm-editor {
+  height: 100%;
+  border: none;
+  border-radius: 0;
+}
+
+.editor-shell-fill .editor-surface .cm-editor.cm-focused {
+  border: none;
+  box-shadow: none;
+}
+
+.editor-shell-fill .editor-surface .cm-scroller {
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.editor-shell-fill .markdown-preview-fill {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+}
+
+.editor-shell-fill .dual-diff-fill {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.editor-shell-fill .dual-diff-fill .dual-diff-body {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+/* ⑤ 问题与发版辅助栏 */
+.wb-aux {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-card);
+  border-left: 1px solid var(--border);
+}
+
+.wb-aux-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  flex-shrink: 0;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wb-aux-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+}
+
+.wb-issue-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wb-issue-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.wb-issue-count {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-dim);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+.wb-issue-meta {
+  color: var(--text-dim);
+  font-size: 10.5px;
+}
+
+.wb-issue {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-elev);
+}
+
+.wb-issue-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wb-issue-model {
+  max-width: 155px;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-issue-score {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: 10.5px;
+}
+
+.wb-issue-title-text {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.wb-issue-text {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.wb-issue-gates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wb-gate-chip {
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.wb-issue-signal {
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  color: var(--text-dim);
+  font-size: 10.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.wb-issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wb-link-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wb-link-btn:hover {
+  text-decoration: underline;
+}
+
+.wb-aux-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.wb-note-label {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.wb-note-input {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.wb-note-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.wb-aux-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wb-aux-actions .btn {
+  width: 100%;
+  justify-content: center;
+  padding: 5px 8px;
+  font-size: 11.5px;
+}
+
+.wb-aux-hint {
+  color: var(--text-dim);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+/* 全局搜索 */
+.wb-search-box {
+  flex-shrink: 0;
+  padding: 0 8px 8px;
+}
+
+.wb-search-input {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.wb-search-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.wb-search-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wb-search-hit:hover {
+  background: var(--bg-subtle);
+}
+
+.wb-search-hit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wb-search-hit-file {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-search-hit-line {
+  flex-shrink: 0;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.wb-search-hit-snippet {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.wb-search-hit-snippet mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+/* 源代码变更 */
+.wb-change-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wb-change-row:hover {
+  background: var(--bg-subtle);
+  color: var(--text);
+}
+
+.wb-status-letter {
+  width: 13px;
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.wb-status-M {
+  color: var(--amber);
+}
+
+.wb-status-A {
+  color: var(--green);
+}
+
+.wb-status-D {
+  color: var(--red);
+}
+
+.wb-change-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-change-stat {
+  color: var(--text-dim);
+  font-size: 10.5px;
+}
+
+/* ⑥ 底部状态栏 */
+.wb-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 24px;
+  flex-shrink: 0;
+  padding: 0 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+}
+
+.wb-status-left,
+.wb-status-right {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wb-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  white-space: nowrap;
+  opacity: 0.94;
+}
+
+.wb-status-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wb-status-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* 紧凑文件树（FileTree） */
+.ftb-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+
+.ftb-search {
+  padding: 6px 6px 4px;
+}
+
+.ftb-search input {
+  height: 26px;
+  font-size: 11.5px;
+}
+
+.ftb-add {
+  display: flex;
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+.ftb-add-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11.5px;
+}
+
+.ftb-add-ok {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ftb-add-ok:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.ftb-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0 6px;
+}
+
+.ftb-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  height: 25px;
+  min-width: 0;
+}
+
+.ftb-row:hover {
+  background: var(--bg-subtle);
+}
+
+.ftb-row-active {
+  background: var(--accent-soft);
+}
+
+.ftb-indent {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-image: linear-gradient(to right, var(--border) 1px, transparent 1px);
+  background-size: 12px 100%;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.ftb-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ftb-row-active .ftb-item,
+.ftb-row-active .ftb-name {
+  color: var(--text);
+}
+
+.ftb-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ftb-glyph {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--text-dim);
+}
+
+.ftb-glyph-md {
+  color: var(--accent);
+}
+
+.ftb-glyph-py {
+  color: var(--green);
+}
+
+.ftb-glyph-json {
+  color: var(--amber);
+}
+
+.ftb-glyph-yaml {
+  color: var(--purple);
+}
+
+.ftb-glyph-xml {
+  color: var(--red);
+}
+
+.ftb-glyph-js {
+  color: #e3b341;
+}
+
+.ftb-glyph-html {
+  color: #e34c26;
+}
+
+.ftb-glyph-css {
+  color: #38bdf8;
+}
+
+.ftb-glyph-binary,
+.ftb-glyph-text,
+.ftb-glyph-other {
+  color: var(--text-dim);
+}
+
+.ftb-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ftb-status {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.ftb-status-M {
+  color: var(--amber);
+}
+
+.ftb-status-A {
+  color: var(--green);
+}
+
+.ftb-status-D {
+  color: var(--red);
+}
+
+.ftb-delete {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin-right: 3px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.ftb-row:hover .ftb-delete,
+.ftb-delete:focus-visible {
+  opacity: 1;
+}
+
+.ftb-delete:hover {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.ftb-row-dir {
+  height: 25px;
+}
+
+.ftb-dir {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ftb-dir:hover {
+  color: var(--text);
+}
+
+.ftb-caret {
+  width: 11px;
+  flex-shrink: 0;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.ftb-dir-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ftb-dir-count {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-dim);
+  font-size: 9.5px;
+}
+
+.ftb-add-trigger {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  margin: 2px 6px 4px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.ftb-add-trigger:hover {
+  background: var(--bg-subtle);
+  color: var(--text);
+}
+
+.ftb-add-error {
+  padding: 0 8px 6px;
+  color: var(--red);
+  font-size: 11px;
+}
+
+/* 抽屉内复用 FileTree 时限制高度，避免撑开分屏 */
+.inline-editor-tree .ftb-root {
+  height: auto;
+}
+
+.inline-editor-tree .ftb-scroll {
+  max-height: 420px;
+}
+
+.wb-sidebar-scroll::-webkit-scrollbar,
+.wb-aux-scroll::-webkit-scrollbar,
+.ftb-scroll::-webkit-scrollbar,
+.wb-tablist::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.wb-sidebar-scroll::-webkit-scrollbar-thumb,
+.wb-aux-scroll::-webkit-scrollbar-thumb,
+.ftb-scroll::-webkit-scrollbar-thumb,
+.wb-tablist::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--border-strong);
+  background-clip: content-box;
+}
+
+@media (max-width: 1080px) {
+  .wb-cmd-hash {
+    display: none;
+  }
+
+  .wb-cmd-asset {
+    max-width: 170px;
+  }
+}

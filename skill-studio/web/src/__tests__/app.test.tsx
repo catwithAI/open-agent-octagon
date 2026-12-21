@@ -1377,3 +1377,135 @@ describe("产物质量评定与人工抽检", () => {
     expect(snapshotBody.note).toContain("人工抽检问题");
   });
 });
+
+const SNAPSHOT_HASH2_PATH =
+  "GET /v1/snapshots/sha256:2222222222222222222222222222222222222222222222222222222222222222";
+
+function editorRoutes(
+  overrides: Record<string, MockRoute> = {},
+): Record<string, MockRoute> {
+  return {
+    "GET /v1/capabilities": { body: capabilities },
+    "GET /v1/benchmarks/bch_done/diagnosis": { body: serverDiagnosis },
+    "GET /v1/benchmarks/bch_done/reviews": {
+      body: { benchmark_id: "bch_done", items: [flashReview] },
+    },
+    "GET /v1/benchmarks/bch_done": { body: completedBenchmark },
+    [SNAPSHOT_HASH2_PATH]: { body: baseSnapshot },
+    "GET /v1/assets/ast_ppt": { body: assetDetail },
+    ...overrides,
+  };
+}
+
+describe("VS Code 工作台", () => {
+  it("Activity Bar 全局搜索命中文件行并可多 Tab 切换", async () => {
+    installFetch(editorRoutes());
+
+    renderAt("/assets/ast_ppt/edit?fromBenchmark=bch_done");
+    await screen.findByRole("group", { name: "代码编辑器 SKILL.md" });
+
+    const activityBar = screen.getByTestId("activity-bar");
+    expect(
+      within(activityBar).getByRole("button", { name: "资源管理器（Explorer）" }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("activity-search"));
+    fireEvent.change(screen.getByLabelText("跨快照全文搜索"), {
+      target: { value: "print" },
+    });
+
+    const results = screen.getByTestId("search-results");
+    expect(within(results).getByText("scripts/check_layout.py")).toBeInTheDocument();
+    expect(within(results).getByText("L1")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(results).getByRole("button", {
+        name: "打开 scripts/check_layout.py 第 1 行",
+      }),
+    );
+
+    // 点击搜索结果 → 打开对应文件 Tab 并成为激活 Tab
+    expect(
+      screen.getByRole("tab", { name: "scripts/check_layout.py" }),
+    ).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "SKILL.md" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    expect(
+      screen.getByRole("group", { name: "代码编辑器 scripts/check_layout.py" }),
+    ).toBeInTheDocument();
+
+    // 多 Tab：切回 SKILL.md，跨文件状态栏语言随之切换
+    fireEvent.click(screen.getByRole("tab", { name: "SKILL.md" }));
+    expect(screen.getByRole("tab", { name: "SKILL.md" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const statusBar = screen.getByTestId("editor-statusbar");
+    expect(within(statusBar).getByText("Markdown")).toBeInTheDocument();
+    expect(within(statusBar).getByText(/Ln \d+, Col \d+/)).toBeInTheDocument();
+    expect(within(statusBar).getByText("UTF-8")).toBeInTheDocument();
+    expect(within(statusBar).getByText("⌘S 保存")).toBeInTheDocument();
+
+    // 关闭非激活 Tab
+    fireEvent.click(screen.getByRole("button", { name: "关闭 scripts/check_layout.py" }));
+    expect(
+      screen.queryByRole("tab", { name: "scripts/check_layout.py" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("变更视图列出新增文件（A）并一键打开并排 Diff", async () => {
+    installFetch(editorRoutes());
+
+    renderAt("/assets/ast_ppt/edit?fromBenchmark=bch_done");
+    await screen.findByTestId("file-tree");
+
+    fireEvent.click(screen.getByRole("button", { name: "新建文件" }));
+    fireEvent.change(screen.getByLabelText("新文件路径"), {
+      target: { value: "notes/todo.md" },
+    });
+    fireEvent.keyDown(screen.getByLabelText("新文件路径"), { key: "Enter" });
+
+    expect(
+      screen.getByRole("tab", { name: "notes/todo.md" }),
+    ).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.click(screen.getByTestId("activity-changes"));
+    const changes = screen.getByTestId("changes-panel");
+    expect(within(changes).getByText("notes/todo.md")).toBeInTheDocument();
+    expect(within(changes).getByText("A")).toBeInTheDocument();
+    // Activity Bar 徽标显示未保存修改数量
+    expect(within(screen.getByTestId("activity-changes")).getByText("1")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(changes).getByRole("button", { name: "打开 Diff notes/todo.md" }),
+    );
+    expect(screen.getByRole("tab", { name: "并排 Diff" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByTestId("dual-diff")).toBeInTheDocument();
+  });
+
+  it("再次点击当前 Activity Icon 可折叠/展开 Sidebar，状态栏可开关问题辅助栏", async () => {
+    installFetch(editorRoutes());
+
+    renderAt("/assets/ast_ppt/edit?fromBenchmark=bch_done");
+    await screen.findByTestId("ide-sidebar");
+
+    fireEvent.click(screen.getByTestId("activity-explorer"));
+    expect(screen.queryByTestId("ide-sidebar")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("activity-explorer"));
+    expect(screen.getByTestId("ide-sidebar")).toBeInTheDocument();
+
+    expect(screen.getByTestId("aux-panel")).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByTestId("editor-statusbar")).getByRole("button", {
+        name: /个问题|问题/,
+      }),
+    );
+    expect(screen.queryByTestId("aux-panel")).not.toBeInTheDocument();
+  });
+});

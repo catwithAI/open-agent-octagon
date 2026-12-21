@@ -87,6 +87,29 @@ export function hasLocalChanges(
   return changedPaths(baseFiles, files).length > 0;
 }
 
+export type FileChangeStatus = "M" | "A" | "D";
+
+/**
+ * 逐文件变更状态：M=修改、A=新增、D=删除，供 IDE 文件树 / 变更面板 / Tab 使用。
+ */
+export function changeStatusMap(
+  baseFiles: SnapshotFile[],
+  files: SnapshotFile[],
+): Record<string, FileChangeStatus> {
+  const base = filesToMap(baseFiles);
+  const current = filesToMap(files);
+  const status: Record<string, FileChangeStatus> = {};
+  for (const [path, file] of current) {
+    const previous = base.get(path);
+    if (!previous) status[path] = "A";
+    else if (previous.content !== file.content) status[path] = "M";
+  }
+  for (const path of base.keys()) {
+    if (!current.has(path)) status[path] = "D";
+  }
+  return status;
+}
+
 export function buildLocalDiff(
   baseFiles: SnapshotFile[],
   files: SnapshotFile[],

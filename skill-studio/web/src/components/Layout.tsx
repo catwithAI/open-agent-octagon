@@ -8,14 +8,20 @@ function contextTab(pathname: string): string | null {
   return null;
 }
 
+/** 编辑页走 VS Code Web 风格全屏 IDE，不再受 1360px 居中容器限制。 */
+export function isIdePath(pathname: string): boolean {
+  return pathname.startsWith("/assets/") && pathname.endsWith("/edit");
+}
+
 export default function Layout({ children }: { children: ReactNode }) {
   const { theme, toggle } = useTheme();
   const { pathname } = useLocation();
   const context = contextTab(pathname);
   const onWorkbench = pathname === "/";
+  const ide = isIdePath(pathname);
 
   return (
-    <div style={{ minHeight: "100vh" }}>
+    <div className={ide ? "layout-root layout-root-ide" : "layout-root"}>
       <header className="topbar">
         <div className="brand">
           <div className="brand-logo">SS</div>
@@ -43,7 +49,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </button>
       </header>
 
-      <main className="container">{children}</main>
+      <main className={ide ? "container container-ide" : "container"}>{children}</main>
     </div>
   );
 }

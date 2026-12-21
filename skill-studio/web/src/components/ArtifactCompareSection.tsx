@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, readableError } from "../api/client";
 import type {
   ArtifactFile,
@@ -35,10 +35,43 @@ const CATEGORY_LABELS: Record<string, string> = {
   noise: "构建/噪声",
 };
 
+interface OfficeRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  href?: string | null;
+}
+
+interface OfficeBlock {
+  kind: string;
+  text?: string;
+  heading?: number | null;
+  list_item?: boolean;
+  runs?: OfficeRun[];
+  rows?: Array<Array<{ text?: string; blocks?: OfficeBlock[] }>>;
+}
+
+interface OfficeSlide {
+  number: number;
+  image?: string | null;
+  texts: string[];
+  notes?: string | null;
+}
+
+interface OfficeSheet {
+  name: string;
+  rows: string[][];
+  truncated?: boolean;
+}
+
 interface PreviewDescriptor {
   pages: string[];
   text: string | null;
   html: string | null;
+  blocks: OfficeBlock[];
+  slides: OfficeSlide[];
+  sheets: OfficeSheet[];
+  status: string | null;
 }
 
 function formatBytes(size: number | null): string {
@@ -83,7 +116,15 @@ function asPageSource(value: unknown): string | null {
 }
 
 function normalizeDescriptor(raw: unknown): PreviewDescriptor {
-  const empty: PreviewDescriptor = { pages: [], text: null, html: null };
+  const empty: PreviewDescriptor = {
+    pages: [],
+    text: null,
+    html: null,
+    blocks: [],
+    slides: [],
+    sheets: [],
+    status: null,
+  };
   if (raw === null || raw === undefined) return empty;
 
   if (typeof raw === "string") {
@@ -104,6 +145,7 @@ function normalizeDescriptor(raw: unknown): PreviewDescriptor {
   }
 
   const record = raw as Record<string, unknown>;
+  const status = typeof record.status === "string" ? record.status : null;
   const pagesRaw = Array.isArray(record.pages)
     ? record.pages
     : Array.isArray(record.renders)
@@ -124,7 +166,77 @@ function normalizeDescriptor(raw: unknown): PreviewDescriptor {
         ? record.content
         : null;
   const html = typeof record.html === "string" ? record.html : null;
-  return { pages, text, html };
+
+  // 兼容 octagon-artifact-preview-v1 的结构化 content（document / presentation / workbook）
+  const blocks: OfficeBlock[] = [];
+  const slides: OfficeSlide[] = [];
+  const sheets: OfficeSheet[] = [];
+  if (record.content && typeof record.content === "object" && !Array.isArray(record.content)) {
+    const content = record.content as Record<string, unknown>;
+    if (Array.isArray(content.blocks)) {
+      for (const item of content.blocks) {
+        if (item && typeof item === "object") {
+          blocks.push(item as OfficeBlock);
+        }
+      }
+    }
+    if (Array.isArray(content.slides)) {
+      for (let i = 0; i < content.slides.length; i += 1) {
+        const s = content.slides[i];
+        if (!s || typeof s !== "object") continue;
+        const slideObj = s as Record<string, unknown>;
+        const image =
+          typeof slideObj.rendered_image_data_uri === "string" && slideObj.rendered_image_data_uri
+            ? slideObj.rendered_image_data_uri
+            : asPageSource(slideObj);
+        if (image) pages.push(image);
+        const texts: string[] = [];
+        if (Array.isArray(slideObj.elements)) {
+          for (const el of slideObj.elements) {
+            if (el && typeof el === "object") {
+              const elText = (el as Record<string, unknown>).text;
+              if (typeof elText === "string" && elText.trim()) texts.push(elText.trim());
+            }
+          }
+        }
+        slides.push({
+          number: typeof slideObj.number === "number" ? slideObj.number : i + 1,
+          image,
+          texts,
+          notes: typeof slideObj.notes === "string" ? slideObj.notes : null,
+        });
+      }
+    }
+    if (Array.isArray(content.sheets)) {
+      for (const sh of content.sheets) {
+        if (!sh || typeof sh !== "object") continue;
+        const sheetObj = sh as Record<string, unknown>;
+        const rows: string[][] = [];
+        if (Array.isArray(sheetObj.rows)) {
+          for (const r of sheetObj.rows) {
+            if (!r || typeof r !== "object") continue;
+            const cells = (r as Record<string, unknown>).cells;
+            if (!Array.isArray(cells)) continue;
+            rows.push(
+              cells.map((c) => {
+                if (!c || typeof c !== "object") return "";
+                const cell = c as Record<string, unknown>;
+                const val = cell.display_value ?? cell.value ?? cell.raw_value ?? "";
+                return val === null || val === undefined ? "" : String(val);
+              }),
+            );
+          }
+        }
+        sheets.push({
+          name: typeof sheetObj.name === "string" ? sheetObj.name : `Sheet ${sheets.length + 1}`,
+          rows,
+          truncated: Boolean(sheetObj.truncated),
+        });
+      }
+    }
+  }
+
+  return { pages, text, html, blocks, slides, sheets, status };
 }
 
 function useRemoteText(url: string, enabled = true) {
@@ -229,19 +341,36 @@ function DownloadButton({ file, compact = false }: { file: ArtifactFile; compact
   );
 }
 
+function renderOfficeRuns(block: OfficeBlock) {
+  if (Array.isArray(block.runs) && block.runs.length > 0) {
+    return block.runs.map((run, idx) => {
+      let node: ReactNode = run.text;
+      if (run.bold) node = <strong key={`b-${idx}`}>{node}</strong>;
+      if (run.italic) node = <em key={`i-${idx}`}>{node}</em>;
+      return <span key={idx}>{node}</span>;
+    });
+  }
+  return block.text ?? "";
+}
+
 function OfficePreview({ file }: { file: ArtifactFile }) {
   const { descriptor, error, loading } = useOfficeDescriptor(file.preview_url, true);
   const [page, setPage] = useState(0);
+  const [sheetIdx, setSheetIdx] = useState(0);
 
   useEffect(() => {
     setPage(0);
+    setSheetIdx(0);
   }, [file.path]);
 
   const pages = descriptor?.pages ?? [];
+  const blocks = descriptor?.blocks ?? [];
+  const slides = descriptor?.slides ?? [];
+  const sheets = descriptor?.sheets ?? [];
   const current = pages[Math.min(page, Math.max(pages.length - 1, 0))];
 
   if (loading) {
-    return <div className="artifact-preview-empty">正在读取逐页渲染图…</div>;
+    return <div className="artifact-preview-empty">正在读取 Office 预览…</div>;
   }
   if (error) {
     return (
@@ -282,6 +411,182 @@ function OfficePreview({ file }: { file: ArtifactFile }) {
       </div>
     );
   }
+  if (blocks.length > 0) {
+    const totalChars = blocks.reduce((acc, b) => acc + (b.text?.length ?? 0), 0);
+    return (
+      <div className="office-preview" data-testid="office-doc-preview">
+        <div className="artifact-preview-toolbar" style={{ marginBottom: 8 }}>
+          <span className="card-sub mono" style={{ marginRight: "auto" }}>
+            Word 结构化预览 · {blocks.length} 段 · 约 {totalChars} 字
+          </span>
+          <DownloadButton file={file} compact />
+        </div>
+        <div
+          className="markdown-preview"
+          style={{
+            maxHeight: 360,
+            overflowY: "auto",
+            padding: "12px 14px",
+            borderRadius: 8,
+            background: "var(--bg-subtle)",
+            border: "1px solid var(--border)",
+            fontSize: 13,
+            lineHeight: 1.7,
+          }}
+        >
+          {blocks.map((block, idx) => {
+            if (block.kind === "table" && Array.isArray(block.rows)) {
+              return (
+                <div key={idx} style={{ overflowX: "auto", margin: "8px 0" }}>
+                  <table className="data-table" style={{ fontSize: 12 }}>
+                    <tbody>
+                      {block.rows.map((row, rIdx) => (
+                        <tr key={rIdx}>
+                          {row.map((cell, cIdx) => (
+                            <td key={cIdx}>
+                              {cell.text ??
+                                (Array.isArray(cell.blocks)
+                                  ? cell.blocks.map((b) => b.text ?? "").join(" ")
+                                  : "")}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            }
+            const heading = block.heading;
+            if (heading === 1) {
+              return (
+                <h2 key={idx} style={{ fontSize: 16, fontWeight: 700, margin: "10px 0 6px" }}>
+                  {renderOfficeRuns(block)}
+                </h2>
+              );
+            }
+            if (heading === 2) {
+              return (
+                <h3 key={idx} style={{ fontSize: 14.5, fontWeight: 700, margin: "10px 0 4px" }}>
+                  {renderOfficeRuns(block)}
+                </h3>
+              );
+            }
+            if (heading && heading >= 3) {
+              return (
+                <h4 key={idx} style={{ fontSize: 13.5, fontWeight: 600, margin: "8px 0 4px" }}>
+                  {renderOfficeRuns(block)}
+                </h4>
+              );
+            }
+            if (block.list_item) {
+              return (
+                <div key={idx} style={{ paddingLeft: 14, margin: "3px 0" }}>
+                  • {renderOfficeRuns(block)}
+                </div>
+              );
+            }
+            const text = block.text?.trim();
+            if (!text && (!block.runs || block.runs.length === 0)) return null;
+            return (
+              <p key={idx} style={{ margin: "6px 0" }}>
+                {renderOfficeRuns(block)}
+              </p>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+  if (slides.length > 0) {
+    const activeSlide = slides[Math.min(page, slides.length - 1)];
+    return (
+      <div className="office-preview" data-testid="office-slide-preview">
+        <div
+          style={{
+            maxHeight: 320,
+            overflowY: "auto",
+            padding: "12px 14px",
+            borderRadius: 8,
+            background: "var(--bg-subtle)",
+            border: "1px solid var(--border)",
+            fontSize: 13,
+            lineHeight: 1.6,
+          }}
+        >
+          {activeSlide.texts.length > 0 ? (
+            activeSlide.texts.map((t, idx) => (
+              <p key={idx} style={{ margin: "6px 0" }}>
+                {t}
+              </p>
+            ))
+          ) : (
+            <div className="card-sub">该页无文本元素</div>
+          )}
+          {activeSlide.notes ? (
+            <div className="card-sub" style={{ marginTop: 10, borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+              备注：{activeSlide.notes}
+            </div>
+          ) : null}
+        </div>
+        <div className="office-pager">
+          <button
+            className="btn btn-sm"
+            type="button"
+            onClick={() => setPage((value) => Math.max(0, value - 1))}
+            disabled={page <= 0}
+          >
+            上一页
+          </button>
+          <span className="mono">
+            第 {Math.min(page + 1, slides.length)} / {slides.length} 页
+          </span>
+          <button
+            className="btn btn-sm"
+            type="button"
+            onClick={() => setPage((value) => Math.min(slides.length - 1, value + 1))}
+            disabled={page >= slides.length - 1}
+          >
+            下一页
+          </button>
+          <DownloadButton file={file} compact />
+        </div>
+      </div>
+    );
+  }
+  if (sheets.length > 0) {
+    const activeSheet = sheets[Math.min(sheetIdx, sheets.length - 1)];
+    return (
+      <div className="office-preview" data-testid="office-sheet-preview">
+        <div className="artifact-preview-toolbar" style={{ marginBottom: 8, flexWrap: "wrap" }}>
+          {sheets.map((sh, idx) => (
+            <button
+              key={sh.name}
+              type="button"
+              className={`btn btn-sm${idx === sheetIdx ? " btn-primary" : ""}`}
+              onClick={() => setSheetIdx(idx)}
+            >
+              {sh.name}
+            </button>
+          ))}
+          <DownloadButton file={file} compact />
+        </div>
+        <div style={{ maxHeight: 320, overflow: "auto", border: "1px solid var(--border)", borderRadius: 8 }}>
+          <table className="data-table" style={{ fontSize: 12 }}>
+            <tbody>
+              {activeSheet.rows.slice(0, 60).map((row, rIdx) => (
+                <tr key={rIdx}>
+                  {row.map((cell, cIdx) => (
+                    <td key={cIdx}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
   if (descriptor?.html) {
     return (
       <iframe
@@ -297,7 +602,7 @@ function OfficePreview({ file }: { file: ArtifactFile }) {
   }
   return (
     <div className="artifact-preview-empty" data-testid="office-no-pages">
-      <p>后端暂未返回该 Office 文件的逐页渲染图。</p>
+      <p>后端暂未返回该 Office 文件的预览内容。</p>
       <DownloadButton file={file} />
     </div>
   );
