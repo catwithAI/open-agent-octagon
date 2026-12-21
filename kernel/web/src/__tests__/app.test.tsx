@@ -1169,7 +1169,22 @@ describe('Octagon 执行内核控制台', () => {
               '<context_snapshot key="runtime-context/platform_capabilities" title="平台能力">caps</context_snapshot>',
           },
           { step_id: 3, source: 'user', message: '请整理数据' },
-          { step_id: 4, source: 'assistant', message: '已完成整理。' },
+          {
+            step_id: 4,
+            source: 'agent',
+            message: '',
+            tool_calls: [
+              {
+                tool_call_id: 'call_bash_01',
+                function_name: 'Bash',
+                arguments: { command: 'ls -la', description: '读取输入材料' },
+              },
+            ],
+            observation: {
+              results: [{ source_call_id: 'call_bash_01', content: 'brief.md' }],
+            },
+          },
+          { step_id: 5, source: 'assistant', message: '已完成整理。' },
         ],
       }),
       '/api/runs/run_ba1/attempts/att_ba1/events': ok([]),
@@ -1204,6 +1219,11 @@ describe('Octagon 执行内核控制台', () => {
     expect(group).toHaveTextContent('系统上下文快照 (2 项 · 可用工具、平台能力 · 13 字符 · 约 4 tokens)');
     expect(group).not.toHaveAttribute('open');
     expect(screen.getByText('请整理数据')).toBeInTheDocument();
+    const bashTool = document.getElementById('call_bash_01');
+    expect(bashTool).not.toBeNull();
+    expect(bashTool).toHaveTextContent('读取输入材料 · Bash');
+    expect(bashTool).not.toHaveTextContent('未知工具');
+    expect(bashTool).toHaveTextContent(/约 \d+ tokens/);
     expect(screen.getByText('已完成整理。')).toBeInTheDocument();
 
     // Switch to Wire tab

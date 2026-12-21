@@ -319,14 +319,30 @@ function itemsFromSteps(steps: AtifStep[]): TraceItem[] {
     calls.forEach((call, callIndex) => {
       const fn = asRecord(call.function);
       const callId = firstString(call.id, call.tool_call_id, call.call_id);
-      const name = firstString(fn?.name, call.name, call.tool_name, call.tool, '未知工具');
-      const displayName = firstString(call.display_name, call.displayName);
       const args = fn?.arguments ?? call.arguments ?? call.input ?? call.parameters;
+      const argsRecord = asRecord(args);
+      const name = firstString(
+        fn?.name,
+        call.function_name,
+        call.name,
+        call.tool_name,
+        call.tool,
+      );
+      const displayName = firstString(
+        call.display_name,
+        call.displayName,
+        argsRecord?.description,
+      );
       const matched =
         (callId
           ? results.find(
               (result) =>
-                firstString(result.tool_call_id, result.call_id, result.id) === callId,
+                firstString(
+                  result.tool_call_id,
+                  result.source_call_id,
+                  result.call_id,
+                  result.id,
+                ) === callId,
             )
           : undefined) ?? results[callIndex];
       const error = isErrorResult(matched);
@@ -838,57 +854,6 @@ function aggregateEvents(events: AttemptEvent[]): TraceItem[] {
 // Presentation
 // ---------------------------------------------------------------------------
 
-function ToolCard({ item }: { item: ToolItem }) {
-  const argsText = safeStringify(item.args);
-  const error = item.status === 'error';
-  const running = item.status === 'running';
-  return (
-    <details
-      className={`rd-tool${error ? ' is-error' : ''}${running ? ' is-running' : ''}`}
-      open={item.openByDefault || error}
-      id={item.callId || undefined}
-    >
-      <summary>
-        <div className="rd-tool-left">
-          <span
-            className={`rd-tool-state ${error ? 'is-err' : running ? 'is-run' : 'is-ok'}`}
-            aria-hidden="true"
-          >
-            {error ? '✕' : running ? '◌' : '✓'}
-          </span>
-          <span className="rd-tool-title">
-            {item.displayName ? `${item.displayName} · ` : '工具调用 · '}
-            <span className="mono" style={{ fontWeight: 500 }}>
-              {item.name || '未知工具'}
-            </span>
-          </span>
-          {argSummary(item.args) ? (
-            <span className="rd-tool-arg-inline">{argSummary(item.args)}</span>
-          ) : null}
-        </div>
-        <div className="rd-tool-right">
-          {item.duration ? <span className="mono">{item.duration}</span> : null}
-          {item.at ? <span className="mono">{item.at}</span> : null}
-        </div>
-      </summary>
-      <div className="rd-tool-body">
-        <div className="rd-tool-pane">
-          <span className="rd-tool-pane-label">调用参数</span>
-          <pre className="rd-pre">{argsText || '（无参数）'}</pre>
-        </div>
-        <div className="rd-tool-pane">
-          <span className="rd-tool-pane-label">
-            {error ? '错误详情' : running ? '实时输出流' : '返回结果'}
-          </span>
-          <pre className={`rd-pre${error ? ' is-err' : ''}`}>
-            {item.result || (running ? '等待工具返回…' : '（无返回结果）')}
-          </pre>
-        </div>
-      </div>
-    </details>
-  );
-}
-
 function estimateTokens(text: string): number {
   if (!text) return 0;
   let cjk = 0;
@@ -907,15 +872,89 @@ function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(cjk * 0.7 + nonCjk * 0.25));
 }
 
+function ToolCard({ item }: { item: ToolItem }) {
+  const argsText = safeStringify(item.args);
+  const argsTokens = estimateTokens(argsText);
+  const resultTokens = estimateTokens(item.result);
+  const totalTokens = argsTokens + resultTokens;
+  const error = item.status === 'error';
+  const running = item.status === 'running';
+  return (
+    <details
+      className={`rd-tool${error ? ' is-error' : ''}${running ? ' is-running' : ''}`}
+      open={item.openByDefault || error}
+      id={item.callId || undefined}
+    >
+      <summary>
+        <div className="rd-tool-left">
+          <span
+            className={`rd-tool-state ${error ? 'is-err' : running ? 'is-run' : 'is-ok'}`}
+            aria-hidden="true"
+          >
+            {error ? '✕' : running ? '◌' : '✓'}
+          </span>
+          <span className="rd-tool-title">
+            {item.displayName ? `${item.displayName}${item.name ? ' · ' : ''}` : item.name ? '工具调用 · ' : '工具调用'}
+            {item.name ? (
+              <span className="mono" style={{ fontWeight: 500 }}>
+                {item.name}
+              </span>
+            ) : null}
+          </span>
+          {argSummary(item.args) ? (
+            <span className="rd-tool-arg-inline">{argSummary(item.args)}</span>
+          ) : null}
+        </div>
+        <div className="rd-tool-right">
+          {totalTokens > 0 ? (
+            <span className="mono">约 {totalTokens.toLocaleString()} tokens</span>
+          ) : null}
+          {item.duration ? <span className="mono">{item.duration}</span> : null}
+          {item.at ? <span className="mono">{item.at}</span> : null}
+        </div>
+      </summary>
+      <div className="rd-tool-body">
+        <div className="rd-tool-pane">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <span className="rd-tool-pane-label">调用参数</span>
+            {argsTokens > 0 ? (
+              <span className="xs muted mono">约 {argsTokens.toLocaleString()} tokens</span>
+            ) : null}
+          </div>
+          <pre className="rd-pre">{argsText || '（无参数）'}</pre>
+        </div>
+        <div className="rd-tool-pane">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <span className="rd-tool-pane-label">
+              {error ? '错误详情' : running ? '实时输出流' : '返回结果'}
+            </span>
+            {resultTokens > 0 ? (
+              <span className="xs muted mono">约 {resultTokens.toLocaleString()} tokens</span>
+            ) : null}
+          </div>
+          <pre className={`rd-pre${error ? ' is-err' : ''}`}>
+            {item.result || (running ? '等待工具返回…' : '（无返回结果）')}
+          </pre>
+        </div>
+      </div>
+    </details>
+  );
+}
+
 function TraceItemView({ item }: { item: TraceItem }) {
   if (item.kind === 'prompt') {
+    const tokens = estimateTokens(item.text);
     return (
       <div className="rd-prompt">
         <div className="rd-prompt-head">
           <span className="rd-role" style={{ color: 'var(--ac)' }}>
             任务输入 (Prompt)
           </span>
-          {item.at ? <span className="small muted mono">{item.at}</span> : null}
+          <span className="small muted mono">
+            {tokens > 0 ? `约 ${tokens.toLocaleString()} tokens` : ''}
+            {tokens > 0 && item.at ? ' · ' : ''}
+            {item.at}
+          </span>
         </div>
         <p className="rd-prompt-text">{item.text}</p>
       </div>
@@ -924,6 +963,7 @@ function TraceItemView({ item }: { item: TraceItem }) {
 
   if (item.kind === 'thinking') {
     const summary = item.text.replace(/\s+/g, ' ').slice(0, 70);
+    const tokens = estimateTokens(item.text);
     return (
       <details className="rd-thinking">
         <summary>
@@ -931,7 +971,11 @@ function TraceItemView({ item }: { item: TraceItem }) {
             <span aria-hidden="true">💭</span>
             <span className="truncate">思考过程{summary ? ` · ${summary}` : ''}</span>
           </span>
-          <span className="small muted mono">{item.at ? `${item.at} · ` : ''}点击展开</span>
+          <span className="small muted mono">
+            {tokens > 0 ? `约 ${tokens.toLocaleString()} tokens · ` : ''}
+            {item.at ? `${item.at} · ` : ''}
+            点击展开
+          </span>
         </summary>
         <div className="rd-thinking-body">{item.text}</div>
       </details>
@@ -939,11 +983,16 @@ function TraceItemView({ item }: { item: TraceItem }) {
   }
 
   if (item.kind === 'assistant') {
+    const tokens = estimateTokens(item.text);
     return (
       <article className="rd-assistant">
         <div className="rd-assistant-head">
           <span className="rd-role">助手输出</span>
-          {item.at ? <span className="small muted mono">{item.at}</span> : null}
+          <span className="small muted mono">
+            {tokens > 0 ? `约 ${tokens.toLocaleString()} tokens` : ''}
+            {tokens > 0 && item.at ? ' · ' : ''}
+            {item.at}
+          </span>
         </div>
         <div className="rd-prose">{item.text}</div>
       </article>
