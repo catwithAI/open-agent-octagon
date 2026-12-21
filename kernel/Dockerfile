@@ -26,11 +26,12 @@ ENV PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1
 
-# 运行时系统依赖，保持最小：
+# 运行时系统依赖：
 # - git：部分 env / agent 工作区需要；
-# - curl：容器健康检查用。
+# - curl：容器健康检查用；
+# - libreoffice-impress + poppler-utils + fonts-noto-cjk：PPTX 高保真渲染预览。
 RUN apt-get update && apt-get install --no-install-recommends -y \
-        git curl \
+        git curl libreoffice-impress poppler-utils fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

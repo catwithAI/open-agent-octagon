@@ -1431,9 +1431,14 @@ def _ensure_presentation_render(attempt_dir: Path, source: Path) -> bool:
     soffice = _find_soffice()
     if soffice is None:
         return False
+    fitz_mod: Any = None
     try:
-        import fitz  # PyMuPDF：pdf→png（评分链路已依赖）
+        import fitz as _fitz  # PyMuPDF：pdf→png（评分链路已依赖）
+        fitz_mod = _fitz
     except ImportError:
+        pass
+    pdftoppm = shutil.which("pdftoppm") if fitz_mod is None else None
+    if fitz_mod is None and not pdftoppm:
         return False
 
     with _preview_render_lock:
@@ -1460,12 +1465,31 @@ def _ensure_presentation_render(attempt_dir: Path, source: Path) -> bool:
                 staging = tmp / "out"
                 staging.mkdir()
                 pages: list[str] = []
-                with fitz.open(pdf) as doc:
-                    for index, page in enumerate(doc):
-                        if index >= _TRUSTED_PREVIEW_MAX_PAGES:
-                            break
+                if fitz_mod is not None:
+                    with fitz_mod.open(pdf) as doc:
+                        for index, page in enumerate(doc):
+                            if index >= _TRUSTED_PREVIEW_MAX_PAGES:
+                                break
+                            name = f"page_{index + 1:04d}.png"
+                            page.get_pixmap(dpi=_PREVIEW_RENDER_DPI).save(staging / name)
+                            pages.append(name)
+                elif pdftoppm:
+                    prefix = tmp / "ppm_page"
+                    subprocess.run(
+                        [
+                            pdftoppm, "-png",
+                            "-r", str(_PREVIEW_RENDER_DPI),
+                            "-f", "1",
+                            "-l", str(_TRUSTED_PREVIEW_MAX_PAGES),
+                            str(pdf), str(prefix),
+                        ],
+                        check=True, capture_output=True,
+                        timeout=_PREVIEW_RENDER_TIMEOUT_S,
+                    )
+                    rendered = sorted(tmp.glob("ppm_page-*.png"))
+                    for index, png in enumerate(rendered[:_TRUSTED_PREVIEW_MAX_PAGES]):
                         name = f"page_{index + 1:04d}.png"
-                        page.get_pixmap(dpi=_PREVIEW_RENDER_DPI).save(staging / name)
+                        shutil.move(str(png), str(staging / name))
                         pages.append(name)
                 if not pages:
                     return False

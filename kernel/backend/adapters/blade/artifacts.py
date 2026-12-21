@@ -381,6 +381,21 @@ async def recover_workspace_artifacts(
         if truncated:
             break
 
+    # BFS 兜底阶段可能成功拉回了优先阶段未命中的路径（例如 2702+ 远端绝对路径
+    # 前缀差异导致定向下载 miss，但 list_dir + download 成功落地）。把这部分
+    # 已落地文件从 priority_missing 晋升到 priority_downloaded，避免成功回收被
+    # artifact_recovery_failed 误判为基础设施故障。
+    if priority_missing:
+        downloaded_set = set(downloaded)
+        still_missing: list[str] = []
+        for rel in priority_missing:
+            if rel in downloaded_set:
+                if rel not in priority_downloaded:
+                    priority_downloaded.append(rel)
+            else:
+                still_missing.append(rel)
+        priority_missing = still_missing
+
     result: dict[str, Any] = {
         "downloaded": downloaded,
         "skipped_existing": skipped_existing,
