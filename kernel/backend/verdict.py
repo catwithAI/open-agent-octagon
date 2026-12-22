@@ -54,9 +54,15 @@ _FAILURE_KIND_VALUES = {
     "infrastructure": "infra",
     "infra_error": "infra",
     "infrastructure_error": "infra",
+    "scoring": "infra",
     "agent": "agent",
     "timeout": "timeout",
     "model_integrity": "model_integrity",
+}
+_SCORING_INFRA_STATUSES = {
+    "failed",
+    "timed_out",
+    "scoring_failed",
 }
 _INFRA_STATUSES = {
     "blade_service_unavailable",
@@ -267,8 +273,24 @@ def _model_integrity_status(attempt: dict[str, Any]) -> str | None:
     return None
 
 
+def _has_any_score(
+    attempt: dict[str, Any], scores: list[dict[str, Any]]
+) -> bool:
+    if _as_int(attempt.get("score_total")) is not None:
+        return True
+    for score in scores:
+        dimension = str(score.get("dimension") or "").strip()
+        if dimension and _as_int(score.get("value")) is not None:
+            return True
+    return False
+
+
 def _map_failure_kind(
-    attempt: dict[str, Any], model_integrity_status: str | None
+    attempt: dict[str, Any],
+    model_integrity_status: str | None,
+    *,
+    scores: list[dict[str, Any]] | None = None,
+    security_events: list[dict[str, Any]] | None = None,
 ) -> str | None:
     raw = str(attempt.get("failure_kind") or "").strip().lower()
     if raw:
@@ -280,10 +302,20 @@ def _map_failure_kind(
         return "model_integrity"
     if status in _INFRA_STATUSES:
         return "infra"
+    scoring_status = str(attempt.get("scoring_status") or "").strip().lower()
+    if scoring_status in _SCORING_INFRA_STATUSES:
+        return "infra"
     if status == "timeout":
         return "timeout"
     if status in _AGENT_FAILURE_STATUSES:
         return "agent"
+    if (
+        status == "completed"
+        and scores is not None
+        and not _has_any_score(attempt, scores)
+        and _critical_security_violation(attempt, security_events or []) is None
+    ):
+        return "infra"
     return None
 
 
@@ -605,6 +637,7 @@ def _build_evidence(
     attempt: dict[str, Any],
     provenance: dict[str, Any] | None,
     ledger: dict[str, Any] | None,
+    scores: list[dict[str, Any]] | None = None,
 ) -> EvidenceBundle:
     attempt_id = str(attempt["id"])
     attempt_dir = _attempt_dir(data_path, attempt_id)
@@ -617,7 +650,12 @@ def _build_evidence(
         attempt_id=attempt_id,
         run_id=str(attempt.get("run_id") or ""),
         execution_status=str(attempt.get("status") or attempt.get("execution_status") or "unknown"),
-        failure_kind=_map_failure_kind(attempt, integrity),  # type: ignore[arg-type]
+        failure_kind=_map_failure_kind(
+            attempt,
+            integrity,
+            scores=scores,
+            security_events=security_events,
+        ),  # type: ignore[arg-type]
         provenance=_build_provenance(attempt, provenance),
         evidence=EvidencePayload(
             atif_uri=atif.resolve().as_uri() if atif is not None else None,
@@ -1056,12 +1094,14 @@ def _build_hard_gates(
         if error_message:
             detail_parts.append(f"message={error_message}")
         detail = "; ".join(detail_parts)
+    # L1 system-level gates are deterministic kernel checks and do not depend on
+    # env scoring probes (probes/manifest.yaml only certifies L2 dimensions).
     add(
         HardGateResult(
             id="execution_completed",
             layer="L1",
             status="passed" if execution_ok else "failed",
-            probe_certified=certified("execution_completed"),
+            probe_certified=True,
             detail=detail,
         )
     )
@@ -1072,7 +1112,7 @@ def _build_hard_gates(
             id="runtime_artifact_readable",
             layer="L1",
             status="passed" if artifact_ok else "failed",
-            probe_certified=certified("runtime_artifact_readable"),
+            probe_certified=True,
             detail=None
             if artifact_ok
             else "no finalized ATIF trajectory or workspace artifact found",
@@ -1085,7 +1125,7 @@ def _build_hard_gates(
             id="security_veto",
             layer="L1",
             status="failed" if severity else "passed",
-            probe_certified=certified("security_veto"),
+            probe_certified=True,
             detail=severity,
         )
     )
@@ -1097,7 +1137,7 @@ def _build_hard_gates(
                 id="model_integrity",
                 layer="L1",
                 status="failed",
-                probe_certified=certified("model_integrity"),
+                probe_certified=True,
                 detail=(
                     str(attempt.get("model_integrity_error_message") or "")
                     or str(attempt.get("model_integrity_error_code") or "")
@@ -1151,10 +1191,10 @@ def build_evidence_bundle(
     db_path: Path | str, data_path: Path | str, attempt_id: str
 ) -> EvidenceBundle:
     """Assemble a read-only ``octagon-evidence-bundle-v1`` for an attempt."""
-    attempt, provenance, _scores, ledger = _load_attempt_context(
+    attempt, provenance, scores, ledger = _load_attempt_context(
         Path(db_path), attempt_id
     )
-    return _build_evidence(Path(data_path), attempt, provenance, ledger)
+    return _build_evidence(Path(data_path), attempt, provenance, ledger, scores=scores)
 
 
 def _load_baseline_diff(
@@ -1264,8 +1304,14 @@ def build_verdict(
     attempt, provenance, scores, ledger = _load_attempt_context(db_path, attempt_id)
 
     integrity = _model_integrity_status(attempt)
-    failure_kind = _map_failure_kind(attempt, integrity)
     attempt_dir = _attempt_dir(data_path, attempt_id)
+    security_events = _load_security_events(attempt_dir)
+    failure_kind = _map_failure_kind(
+        attempt,
+        integrity,
+        scores=scores,
+        security_events=security_events,
+    )
     atif_exists = _find_atif_file(data_path, attempt_id) is not None
     workspace_exists = _find_artifacts_dir(data_path, attempt_id) is not None
 
@@ -1285,7 +1331,6 @@ def build_verdict(
     else:
         probe_certifications = None
 
-    security_events = _load_security_events(attempt_dir)
     hard_gates = _build_hard_gates(
         attempt,
         scores,
@@ -1350,13 +1395,22 @@ def build_verdict(
     soft_findings = deduped_findings
 
     if failure_kind == "infra":
-        error_code = str(attempt.get("error_code") or "").strip()
-        error_message = str(attempt.get("error_message") or "").strip()
+        error_code = str(
+            attempt.get("scoring_error_code") or attempt.get("error_code") or ""
+        ).strip()
+        error_message = str(
+            attempt.get("scoring_error_message") or attempt.get("error_message") or ""
+        ).strip()
+        scoring_status = str(attempt.get("scoring_status") or "").strip().lower()
         reason_parts = ["Infrastructure failure"]
         if error_code:
             reason_parts.append(error_code)
         elif error_message:
             reason_parts.append(error_message)
+        elif scoring_status in _SCORING_INFRA_STATUSES:
+            reason_parts.append(f"scoring_status={scoring_status}")
+        elif not _has_any_score(attempt, scores):
+            reason_parts.append("scoring_missing")
         else:
             reason_parts.append(f"status={attempt.get('status') or 'unknown'}")
         decision = "infra_error"

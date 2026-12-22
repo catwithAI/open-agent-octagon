@@ -373,7 +373,12 @@ def test_verdict_probe_certification_falls_back_false_without_probes_dir(
     )
     gate = next(g for g in verdict.hard_gates if g.id == "custom_dim")
     assert gate.probe_certified is False
-    assert all(g.probe_certified is False for g in verdict.hard_gates)
+    assert all(
+        g.probe_certified is False for g in verdict.hard_gates if g.layer == "L2"
+    )
+    assert all(
+        g.probe_certified is True for g in verdict.hard_gates if g.layer == "L1"
+    )
 
 
 def test_verdict_probe_certification_is_cached_by_manifest(

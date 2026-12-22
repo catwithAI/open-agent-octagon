@@ -26,6 +26,7 @@ test-kernel:
 test-services:
 	cd release-gate && uv run --with pytest pytest -q
 	cd skill-studio && uv run --with pytest pytest -q
+	cd evals && uv run --extra dev pytest -q
 	cd octagon-go && go test ./...
 
 test-all: test-kernel test-services
