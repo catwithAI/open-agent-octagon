@@ -1,0 +1,2045 @@
+<!doctype html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<style data-towery-tags>towery-view{display:block}
+:root{--tw-dim:color-mix(in srgb,currentColor 62%,transparent);--tw-faint:color-mix(in srgb,currentColor 45%,transparent);--tw-line:color-mix(in srgb,currentColor 18%,transparent);--tw-bg:transparent;--tw-side:color-mix(in srgb,currentColor 5%,transparent);--tw-hover:color-mix(in srgb,currentColor 7%,transparent);--tw-acc:#2f6fdb;--tw-amber:#b7791f;--tw-amber-bg:color-mix(in srgb,#d69e2e 20%,transparent)}
+.tw-view,.tw-card{font-size:var(--towery-font-size,14px);line-height:1.45;color:inherit}
+.tw-view{margin:12px 0}
+.tw-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:6px}
+.tw-title{font-weight:600}
+.tw-meta{display:inline-flex;flex-wrap:wrap;gap:0 10px}
+.tw-meta,.tw-note,.tw-time,.tw-dim,.tw-rmeta,.tw-cmeta,.tw-ghead{color:var(--tw-dim);font-size:.86em}
+.tw-rmeta .tw-time,.tw-cmeta .tw-time,.tw-table .tw-time{font-size:1em}
+.tw-note{margin:6px 0}
+.tw-error{color:var(--tw-dim);font-size:.86em}
+p.tw-error{margin:6px 0}
+.tw-none{color:var(--tw-faint)}
+.tw-id{margin-left:6px;font:.78em ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--tw-faint)}
+.tw-forme{color:var(--tw-amber)}
+[data-towery-open]{cursor:pointer}
+[data-towery-open]:focus-visible,.tw-more:focus-visible,th[data-towery-sort]:focus-visible{outline:2px solid var(--towery-accent,var(--tw-acc));outline-offset:1px}
+.tw-scroll{overflow-x:auto;border-top:1px solid var(--tw-line)}
+.tw-table{width:100%;border-collapse:collapse;text-align:left}
+.tw-table th,.tw-table td{padding:6px 10px;border-bottom:1px solid var(--tw-line);vertical-align:top;max-width:320px}
+.tw-table th{font-weight:400;font-size:.86em;color:var(--tw-dim);white-space:nowrap}
+th[data-towery-sort]{cursor:pointer;user-select:none}
+th[data-towery-sort]:hover,th[aria-sort]{color:inherit}
+.tw-sort{margin-left:3px}
+tr[data-towery-open]:hover,.tw-row:hover{background:var(--tw-hover)}
+.tw-group td{background:var(--tw-side);padding:4px 10px}
+.tw-ghead b{font-weight:600;color:inherit}
+.tw-gsec>.tw-ghead{display:block;padding:6px 4px 2px}
+.tw-rtitle{font-weight:500}
+.tw-list{border-top:1px solid var(--tw-line)}
+.tw-row{display:block;padding:8px 4px;border-bottom:1px solid var(--tw-line)}
+.tw-rmeta,.tw-cmeta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-top:2px}
+.tw-board{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px}
+.tw-col{flex:0 0 240px;min-width:0;padding:8px;border-radius:10px;background:var(--tw-side)}
+.tw-col>.tw-ghead{display:block;padding:0 2px 2px}
+.tw-bcard{display:block;margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--tw-bg);box-shadow:inset 0 0 0 1px var(--tw-line)}
+.tw-bcard:hover{box-shadow:inset 0 0 0 1px var(--tw-faint)}
+.tw-status{display:inline-block;padding:0 6px;border:1px solid var(--tw-line);border-radius:999px;font-size:.8em;line-height:1.5;color:var(--tw-dim);white-space:nowrap;vertical-align:baseline}
+.tw-status[data-status=open],.tw-status[data-status=in_progress]{color:var(--towery-accent,var(--tw-acc));border-color:currentColor}
+.tw-status[data-status=waiting],.tw-status[data-status=in_review]{color:var(--tw-amber);border-color:currentColor}
+.tw-owner{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.tw-av{display:inline-grid;place-items:center;width:1.5em;height:1.5em;border-radius:50%;border:1px solid var(--tw-line);background:var(--tw-side);font-size:.72em;color:var(--tw-dim)}
+.tw-gone{color:var(--tw-faint)}
+.tw-req{white-space:nowrap;color:var(--tw-dim)}
+.tw-req[data-req=mine]{padding:0 4px;border-radius:4px;color:var(--tw-amber);background:var(--tw-amber-bg)}
+.tw-ref{color:var(--towery-accent,var(--tw-acc))}
+.tw-ref:hover{text-decoration:underline}
+.tw-json{font:.86em ui-monospace,SFMono-Regular,Menlo,monospace}
+.tw-card{display:inline-flex;flex-direction:column;gap:2px;max-width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid var(--tw-line);border-radius:10px;background:var(--tw-bg);text-decoration:none;vertical-align:top}
+.tw-card:hover{border-color:var(--towery-accent,var(--tw-acc))}
+.tw-ctitle{font-weight:600}
+.tw-progress{display:flex;align-items:center;gap:8px}
+.tw-bar{flex:0 0 80px;height:6px;border-radius:3px;background:var(--tw-line);overflow:hidden}
+.tw-bar>span{display:block;height:100%;background:var(--towery-accent,var(--tw-acc))}
+.tw-more{margin-top:8px;padding:4px 10px;border:1px solid var(--tw-line);border-radius:6px;background:none;font:inherit;font-size:.86em;color:var(--towery-accent,var(--tw-acc));cursor:pointer}
+.tw-more:hover{background:var(--tw-hover)}</style>
+<script>(function () {
+  'use strict';
+  if (window.towery) return;
+  var HOST = "";
+  var V = 1;
+  var host = window.parent;
+  var online = !!HOST && host && host !== window;
+  var nextId = 1, nextSub = 1, pending = {}, subs = {};
+  var nativeOpen = window.open;
+
+  function ToweryError(code, message) {
+    var e = new Error(message);
+    Object.setPrototypeOf(e, ToweryError.prototype);
+    e.name = 'ToweryError';
+    e.code = code;
+    return e;
+  }
+  ToweryError.prototype = Object.create(Error.prototype, { constructor: { value: ToweryError } });
+
+  function post(m) {
+    if (!online) return true;
+    try { host.postMessage(m, HOST); return true; } catch (e) { return false; }
+  }
+  function event(kind, extra) {
+    var m = { towery: 'doc-event', v: V, kind: kind };
+    for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) m[k] = extra[k];
+    post(m);
+  }
+  function call(op, args) {
+    return new Promise(function (resolve, reject) {
+      if (!online) { reject(ToweryError('OFFLINE', 'This is a downloaded copy; towery.' + op + ' needs the platform.')); return; }
+      var id = nextId++;
+      pending[id] = { resolve: resolve, reject: reject };
+      if (!post({ towery: 'doc', v: V, id: id, op: op, args: args })) {
+        delete pending[id];
+        reject(ToweryError('unavailable', 'towery.' + op + ': what you passed cannot be sent to the platform.'));
+      }
+    });
+  }
+  window.addEventListener('message', function (e) {
+    if (!online || e.source !== host || e.origin !== HOST) return;
+    var d = e.data;
+    if (!d || d.towery !== 'doc') return;
+    if (d.op === 'tag') {
+      var tt = tags[d.sub];
+      if (tt && typeof d.html === 'string') tt.el.innerHTML = d.html;
+      return;
+    }
+    if (d.op === 'data') {
+      var s = subs[d.sub];
+      if (s) { try { s(d.result); } catch (err) { setTimeout(function () { throw err; }, 0); } }
+      return;
+    }
+    var p = pending[d.id];
+    if (!p) return;
+    delete pending[d.id];
+    if (d.ok) p.resolve(d.result);
+    else p.reject(ToweryError(d.error && d.error.code || 'unavailable', d.error && d.error.message || 'Towery could not do this just now.'));
+  });
+
+  // Data errors come back as a result; a wrong query (QUERY_INVALID) is the author's mistake and throws.
+  function asResult(e) {
+    if (e && e.code === 'QUERY_INVALID') throw e;
+    var code = e && e.code === 'OFFLINE' ? 'offline' : e && /^[a-z_]+$/.test(e.code) ? e.code : 'unavailable';
+    return { status: 'error', code: code, message: e && e.message || 'unavailable' };
+  }
+  function subscribe(target, callback) {
+    if (typeof callback !== 'function') throw ToweryError('QUERY_INVALID', 'towery.subscribe(target, callback): callback must be a function.');
+    var sub = nextSub++;
+    var live = true;
+    subs[sub] = function (r) { if (live) callback(r); };
+    call('subscribe', { sub: sub, target: target }).then(function (r) { if (r) subs[sub](r); }, function (e) {
+      var r;
+      try { r = asResult(e); } catch (err) { live = false; delete subs[sub]; setTimeout(function () { throw err; }, 0); return; }
+      subs[sub](r);
+    });
+    return function () {
+      if (!live) return;
+      live = false;
+      delete subs[sub];
+      call('unsubscribe', { sub: sub }).catch(function () {});
+    };
+  }
+  function get(target) { return call('get', { target: target }).then(function (r) { return r; }, asResult); }
+  function opened(op) { return function (ref) { return call(op, { ref: String(ref) }).then(function () { return { opened: true }; }); }; }
+  function sendId() {
+    try { return window.crypto.randomUUID(); } catch (e) {}
+    var a = new Uint8Array(16);
+    window.crypto.getRandomValues(a);
+    a[6] = (a[6] & 15) | 64; a[8] = (a[8] & 63) | 128;
+    var h = Array.prototype.map.call(a, function (b) { return (b + 256).toString(16).slice(1); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+  function send(items) { return call('send', { send: sendId(), items: items }); }
+  // Same reading as shared docStale (the platform holds an item back on the same test): null = unchanged.
+  var RESHOW = 'Show the new version and let the person choose again.';
+  function stale(seen, request) {
+    if (!seen || typeof seen !== 'object' || !request || typeof request !== 'object' || !request.seen || !Array.isArray(request.checks)) {
+      throw ToweryError('QUERY_INVALID', 'towery.stale(seen, request): pass the seen you kept when the person chose, and the request from the latest data.');
+    }
+    var revision = request.seen.revision;
+    if (seen.revision !== revision) return { why: 'revision', records: [], message: 'The request changed after the page showed it (revision ' + seen.revision + ' \u2192 ' + revision + '). ' + RESHOW };
+    var records = seen.records || {}, changed = [];
+    for (var i = 0; i < request.checks.length; i++) {
+      var c = request.checks[i], v = records[c.record];
+      if (!(typeof v === 'number' && v <= c.version && v >= Math.min(c.contentVersion, c.version))) changed.push(c);
+    }
+    if (!changed.length) return null;
+    var f = changed[0], was = records[f.record];
+    var message = typeof was === 'number' ? f.record + ' changed after the page showed it (version ' + was + ' \u2192 ' + f.version + '). ' + RESHOW : f.record + ' was not in what the page showed. ' + RESHOW;
+    return { why: 'content', records: changed.map(function (x) { return x.record; }), message: message };
+  }
+  // The first thing in a value that JSON cannot hold, or nothing (the same check the platform makes).
+  function notJson(v, seen) {
+    var t = typeof v;
+    if (v === null || t === 'string' || t === 'boolean') return '';
+    if (t === 'number') return isFinite(v) ? '' : String(v);
+    if (t === 'undefined') return 'undefined';
+    if (t === 'function') return 'a function';
+    if (t !== 'object') return 'a ' + t;
+    if (seen.indexOf(v) >= 0) return 'a cycle';
+    var proto = Object.getPrototypeOf(v);
+    if (!Array.isArray(v) && proto !== Object.prototype && proto !== null) return 'a ' + (v.constructor && v.constructor.name || 'object that is not plain');
+    seen.push(v);
+    var keys = Object.keys(v);
+    for (var i = 0; i < keys.length; i++) { var p = notJson(v[keys[i]], seen); if (p) return p; }
+    seen.pop();
+    return '';
+  }
+  var storage = Object.freeze({
+    get: function (key) { return call('storage', { op: 'get', key: key }); },
+    set: function (key, value) {
+      var bad = notJson(value, []);
+      if (bad) return Promise.reject(ToweryError('STORAGE_VALUE', 'storage.set(' + JSON.stringify(String(key)) + '): value is not JSON (it holds ' + bad + '). Fix: store plain objects, arrays, strings, numbers, booleans or null.'));
+      return call('storage', { op: 'set', key: key, value: value }).then(function () {});
+    },
+    remove: function (key) { return call('storage', { op: 'remove', key: key }).then(function () {}); }
+  });
+
+  // ---- links ----
+  var LINK = /^(https?:|mailto:)/i;
+  function openLink(url) {
+    if (!LINK.test(url)) { try { console.warn('towery: links open only http, https and mailto addresses.'); } catch (e) {} return; }
+    if (!online) { try { nativeOpen.call(window, url, '_blank', 'noopener,noreferrer'); } catch (e) {} return; }
+    call('link', { url: url }).catch(function (e) {
+      try { console.warn(e && e.code === 'NO_GESTURE' ? 'towery: ' + url + ' was not opened: links open only from a click or a key press.' : 'towery: ' + (e && e.message)); } catch (err) {}
+    });
+  }
+  function onLink(e) {
+    if (e.defaultPrevented) return;
+    if (e.type === 'auxclick' && e.button !== 1) return;
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    var raw = a.getAttribute('href') || '';
+    if (raw.charAt(0) === '#') return;
+    e.preventDefault();
+    openLink(a.href);
+  }
+  document.addEventListener('click', onLink, false);
+  document.addEventListener('auxclick', onLink, false);
+  try {
+    Object.defineProperty(window, 'open', { configurable: false, writable: false, value: function (url) {
+      if (url !== undefined && url !== null && String(url) !== '') openLink(new URL(String(url), document.baseURI).href);
+      return null;
+    } });
+  } catch (e) {}
+
+  // ---- platform tags: <towery-ref>, <towery-view> ----
+  // The web page fetches and draws each tag; the runtime finds them, puts the HTML in, and handles open, more and sort clicks.
+  var TAG_ROWS = 50;
+  var TAG_CSS = "towery-view{display:block}\n:root{--tw-dim:color-mix(in srgb,currentColor 62%,transparent);--tw-faint:color-mix(in srgb,currentColor 45%,transparent);--tw-line:color-mix(in srgb,currentColor 18%,transparent);--tw-bg:transparent;--tw-side:color-mix(in srgb,currentColor 5%,transparent);--tw-hover:color-mix(in srgb,currentColor 7%,transparent);--tw-acc:#2f6fdb;--tw-amber:#b7791f;--tw-amber-bg:color-mix(in srgb,#d69e2e 20%,transparent)}\n.tw-view,.tw-card{font-size:var(--towery-font-size,14px);line-height:1.45;color:inherit}\n.tw-view{margin:12px 0}\n.tw-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:6px}\n.tw-title{font-weight:600}\n.tw-meta{display:inline-flex;flex-wrap:wrap;gap:0 10px}\n.tw-meta,.tw-note,.tw-time,.tw-dim,.tw-rmeta,.tw-cmeta,.tw-ghead{color:var(--tw-dim);font-size:.86em}\n.tw-rmeta .tw-time,.tw-cmeta .tw-time,.tw-table .tw-time{font-size:1em}\n.tw-note{margin:6px 0}\n.tw-error{color:var(--tw-dim);font-size:.86em}\np.tw-error{margin:6px 0}\n.tw-none{color:var(--tw-faint)}\n.tw-id{margin-left:6px;font:.78em ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--tw-faint)}\n.tw-forme{color:var(--tw-amber)}\n[data-towery-open]{cursor:pointer}\n[data-towery-open]:focus-visible,.tw-more:focus-visible,th[data-towery-sort]:focus-visible{outline:2px solid var(--towery-accent,var(--tw-acc));outline-offset:1px}\n.tw-scroll{overflow-x:auto;border-top:1px solid var(--tw-line)}\n.tw-table{width:100%;border-collapse:collapse;text-align:left}\n.tw-table th,.tw-table td{padding:6px 10px;border-bottom:1px solid var(--tw-line);vertical-align:top;max-width:320px}\n.tw-table th{font-weight:400;font-size:.86em;color:var(--tw-dim);white-space:nowrap}\nth[data-towery-sort]{cursor:pointer;user-select:none}\nth[data-towery-sort]:hover,th[aria-sort]{color:inherit}\n.tw-sort{margin-left:3px}\ntr[data-towery-open]:hover,.tw-row:hover{background:var(--tw-hover)}\n.tw-group td{background:var(--tw-side);padding:4px 10px}\n.tw-ghead b{font-weight:600;color:inherit}\n.tw-gsec>.tw-ghead{display:block;padding:6px 4px 2px}\n.tw-rtitle{font-weight:500}\n.tw-list{border-top:1px solid var(--tw-line)}\n.tw-row{display:block;padding:8px 4px;border-bottom:1px solid var(--tw-line)}\n.tw-rmeta,.tw-cmeta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-top:2px}\n.tw-board{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px}\n.tw-col{flex:0 0 240px;min-width:0;padding:8px;border-radius:10px;background:var(--tw-side)}\n.tw-col>.tw-ghead{display:block;padding:0 2px 2px}\n.tw-bcard{display:block;margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--tw-bg);box-shadow:inset 0 0 0 1px var(--tw-line)}\n.tw-bcard:hover{box-shadow:inset 0 0 0 1px var(--tw-faint)}\n.tw-status{display:inline-block;padding:0 6px;border:1px solid var(--tw-line);border-radius:999px;font-size:.8em;line-height:1.5;color:var(--tw-dim);white-space:nowrap;vertical-align:baseline}\n.tw-status[data-status=open],.tw-status[data-status=in_progress]{color:var(--towery-accent,var(--tw-acc));border-color:currentColor}\n.tw-status[data-status=waiting],.tw-status[data-status=in_review]{color:var(--tw-amber);border-color:currentColor}\n.tw-owner{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}\n.tw-av{display:inline-grid;place-items:center;width:1.5em;height:1.5em;border-radius:50%;border:1px solid var(--tw-line);background:var(--tw-side);font-size:.72em;color:var(--tw-dim)}\n.tw-gone{color:var(--tw-faint)}\n.tw-req{white-space:nowrap;color:var(--tw-dim)}\n.tw-req[data-req=mine]{padding:0 4px;border-radius:4px;color:var(--tw-amber);background:var(--tw-amber-bg)}\n.tw-ref{color:var(--towery-accent,var(--tw-acc))}\n.tw-ref:hover{text-decoration:underline}\n.tw-json{font:.86em ui-monospace,SFMono-Regular,Menlo,monospace}\n.tw-card{display:inline-flex;flex-direction:column;gap:2px;max-width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid var(--tw-line);border-radius:10px;background:var(--tw-bg);text-decoration:none;vertical-align:top}\n.tw-card:hover{border-color:var(--towery-accent,var(--tw-acc))}\n.tw-ctitle{font-weight:600}\n.tw-progress{display:flex;align-items:center;gap:8px}\n.tw-bar{flex:0 0 80px;height:6px;border-radius:3px;background:var(--tw-line);overflow:hidden}\n.tw-bar>span{display:block;height:100%;background:var(--towery-accent,var(--tw-acc))}\n.tw-more{margin-top:8px;padding:4px 10px;border:1px solid var(--tw-line);border-radius:6px;background:none;font:inherit;font-size:.86em;color:var(--towery-accent,var(--tw-acc));cursor:pointer}\n.tw-more:hover{background:var(--tw-hover)}";
+  var TAG_MARKS = '[data-towery-open],[data-towery-more],[data-towery-sort]';
+  var A_OPEN = 'data-towery-open', A_MORE = 'data-towery-more', A_SORT = 'data-towery-sort';
+  var tags = {};
+  function warn(t) { try { console.warn('towery: ' + t); } catch (e) {} }
+  function isTag(el) { var n = el && el.localName; return n === 'towery-ref' || n === 'towery-view'; }
+  function insideTag(el) { for (var p = el.parentElement; p; p = p.parentElement) if (isTag(p)) return true; return false; }
+  function tagSub(el) {
+    for (var p = el; p; p = p.parentElement) {
+      if (!isTag(p)) continue;
+      for (var k in tags) if (Object.prototype.hasOwnProperty.call(tags, k) && tags[k].el === p) return tags[k].sub;
+    }
+    return null;
+  }
+  // Same reading as the publish check (hub doc-tags.ts): exactly one direct-child <script>, its type trimmed and lowercased; ref and field trimmed.
+  function readView(el) {
+    var s = null, scripts = 0;
+    for (var c0 = el.firstElementChild; c0; c0 = c0.nextElementSibling) if (c0.localName === 'script') { scripts++; s = c0; }
+    var id = el.getAttribute('id') ? ' id="' + el.getAttribute('id') + '"' : '';
+    if (scripts !== 1 || String(s.getAttribute('type') || '').trim().toLowerCase() !== 'application/json') {
+      warn('<towery-view' + id + '> expects one <script type="application/json"> holding the view; it was left as written.');
+      return null;
+    }
+    var c;
+    try { c = JSON.parse(s.textContent || ''); } catch (e) { warn('<towery-view' + id + '>: JSON.parse says: ' + e.message); return null; }
+    if (!c || typeof c !== 'object' || Array.isArray(c)) { warn('<towery-view' + id + '> must hold a JSON object.'); return null; }
+    return c;
+  }
+  function drawTag(sub) {
+    var t = tags[sub];
+    var n = ++t.n;
+    var state = {};
+    if (t.state.rows) state.rows = t.state.rows;
+    if (t.state.sort) state.sort = t.state.sort;
+    call('tag', { sub: sub, tag: t.tag, state: state }).then(function (r) {
+      if (t.n === n && r && typeof r.html === 'string') t.el.innerHTML = r.html;
+    }, function (e) { warn(e && e.message || 'a tag could not be shown.'); });
+  }
+  function firstOrder(tag) {
+    var o = tag.kind === 'view' && tag.config.view && tag.config.view.order;
+    return o && o[0] && !o[0].on ? o[0] : null;
+  }
+  function onTagAct(e) {
+    if (e.defaultPrevented) return;
+    var el = e.target;
+    if (el && el.nodeType !== 1) el = el.parentElement;
+    if (!el || !el.closest) return;
+    var m = el.closest(TAG_MARKS);
+    var sub = m && tagSub(m);
+    if (!sub) return;
+    if (e.type === 'keydown' && (e.key !== 'Enter' || !m.hasAttribute(A_OPEN))) return;
+    e.preventDefault();
+    if (e.type === 'auxclick') return;
+    var t = tags[sub];
+    if (m.hasAttribute(A_OPEN)) {
+      call('open', { ref: m.getAttribute(A_OPEN) }).catch(function (err) { warn(err && err.message || 'could not open this.'); });
+      return;
+    }
+    if (m.hasAttribute(A_MORE)) {
+      t.state.rows = (t.state.rows || TAG_ROWS) + TAG_ROWS;
+      drawTag(sub);
+      return;
+    }
+    var path = m.getAttribute(A_SORT);
+    var cur = t.state.sort || firstOrder(t.tag);
+    t.state.sort = cur && cur.path === path && !cur.desc ? { path: path, desc: true } : { path: path };
+    delete t.state.rows;
+    drawTag(sub);
+  }
+  function findTags() {
+    var found = document.querySelectorAll('towery-ref, towery-view');
+    var any = false;
+    for (var i = 0; i < found.length; i++) {
+      var el = found[i], tag;
+      if (insideTag(el)) continue;
+      if (el.localName === 'towery-ref') {
+        tag = { kind: 'ref', ref: String(el.getAttribute('ref') || '').trim() };
+        if (el.hasAttribute('field')) tag.field = String(el.getAttribute('field')).trim();
+      } else {
+        var config = readView(el);
+        if (!config) continue;
+        tag = { kind: 'view', config: config };
+        if (el.getAttribute('id')) tag.id = el.getAttribute('id');
+      }
+      if (!any) {
+        any = true;
+        var st = document.createElement('style');
+        st.setAttribute('data-towery-tags', '');
+        st.textContent = TAG_CSS;
+        var head = document.head || document.documentElement;
+        head.insertBefore(st, head.firstChild);
+        // Capture phase, so a tag's own clicks never reach the link handler or an author's <a> around the tag.
+        document.addEventListener('click', onTagAct, true);
+        document.addEventListener('auxclick', onTagAct, true);
+        document.addEventListener('keydown', onTagAct, true);
+      }
+      var sub = nextSub++;
+      tags[sub] = { sub: sub, el: el, tag: tag, state: {}, n: 0 };
+      drawTag(sub);
+    }
+  }
+
+  // ---- errors and height ----
+  function report(t) { event('error', { message: String(t || 'script error').slice(0, 300) }); }
+  window.addEventListener('error', function (e) { report(e && (e.message || (e.error && e.error.message))); });
+  window.addEventListener('unhandledrejection', function (e) { report(e && e.reason && (e.reason.message || e.reason)); });
+  var last = -1;
+  function measure() {
+    var b = document.body;
+    if (!b) return;
+    var cs = window.getComputedStyle(b);
+    var h = Math.ceil(b.getBoundingClientRect().bottom + (window.scrollY || 0) + (parseFloat(cs.marginBottom) || 0));
+    if (Math.abs(h - last) < 2) return;
+    last = h;
+    event('size', { height: h });
+  }
+  function start() {
+    measure();
+    try { new ResizeObserver(measure).observe(document.body); } catch (e) { setInterval(measure, 500); }
+    window.addEventListener('load', measure);
+    event('ready', {});
+    if (online) findTags();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+
+  Object.defineProperty(window, 'ToweryError', { configurable: false, writable: false, value: ToweryError });
+  Object.defineProperty(window, 'towery', { configurable: false, writable: false, value: Object.freeze({
+    runtime: V,
+    subscribe: subscribe,
+    get: get,
+    open: opened('open'),
+    edit: opened('edit'),
+    discuss: opened('discuss'),
+    send: send,
+    stale: stale,
+    storage: storage
+  }) });
+})();
+(function () {
+  if (window.__toweryNote) return;
+  window.__toweryNote = true;
+  function docAnchorElements(root, anchor) {
+    if (!anchor)
+        return [root];
+    const doc = root.ownerDocument;
+    if (anchor.kind === 'name') {
+        const byId = doc.getElementById(anchor.name);
+        if (byId && (byId === root || root.contains(byId)))
+            return [byId];
+        const seen = {};
+        const heads = root.querySelectorAll('h1,h2,h3,h4,h5,h6');
+        for (let i = 0; i < heads.length; i++) {
+            const base = (heads[i].textContent || '').trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
+            let slug = base;
+            let n = seen['$' + base] || 0;
+            while (seen['$' + slug] !== undefined)
+                slug = base + '-' + ++n;
+            seen['$' + base] = n;
+            seen['$' + slug] = 0;
+            if (slug === anchor.name)
+                return [heads[i]];
+        }
+        return [];
+    }
+    if (anchor.kind === 'lines') {
+        const blocks = Array.prototype.slice.call(root.querySelectorAll('[data-sl]'));
+        const outer = blocks.filter((el) => !blocks.some((o) => o !== el && o.contains(el) && o.getAttribute('data-sl') === el.getAttribute('data-sl')));
+        const inRange = outer.filter((el) => {
+            const sl = Number(el.getAttribute('data-sl'));
+            return sl >= anchor.from && sl <= anchor.to && !outer.some((o) => o !== el && o.contains(el) && Number(o.getAttribute('data-sl')) >= anchor.from);
+        });
+        if (inRange.length)
+            return inRange;
+        let best;
+        let bestLine = -1;
+        for (const el of outer) {
+            const sl = Number(el.getAttribute('data-sl'));
+            if (sl <= anchor.from && sl > bestLine) {
+                best = el;
+                bestLine = sl;
+            }
+        }
+        return best ? [best] : [];
+    }
+    let sel = anchor.selector;
+    if (root !== doc.body && /^body(?![\w-])/u.test(sel))
+        sel = ':scope' + sel.slice(4);
+    try {
+        return Array.prototype.slice.call(root.querySelectorAll(sel));
+    }
+    catch {
+        return [];
+    }
+}
+  function docTextRange(el, frag, opts = {}) {
+    const doc = el.ownerDocument;
+    // Lower case one code unit at a time and keep a unit whose lower case is longer (`İ`), so offsets in `hay` stay those of `chars` (261221)
+    const fold = (s) => {
+        let out = '';
+        for (let i = 0; i < s.length; i++) {
+            const low = s[i].toLowerCase();
+            out += low.length === 1 ? low : s[i];
+        }
+        return out;
+    };
+    const squeeze = (s) => fold((s || '').replace(/\s+/g, ''));
+    const chars = [];
+    let hay = '';
+    const walker = doc.createTreeWalker(el, 4);
+    // Whether an element is drawn: not `display: none` or hidden, not inside a closed `<details>` (its summary aside); per element, kept
+    const memo = new Map();
+    const view = doc.defaultView;
+    const shown = (e) => {
+        if (!e || e === doc.documentElement)
+            return true;
+        const kept = memo.get(e);
+        if (kept !== undefined)
+            return kept;
+        const cs = view ? view.getComputedStyle(e) : null;
+        const up = e.parentElement;
+        const folded = !!up && up.tagName === 'DETAILS' && !up.open && e.tagName !== 'SUMMARY';
+        const v = !(cs && (cs.display === 'none' || cs.visibility === 'hidden')) && !e.hidden && !folded && shown(up);
+        memo.set(e, v);
+        return v;
+    };
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const p = n.parentElement;
+        if (p && /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName))
+            continue;
+        if (!shown(p))
+            continue;
+        if (opts.skip && p?.closest(opts.skip))
+            continue;
+        const v = fold(n.nodeValue || '');
+        for (let i = 0; i < v.length; i++) {
+            if (/\s/.test(v[i]))
+                continue;
+            chars.push([n, i]);
+            hay += v[i];
+        }
+    }
+    const start = squeeze(frag.start);
+    const end = squeeze(frag.end);
+    const prefix = squeeze(frag.prefix);
+    const suffix = squeeze(frag.suffix);
+    if (!start)
+        return null;
+    let best = -1;
+    let bestEnd = -1;
+    let bestScore = -1;
+    for (let at = hay.indexOf(start); at >= 0; at = hay.indexOf(start, at + 1)) {
+        let stop = at + start.length;
+        if (end) {
+            const e = hay.indexOf(end, stop);
+            if (e < 0)
+                break;
+            stop = e + end.length;
+        }
+        let score = 0;
+        while (score < prefix.length && at - score - 1 >= 0 && prefix[prefix.length - score - 1] === hay[at - score - 1])
+            score++;
+        let tail = 0;
+        while (tail < suffix.length && stop + tail < hay.length && suffix[tail] === hay[stop + tail])
+            tail++;
+        score += tail;
+        if (score > bestScore) {
+            best = at;
+            bestEnd = stop;
+            bestScore = score;
+        }
+    }
+    if (best < 0)
+        return null;
+    const r = doc.createRange();
+    r.setStart(chars[best][0], chars[best][1]);
+    r.setEnd(chars[bestEnd - 1][0], chars[bestEnd - 1][1] + 1);
+    return r;
+}
+  function openDetailsAround(el) {
+    for (let e = el; e; e = e.parentElement)
+        if (e.tagName === 'DETAILS' && !e.open)
+            e.open = true;
+}
+  function docElementHidden(el) {
+    const doc = el.ownerDocument;
+    const view = doc.defaultView;
+    for (let e = el; e && e !== doc.documentElement; e = e.parentElement) {
+        const cs = view ? view.getComputedStyle(e) : null;
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden'))
+            return true;
+        if (e.hidden)
+            return true;
+        const up = e.parentElement;
+        if (up && up.tagName === 'DETAILS' && !up.open && e.tagName !== 'SUMMARY')
+            return true;
+    }
+    return false;
+}
+  function docBadgeLayout(items, w, bh, free) {
+    const out = new Array(items.length);
+    const order = items.map((_, i) => i).sort((a, b) => items[a].r.top - items[b].r.top || items[a].r.left - items[b].r.left);
+    const placed = [];
+    const clamp = (x, bw) => Math.max(8, Math.min(x, w - bw - 8));
+    for (const i of order) {
+        const it = items[i];
+        const { r, bw } = it;
+        const mates = placed.filter((p) => p.group === it.group);
+        const last = mates[mates.length - 1];
+        let left = 0;
+        let top = 0;
+        let side;
+        // Touching an asked element (its outline stands 2px out) or a badge already placed
+        const clash = (x, y) => items.some((o) => x < o.r.right + 3 && x + bw + 3 > o.r.left && y < o.r.bottom + 3 && y + bh + 3 > o.r.top) ||
+            placed.some((p) => x < p.right + 4 && x + bw + 4 > p.left && y < p.bottom + 4 && y + bh + 4 > p.top);
+        const rightLeft = it.anchorRight + 8;
+        if (last?.side === 'right' || (!last && !it.blocked && rightLeft + bw <= w - 8)) {
+            side = 'right';
+            if (last) {
+                left = last.right + 4;
+                top = last.top;
+                if (left + bw > w - 8) {
+                    left = mates[0].left;
+                    top = last.bottom + 4;
+                }
+            }
+            else {
+                left = rightLeft;
+                top = r.height <= 40 ? r.top + (r.height - bh) / 2 : r.top;
+            }
+            // In the margin there is nothing to cover: move down past whatever it meets
+            for (let n = 0; n < 60 && clash(left, top); n++) {
+                const o = placed.find((p) => left < p.right + 4 && left + bw + 4 > p.left && top < p.bottom + 4 && top + bh + 4 > p.top);
+                const t = items.find((q) => left < q.r.right + 3 && left + bw + 3 > q.r.left && top < q.r.bottom + 3 && top + bh + 3 > q.r.top);
+                top = Math.max(o ? o.bottom + 5 : top, t ? t.r.bottom + 4 : top);
+            }
+        }
+        else {
+            side = 'above';
+            const aligned = clamp(r.width < bw ? r.left : r.right - bw, bw);
+            const other = clamp(r.width < bw ? r.right - bw : r.left, bw);
+            const above = r.top < bh + 10 ? r.bottom + 6 : r.top - bh - 6;
+            const below = r.bottom + 6;
+            // Over the page: the first spot beside the element that touches no asked element, badge or text (`free`), moving further
+            // up and down a step at a time; if none, the plain spot above
+            const spots = [];
+            if (last)
+                spots.push([last.left - bw - 4, last.top], [last.left, last.top - bh - 4]);
+            // At most one step further out (a gap of 32px; towery-neon caps the drift near 48px so the badge still reads as this element's)
+            for (let k = 0; k < 2; k++) {
+                const up = above - k * (bh + 4);
+                const down = below + k * (bh + 4);
+                spots.push([aligned, up], [other, up], [aligned, down], [other, down]);
+            }
+            spots.push([r.left - bw - 8, r.height <= 40 ? r.top + (r.height - bh) / 2 : r.top]);
+            const ok = spots.find(([x, y]) => x >= 8 && x + bw <= w - 8 && y >= 0 && !clash(x, y) && (!free || free(x, y, bw)));
+            [left, top] = ok ?? spots[0];
+            if (!ok && last && left < 8)
+                [left, top] = [aligned, last.top - bh - 4];
+        }
+        placed.push({ left, top, right: left + bw, bottom: top + bh, group: it.group, side });
+        out[i] = { left, top };
+    }
+    return out;
+}
+  function docLineEnd(target, top, bottom) {
+    const r = target.getBoundingClientRect();
+    const start = 'nodeType' in target ? target : target.commonAncestorContainer;
+    let el = start.nodeType === 1 ? start : start.parentElement;
+    if (!el)
+        return r.right;
+    const view = el.ownerDocument.defaultView;
+    const inline = (e) => {
+        const d = view ? view.getComputedStyle(e).display : 'block';
+        return d.indexOf('inline') === 0 || d === 'contents';
+    };
+    if ('nodeType' in target && !inline(target))
+        return r.right;
+    while (el.parentElement && inline(el))
+        el = el.parentElement;
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(el);
+    const rects = range.getClientRects();
+    let end = r.right;
+    for (let i = 0; i < rects.length; i++) {
+        const x = rects[i];
+        if (x.width > 0 && x.bottom > top + 1 && x.top < bottom - 1 && x.right > end)
+            end = x.right;
+    }
+    return end;
+}
+  function docContentBoxes(root, skip) {
+    const doc = root.ownerDocument;
+    const out = [];
+    const add = (rs) => {
+        for (let i = 0; i < rs.length; i++)
+            if (rs[i].width > 0 && rs[i].height > 0)
+                out.push({ left: rs[i].left, top: rs[i].top, right: rs[i].right, bottom: rs[i].bottom });
+    };
+    const walker = doc.createTreeWalker(root, 4);
+    const range = doc.createRange();
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const p = n.parentElement;
+        if (!p || !/\S/.test(n.nodeValue || '') || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName) || (skip && skip(p)))
+            continue;
+        range.selectNodeContents(n);
+        add(range.getClientRects());
+    }
+    const things = root.querySelectorAll('img,svg,canvas,video,picture,iframe,button,input,select,textarea');
+    for (let i = 0; i < things.length; i++)
+        if (!(skip && skip(things[i])))
+            add(things[i].getClientRects());
+    return out;
+}
+  var TAG = 'towery-note', host = window.parent, timer = null, MAX = 4000, CTX = 32;
+  var BLOCK = /^(P|LI|PRE|BLOCKQUOTE|TABLE|FIGURE|DL|H[1-6])$/, HEAD = /^H[1-6]$/, IDOK = /^[A-Za-z][\w-]{0,63}$/, NAME = /^[a-zA-Z][a-zA-Z0-9-]{0,31}$/;
+  function send(m) { m.towery = TAG; try { host.postMessage(m, '*'); } catch (e) {} }
+  function sy() { return window.pageYOffset || (document.documentElement && document.documentElement.scrollTop) || 0; }
+  function current() {
+    var sel = document.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    var quote = sel.toString();
+    if (!quote || !quote.trim()) return null;
+    var r = sel.getRangeAt(0), rs = r.getClientRects ? r.getClientRects() : [];
+    var x = rs.length ? rs[rs.length - 1] : (r.getBoundingClientRect ? r.getBoundingClientRect() : null);
+    var c = { quote: quote.slice(0, MAX), rect: x ? { left: x.left, top: x.top, width: x.width, height: x.height } : { left: 0, top: 0, width: 0, height: 0 } };
+    try { place(r, c); } catch (e) {}
+    try { var w = whereOf(startNode(r), null); if (w) c.where = w; } catch (e) {}
+    return c;
+  }
+  function startNode(r) { var n = r.startContainer; return n.nodeType === 3 || !n.childNodes.length ? n : (n.childNodes[r.startOffset] || n); }
+  function up(n) { return n && n.nodeType === 1 ? n : n ? n.parentElement : null; }
+  function inBody(e) { return e && e !== document.body && e !== document.documentElement; }
+  function clean(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
+  // The outermost counted block holding a node (the same rule as the web's note-place.ts)
+  function blockOf(n) { var out = null, e = up(n); for (; inBody(e); e = e.parentElement) if (BLOCK.test(e.tagName)) out = e; return out; }
+  // The nearest heading above a block, and which counted block it is under that heading
+  function headingOf(block) {
+    var w = document.createTreeWalker(document.body, 1), e, heading = '', count = 0;
+    while ((e = w.nextNode())) {
+      if (!BLOCK.test(e.tagName) || blockOf(e) !== e) continue;
+      if (HEAD.test(e.tagName)) { if (e === block) return { heading: e.textContent }; heading = e.textContent; count = 0; continue; }
+      count++;
+      if (e === block) return clean(heading) ? { heading: heading, n: count } : { n: count };
+    }
+    return {};
+  }
+  // A CSS selector for an element: from the nearest ancestor with a simple, unique id, otherwise from body; null when too long
+  function pathOf(el) {
+    var parts = [], e = el, k, s, same;
+    while (inBody(e) && e.nodeType === 1) {
+      if (e.id && IDOK.test(e.id) && document.getElementById(e.id) === e) { parts.unshift('#' + e.id); return capped(parts); }
+      if (!NAME.test(e.localName || '')) return null;
+      k = 1; s = e; while ((s = s.previousElementSibling)) if (s.localName === e.localName) k++;
+      same = k > 1; s = e; while (!same && (s = s.nextElementSibling)) if (s.localName === e.localName) same = true;
+      parts.unshift(same ? e.localName + ':nth-of-type(' + k + ')' : e.localName);
+      e = e.parentElement;
+    }
+    if (e !== document.body) return null;
+    parts.unshift('body');
+    return capped(parts);
+  }
+  function capped(parts) { var p = parts.join(' > '); return p.length <= 300 && parts.length <= 41 ? p : null; }
+  // A chart's, table's or image's name: its figure caption, table caption, aria-label, alt, title or SVG title
+  function labelOf(el) {
+    var fig = el.closest ? el.closest('figure') : null, cap = fig ? fig.querySelector('figcaption') : null, t = cap ? cap.textContent : '';
+    if (!clean(t) && el.tagName === 'TABLE' && el.caption) t = el.caption.textContent;
+    if (!clean(t) && el.getAttribute) t = el.getAttribute('aria-label') || el.getAttribute('alt') || el.getAttribute('title') || '';
+    if (!clean(t) && el.querySelector) { var x = el.querySelector('title, img[alt], [aria-label]'); if (x) t = x.tagName === 'IMG' ? x.getAttribute('alt') : x.getAttribute('aria-label') || x.textContent; }
+    return clean(t).slice(0, 120);
+  }
+  // Where a selection (its first node) or a picked element sits
+  function whereOf(node, picked) {
+    var target = picked || up(node), b = blockOf(picked || node), w = {}, h, p, label;
+    if (!target || !inBody(target)) return null;
+    p = pathOf(b && !picked ? b : target);
+    if (p) w.path = p;
+    if (b) { h = headingOf(b); if (clean(h.heading)) w.heading = clean(h.heading).slice(0, 120); if (h.n) w.n = h.n; }
+    label = picked ? labelOf(picked) : b && /^(FIGURE|TABLE)$/.test(b.tagName) ? labelOf(b) : '';
+    if (label) w.figure = label;
+    return w;
+  }
+  // The page text with whitespace skipped (scripts and styles left out), and where each character came from
+  // Text the reader can see (261126): what is hidden or folded away is skipped, so a find lands on a passage that can be shown
+  function text() {
+    var w = document.createTreeWalker(document.body, 4), chars = [], hay = '', n, v, i, lastP = null, lastHidden = false;
+    while ((n = w.nextNode())) {
+      var p = n.parentElement;
+      if (p && /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName)) continue;
+      if (p !== lastP) { lastP = p; lastHidden = !!p && docElementHidden(p); }
+      if (lastHidden) continue;
+      v = n.nodeValue || '';
+      for (i = 0; i < v.length; i++) { if (/\s/.test(v[i])) continue; chars.push([n, i]); hay += v[i]; }
+    }
+    return { hay: hay, chars: chars };
+  }
+  // Where the selection sits (261119): the text before and after it and which occurrence of the same text it is
+  function place(r, c) {
+    if (!document.body) return;
+    var t = text(), a = -1, b = -1, k, n, i, last = null, hit = false;
+    for (k = 0; k < t.chars.length; k++) {
+      n = t.chars[k][0]; i = t.chars[k][1];
+      if (n !== last) { last = n; hit = r.intersectsNode(n); }
+      if (!hit) continue;
+      if (n === r.startContainer && i < r.startOffset) continue;
+      if (n === r.endContainer && i >= r.endOffset) continue;
+      if (a < 0) a = k;
+      b = k + 1;
+    }
+    if (a < 0) return;
+    var s = t.hay.slice(a, b), nth = 0, at;
+    for (at = t.hay.indexOf(s); at >= 0 && at < a; at = t.hay.indexOf(s, at + 1)) nth++;
+    c.prefix = t.hay.slice(Math.max(0, a - CTX), a);
+    c.suffix = t.hay.slice(b, b + CTX);
+    c.nth = nth;
+  }
+  function withPlace(m, c) { if (typeof c.nth === 'number') { m.prefix = c.prefix; m.suffix = c.suffix; m.nth = c.nth; } if (c.where) m.where = c.where; return m; }
+  function report() {
+    var c = current();
+    send(c ? withPlace({ type: 'select', quote: c.quote, rect: c.rect, sy: sy() }, c) : { type: 'clear' });
+    drawFab(c);
+  }
+  function soon(ms) { if (timer) clearTimeout(timer); timer = setTimeout(function () { timer = null; report(); }, ms); }
+  document.addEventListener('selectionchange', function () { soon(250); });
+  document.addEventListener('mouseup', function () { soon(0); }, true);
+  document.addEventListener('touchend', function () { soon(300); }, true);
+  document.addEventListener('keyup', function (e) { if (e.key === 'Shift') soon(0); }, true);
+  // The page scrolled: the outside keeps its comment card on the passage. What is drawn in here moves by itself; only an inner
+  // scroll box (not the page) needs drawing again
+  window.addEventListener('scroll', function (e) {
+    var t = e.target;
+    if (t === document || t === window || t === document.documentElement || t === document.body) { send({ type: 'scrolled', y: sy() }); return; }
+    if (marks.length) reportMarks();
+    if (places.length) reportPlaces();
+    if (fabEl) drawFab(current());
+    if (outlineEl && hoverEl) drawOutline(hoverEl);
+    if (held) drawHeld();
+  }, true);
+  window.addEventListener('resize', function () { if (held) drawHeld(); });
+  window.addEventListener('message', function (e) {
+    if (e.source !== host) return;
+    var d = e.data;
+    if (!d || d.towery !== TAG) return;
+    if (d.type === 'ask') {
+      var c = current();
+      send(c ? withPlace({ type: 'selection', quote: c.quote, rect: c.rect, sy: sy() }, c) : { type: 'selection' });
+    } else if (d.type === 'clear') {
+      var s = document.getSelection();
+      if (s) s.removeAllRanges();
+    } else if (d.type === 'find' && typeof d.needle === 'string' && typeof d.path === 'string') {
+      // A passage in a folded block (261126): open it first
+      try { var pe = document.querySelector(d.path.slice(0, 300)); if (pe) openDetailsAround(pe); } catch (x) {}
+      var at = locate(text(), d.needle.slice(0, MAX), d.path.slice(0, 300), false, ctxOf(d));
+      if (at) show(at.r);
+      send({ type: 'found', ok: !!at });
+    } else if (d.type === 'find' && typeof d.needle === 'string') {
+      var ok = find(d.needle.slice(0, MAX), ctxOf(d));
+      if (!ok && unfold(d.needle.slice(0, MAX))) ok = find(d.needle.slice(0, MAX), ctxOf(d));
+      send({ type: 'found', ok: ok });
+    } else if (d.type === 'findRef' && d.place && typeof d.place === 'object') {
+      var rp = refPlace(d.place);
+      send(rp ? findRef(rp) : { type: 'refFound', state: 'missing' });
+    } else if (d.type === 'marks' && Array.isArray(d.items)) {
+      setMarks(d.items.slice(0, 200));
+    } else if (d.type === 'places' && Array.isArray(d.items)) {
+      setPlaces(d.items.slice(0, 50));
+    } else if (d.type === 'findPlace' && typeof d.id === 'string') {
+      var pl = placeEl(d.id);
+      if (pl) { if (pl.scrollIntoView) pl.scrollIntoView({ block: 'center', behavior: 'smooth' }); flashEl(pl); }
+      send({ type: 'placeFound', ok: !!pl });
+    } else if (d.type === 'images') {
+      zoom = d.on === true;
+      if (!zoom) unzoom();
+    } else if (d.type === 'pick') {
+      picking = d.on === true; hoverEl = null; drag = null; drawDrag(null);
+      if (picking) unzoom();
+      if (picking) { stack = []; hold(null); }
+      if (d.kinds && typeof d.kinds === 'object') { KINDS = {}; for (var kk in d.kinds) if (typeof d.kinds[kk] === 'string') KINDS[kk] = d.kinds[kk].slice(0, 20); }
+      if (Array.isArray(d.q) && typeof d.q[0] === 'string' && typeof d.q[1] === 'string') Q = [d.q[0].slice(0, 2), d.q[1].slice(0, 2)];
+      style();
+      try { document.documentElement.classList.toggle('towery-picking', picking); } catch (e) {}
+      drawOutline(null);
+      drawFab(picking ? null : current());
+      if (picking) drawMarks([]); else if (marks.length) reportMarks();
+    } else if (d.type === 'widen' && held && !picking) {
+      var wo = held.region ? held.el : outer(held.el);
+      if (wo) { stack.push(held); hold(wo, null); reportPick(held.el, null, true); }
+    } else if (d.type === 'narrow' && held && stack.length && !picking) {
+      var back = stack.pop();
+      hold(back.el, back.region);
+      reportPick(held.el, held.region, true);
+    } else if (d.type === 'unhold') {
+      stack = []; hold(null);
+    } else if (d.type === 'scroll' && typeof d.dy === 'number' && isFinite(d.dy)) {
+      // A wheel over the comment card drawn outside, on top of this page (261121): the page scrolls as if the card were not there
+      window.scrollBy(0, Math.max(-4000, Math.min(4000, d.dy)));
+    } else if (d.type === 'ui') {
+      ui.add = typeof d.add === 'string' ? d.add.slice(0, 40) : '';
+      ui.one = typeof d.one === 'string' ? d.one.slice(0, 60) : '';
+      ui.many = typeof d.many === 'string' ? d.many.slice(0, 60) : '';
+      ui.fab = d.fab === true; ui.narrow = d.narrow === true; ui.marks = d.marks !== false;
+      drawFab(current());
+      if (marks.length) reportMarks();
+    }
+  });
+  function ctxOf(d) { return typeof d.prefix === 'string' && typeof d.suffix === 'string' && typeof d.nth === 'number' ? { prefix: d.prefix.slice(0, CTX * 2), suffix: d.suffix.slice(0, CTX * 2), nth: d.nth } : null; }
+  // The quote inside the block a path names (261120): the hit must start inside that block; a picked block with no text is the block itself.
+  // With the selection's place (261123), the occurrence it picks on the whole page when that one is in the block: a word repeated
+  // within one paragraph lands on the one selected, not the block's first
+  function locate(t, needle, path, whole, ctx) {
+    var el = null, s = -1, e = -1, k, at, r;
+    try { el = document.querySelector(path); } catch (x) { el = null; }
+    if (!el || !inBody(el)) return null;
+    for (k = 0; k < t.chars.length; k++) if (el.contains(t.chars[k][0])) { if (s < 0) s = k; e = k + 1; }
+    if (whole || s < 0) {
+      if (!whole && s < 0 && needle) return null;
+      r = document.createRange(); r.selectNodeContents(el); return { r: r, el: el };
+    }
+    at = needle && ctx ? pick(t.hay, needle, ctx) : -1;
+    if (at < s || at >= e) at = needle ? t.hay.indexOf(needle, s) : -1;
+    if (at < 0 || at >= e) return null;
+    r = document.createRange(); r.setStart(t.chars[at][0], t.chars[at][1]); r.setEnd(t.chars[at + needle.length - 1][0], t.chars[at + needle.length - 1][1] + 1);
+    return { r: r, el: null };
+  }
+  // The unsent comments on this page (261120): highlighted, and where each starts reported to the outside
+  var marks = [], markTimer = null;
+  function setMarks(items) {
+    var t = document.body ? text() : null, out = [], i, m, hit, at;
+    for (i = 0; t && i < items.length; i++) {
+      m = items[i];
+      if (!m || typeof m.id !== 'string' || typeof m.needle !== 'string') continue;
+      hit = null;
+      if (typeof m.path === 'string') hit = locate(t, m.needle.slice(0, MAX), m.path.slice(0, 300), m.whole === true, ctxOf(m));
+      // Not in its block (a comment on another version, whose blocks moved): the passage anywhere on the page
+      if (!hit && m.needle && m.whole !== true) { at = pick(t.hay, m.needle.slice(0, MAX), ctxOf(m)); if (at >= 0) { hit = { r: document.createRange(), el: null }; hit.r.setStart(t.chars[at][0], t.chars[at][1]); hit.r.setEnd(t.chars[at + m.needle.length - 1][0], t.chars[at + m.needle.length - 1][1] + 1); } }
+      if (hit) out.push({ id: m.id.slice(0, 64), r: hit.r, el: hit.el, quiet: m.quiet === true, lit: m.lit === true });
+    }
+    marks = out;
+    try {
+      if (window.CSS && CSS.highlights && typeof Highlight === 'function') {
+        style();
+        var rs = [];
+        for (i = 0; i < marks.length; i++) if (!marks[i].quiet || marks[i].lit) rs.push(marks[i].r);
+        if (rs.length) CSS.highlights.set('towery-draft', new Highlight(rs[0])); else CSS.highlights.delete('towery-draft');
+        for (i = 1; i < rs.length; i++) CSS.highlights.get('towery-draft').add(rs[i]);
+      }
+    } catch (e) {}
+    reportMarks();
+  }
+  function reportMarks() {
+    var items = [], drawn = [], i, b, rs;
+    for (i = 0; i < marks.length; i++) {
+      rs = marks[i].el || !marks[i].r.getClientRects ? null : marks[i].r.getClientRects();
+      b = marks[i].el ? marks[i].el.getBoundingClientRect() : rs && rs.length ? rs[0] : marks[i].r.getBoundingClientRect ? marks[i].r.getBoundingClientRect() : null;
+      items.push({ id: marks[i].id, top: b ? b.top : 0, height: b ? b.height : 0 });
+      if (!marks[i].quiet) drawn.push(items[items.length - 1]);
+    }
+    drawMarks(drawn);
+    send({ type: 'marked', items: items, sy: sy() });
+  }
+  function marksSoon() { if (markTimer || (!marks.length && !fabEl && !places.length)) return; markTimer = setTimeout(function () { markTimer = null; if (marks.length) reportMarks(); if (places.length) reportPlaces(); if (fabEl) drawFab(current()); }, 50); }
+  window.addEventListener('resize', marksSoon);
+  // The page's own layout changed with no resize (261130): a folded block opened or closed, pictures loaded further up. The
+  // passages moved, so report where they are now; otherwise the cards outside stay where the passages used to be
+  document.addEventListener('toggle', marksSoon, true);
+  try {
+    if (window.ResizeObserver) {
+      var reflow = new ResizeObserver(function () { marksSoon(); });
+      var watch = function () { if (document.body) reflow.observe(document.body); };
+      if (document.body) watch(); else document.addEventListener('DOMContentLoaded', watch);
+    }
+  } catch (e) {}
+  // What is drawn in the page (261121): a closed shadow root, so the page's styles and scripts do not reach it
+  var ui = { add: '', one: '', many: '', fab: false, narrow: false, marks: true }, shadow = null, hostEl = null, fabEl = null, outlineEl = null, markEls = [];
+  var ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+  var ICON_SM = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+  function layer() {
+    if (shadow && hostEl.parentNode) return shadow;
+    if (!hostEl) {
+      hostEl = document.createElement('towery-notes');
+      hostEl.setAttribute('style', 'all:initial;position:absolute;left:0;top:0;width:0;height:0;overflow:visible;z-index:2147483647');
+      shadow = hostEl.attachShadow ? hostEl.attachShadow({ mode: 'closed' }) : hostEl;
+      var st = document.createElement('style');
+      st.textContent = ':host{all:initial}*{box-sizing:border-box}button{all:initial;box-sizing:border-box;position:absolute;display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;font:500 11px/1 -apple-system,"PingFang SC","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;width:max-content;-webkit-tap-highlight-color:transparent}' +
+        '.mark{border:1px solid #dcd3fb;background:#f3f0ff;color:#5b46b8;border-radius:999px;padding:0 4px;box-shadow:0 1px 2px rgba(0,0,0,.06)}.mark:hover{background:#6e56cf;border-color:#6e56cf;color:#fff}.mark.many{box-shadow:0 0 0 1px #fff,0 0 0 3px #dcd3fb}' +
+        '.fab{height:30px;padding:0 10px;gap:6px;border:1px solid #d4d4df;background:#fff;color:#2b2b33;border-radius:8px;font:400 13px/1 -apple-system,"PingFang SC","Segoe UI",sans-serif;box-shadow:0 4px 12px rgba(20,20,40,.12),0 1px 3px rgba(20,20,40,.08)}.fab:hover{background:#f4f4f6}' +
+        '.outline{position:absolute;pointer-events:none;border:2px solid #6e56cf;border-radius:6px}' +
+        '.tag{position:absolute;left:-2px;bottom:100%;margin-bottom:4px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px;border-radius:4px;background:#6e56cf;color:#fff;font:500 11px/18px -apple-system,"PingFang SC","Segoe UI",sans-serif}.tag.in{bottom:auto;top:2px;left:2px;margin:0}' +
+        '.area{position:absolute;pointer-events:none;border:2px solid #6e56cf;border-radius:2px;background:rgba(110,86,207,.14)}' +
+        '.ask{height:22px;padding:0 8px;border:1px solid #dcd3fb;background:#f3f0ff;color:#5b46b8;border-radius:6px;box-shadow:0 1px 3px rgba(20,20,40,.1)}.ask:hover{background:#6e56cf;border-color:#6e56cf;color:#fff}' +
+        '.ask.other{border-color:#d4d4df;background:#f6f6f8;color:#55556a}.ask.other:hover{background:#ececf1;border-color:#c4c4d0;color:#2b2b33}.ask.narrow{height:20px;padding:0 6px}' +
+        '.ring{position:absolute;pointer-events:none;border:1.5px solid rgba(110,86,207,.55);border-radius:6px}.ring.other{border:1.5px dashed #b8b8c8}.ring.hot{border:2px solid #6e56cf;background:rgba(110,86,207,.08)}.ring.other.hot{border:1.5px solid #8c8ca0;background:none}';
+      shadow.appendChild(st);
+    }
+    document.documentElement.appendChild(hostEl);
+    return shadow;
+  }
+  function drop(e) { if (e && e.parentNode) e.parentNode.removeChild(e); }
+  function base() { var b = hostEl.getBoundingClientRect(); return { left: b.left, top: b.top }; }
+  function box(e) { var b = e.getBoundingClientRect(); return { left: b.left, top: b.top, width: b.width, height: b.height }; }
+  function quiet(e) { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
+  // The numbered marks at the page's right edge, by the line each passage starts on; two within 22px share one mark with their count
+  function drawMarks(items) {
+    var i, g, groups = [], size = ui.narrow ? 20 : 24, right = ui.narrow ? 4 : 10, list = [];
+    for (i = 0; i < markEls.length; i++) drop(markEls[i]);
+    markEls = [];
+    // The comments show in a column beside the page (wide, 261121): only the highlight stays here
+    if (picking || !ui.marks || !items.length || !document.documentElement) return;
+    for (i = 0; i < items.length; i++) list.push({ id: items[i].id, n: i + 1, top: items[i].top, height: items[i].height });
+    list.sort(function (a, b) { return a.top - b.top; });
+    for (i = 0; i < list.length; i++) {
+      g = groups[groups.length - 1];
+      if (g && list[i].top - g.top < 22) g.items.push(list[i]); else groups.push({ items: [list[i]], top: list[i].top, height: list[i].height });
+    }
+    var L = layer(), at = base(), w = document.documentElement.clientWidth;
+    for (i = 0; i < groups.length; i++) (function (g) {
+      var ids = [], k, b = document.createElement('button'), count = g.items.length;
+      for (k = 0; k < count; k++) ids.push(g.items[k].id);
+      b.type = 'button';
+      b.className = count > 1 ? 'mark many' : 'mark';
+      b.innerHTML = ui.narrow ? ICON_SM : ICON;
+      if (ui.narrow) b.style.gap = '2px';
+      b.appendChild(document.createTextNode(String(count > 1 ? count : g.items[0].n)));
+      // No native tooltip: hovering shows the comments themselves (261121)
+      var label = count > 1 ? ui.many.replace('{n}', String(count)) : ui.one;
+      if (label) b.setAttribute('aria-label', label);
+      b.style.height = size + 'px'; b.style.minWidth = size + 'px';
+      b.style.top = (g.top + Math.max(0, (Math.min(g.height, 28) - size) / 2) - at.top) + 'px';
+      b.addEventListener('mousedown', quiet);
+      b.addEventListener('click', function (e) { quiet(e); send({ type: 'markClick', id: ids[0], ids: ids, rect: box(b), sy: sy() }); });
+      // A mouse over it, not a finger (phones have no hover): the outside shows a preview
+      function mouse(e) { return !ui.narrow && (!e.pointerType || e.pointerType === 'mouse'); }
+      b.addEventListener(window.PointerEvent ? 'pointerenter' : 'mouseenter', function (e) { if (mouse(e)) send({ type: 'markHover', ids: ids, rect: box(b), sy: sy() }); });
+      b.addEventListener(window.PointerEvent ? 'pointerleave' : 'mouseleave', function (e) { if (mouse(e)) send({ type: 'markHover' }); });
+      L.appendChild(b);
+      b.style.left = (w - right - Math.max(size, b.offsetWidth) - at.left) + 'px';
+      markEls.push(b);
+    })(groups[i]);
+  }
+  // The "Comment" button below the end of a selection (desktop); pressing it keeps the selection and answers 'add'
+  function drawFab(c) {
+    drop(fabEl); fabEl = null;
+    if (!c || !ui.fab || !ui.add || picking || !document.documentElement) return;
+    var L = layer(), at = base(), r = c.rect, w = document.documentElement.clientWidth, b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fab';
+    b.innerHTML = ICON;
+    b.appendChild(document.createTextNode(ui.add));
+    b.style.left = (Math.max(8, Math.min(r.left + r.width - 24, w - 120)) - at.left) + 'px';
+    b.style.top = (r.top + r.height + 8 - at.top) + 'px';
+    b.addEventListener('mousedown', function (e) {
+      quiet(e);
+      var now = current() || c;
+      send(withPlace({ type: 'add', quote: now.quote, rect: now.rect, sy: sy() }, now));
+      drawFab(null);
+    });
+    b.addEventListener('click', quiet);
+    L.appendChild(b);
+    fabEl = b;
+  }
+  // Picking: the outline around what the pointer is over, with what it is above it (261205)
+  function drawOutline(el) {
+    drop(outlineEl); outlineEl = null;
+    if (!el || !picking) return;
+    var L = layer(), at = base(), b = box(el), o = document.createElement('div'), h = hintOf(el), tag;
+    o.className = 'outline';
+    o.style.left = (b.left - 2 - at.left) + 'px'; o.style.top = (b.top - 2 - at.top) + 'px';
+    o.style.width = (b.width + 4) + 'px'; o.style.height = (b.height + 4) + 'px';
+    if (h) {
+      tag = document.createElement('div');
+      tag.className = b.top < 24 ? 'tag in' : 'tag';
+      tag.appendChild(document.createTextNode(h));
+      o.appendChild(tag);
+    }
+    L.appendChild(o);
+    outlineEl = o;
+  }
+  // What is picked stays outlined while its comment is written (261205): an element, or a region of a picture filled lightly
+  function place2(o, b, pad) {
+    var at = base();
+    o.style.left = (b.left - pad - at.left) + 'px'; o.style.top = (b.top - pad - at.top) + 'px';
+    o.style.width = (b.width + 2 * pad) + 'px'; o.style.height = (b.height + 2 * pad) + 'px';
+  }
+  function drawHeld() {
+    drop(heldEl); heldEl = null;
+    if (!held || !held.el || !held.el.isConnected) return;
+    var L = layer(), b = box(held.el), g = held.region, o = document.createElement('div');
+    if (g) b = { left: b.left + b.width * g.x / 100, top: b.top + b.height * g.y / 100, width: b.width * g.w / 100, height: b.height * g.h / 100 };
+    o.className = g ? 'area' : 'outline';
+    place2(o, b, g ? 0 : 2);
+    L.appendChild(o);
+    heldEl = o;
+  }
+  function drawDrag(b) {
+    drop(dragEl); dragEl = null;
+    if (!b) return;
+    var L = layer(), o = document.createElement('div');
+    o.className = 'area';
+    place2(o, b, 0);
+    L.appendChild(o);
+    dragEl = o;
+  }
+  // Asks on the page (261123): a badge at the top-right of each found place. Looked up by id only (getElementById), never as a selector
+  var places = [], placeEls = [], flashTimer = null, flashBox = null;
+  function placeEl(id) { var el = IDOK.test(id) ? document.getElementById(id) : null; return el && inBody(el) ? el : null; }
+  function setPlaces(items) {
+    var out = [], i, m, el;
+    for (i = 0; i < items.length; i++) {
+      m = items[i];
+      if (!m || typeof m.id !== 'string' || typeof m.label !== 'string') continue;
+      // An element id (261123), or since 261126 a place as a reference has it: its anchor, the words in it when it names them
+      var rp = typeof m.place === 'string' ? null : m.place && typeof m.place === 'object' ? refPlace(m.place) : null;
+      el = typeof m.place === 'string' ? placeEl(m.place) : refTarget(rp);
+      if (el) out.push({ id: m.id.slice(0, 64), el: el, g: rp && rp.region ? rp.region : null, label: m.label.slice(0, 40), other: m.other === true });
+    }
+    places = out;
+    reportPlaces();
+  }
+  function reportPlaces() {
+    var items = [], i, b;
+    for (i = 0; i < places.length; i++) { b = places[i].el.getBoundingClientRect(); items.push({ id: places[i].id, left: b.left, top: b.top, width: b.width, height: b.height }); }
+    drawPlaces();
+    send({ type: 'placed', items: items, sy: sy() });
+  }
+  // Badges and outlines (261126, towery-neon): the asked element gets a thin outline and nothing on top of it; its badge sits to
+  // the right on its line, or above it when there is no room (docBadgeLayout). Hovering a badge darkens its element's outline
+  var ringEls = [];
+  function targetBox(p) {
+    var r = p.el.getBoundingClientRect();
+    if (!p.g) return r;
+    var l = r.left + r.width * p.g.x / 100, t = r.top + r.height * p.g.y / 100, w = r.width * p.g.w / 100, h = r.height * p.g.h / 100;
+    return { left: l, top: t, right: l + w, bottom: t + h, width: w, height: h };
+  }
+  // A place in a table cell (the cell, something in it, words in it) lines its badge up from the row's right edge
+  function cellRow(p) {
+    var n = p.el.nodeType === 1 ? p.el : p.el.commonAncestorContainer;
+    if (n && n.nodeType !== 1) n = n.parentElement;
+    var c = n && n.closest ? n.closest('td,th') : null;
+    return c ? c.parentElement : null;
+  }
+  // Whether something else sits where the right-hand badge would go (past the end of the line: a floated or placed box)
+  function blockedAt(p, x, y) {
+    if (!document.elementsFromPoint) return false;
+    var hits = document.elementsFromPoint(x, y), i, h, t = p.el.nodeType === 1 ? p.el : p.el.commonAncestorContainer;
+    for (i = 0; i < hits.length; i++) {
+      h = hits[i];
+      if (h === hostEl || h === document.body || h === document.documentElement) continue;
+      if (h.contains && h.contains(t)) return false;
+      return true;
+    }
+    return false;
+  }
+  function drawPlaces() {
+    var i;
+    for (i = 0; i < placeEls.length; i++) drop(placeEls[i]);
+    for (i = 0; i < ringEls.length; i++) drop(ringEls[i]);
+    placeEls = []; ringEls = [];
+    if (!places.length || !document.documentElement) return;
+    var L = layer(), at = base(), w = document.documentElement.clientWidth, bh = ui.narrow ? 20 : 22, keys = [], items = [];
+    for (i = 0; i < places.length; i++) (function (p) {
+      var b = document.createElement('button'), ring = document.createElement('div'), r = targetBox(p), row = cellRow(p), key = row || p.el, k = keys.indexOf(key), bw, ar;
+      if (k < 0) { k = keys.length; keys.push(key); }
+      b.type = 'button';
+      b.className = (p.other ? 'ask other' : 'ask') + (ui.narrow ? ' narrow' : '');
+      b.appendChild(document.createTextNode(p.label));
+      b.addEventListener('mousedown', quiet);
+      b.addEventListener('click', function (e) { quiet(e); send({ type: 'placeClick', id: p.id, rect: box(b), sy: sy() }); });
+      b.addEventListener('mouseenter', function () { ring.className = ring.className + ' hot'; });
+      b.addEventListener('mouseleave', function () { ring.className = ring.className.replace(' hot', ''); });
+      ring.className = p.other ? 'ring other' : 'ring';
+      ring.style.left = (r.left - 2 - at.left) + 'px'; ring.style.top = (r.top - 2 - at.top) + 'px';
+      ring.style.width = (r.width + 4) + 'px'; ring.style.height = (r.height + 4) + 'px';
+      L.appendChild(ring);
+      L.appendChild(b);
+      bw = b.offsetWidth || 64;
+      var bt = r.height <= 40 ? r.top + (r.height - bh) / 2 : r.top;
+      ar = row ? row.getBoundingClientRect().right : docLineEnd(p.el, bt, bt + bh);
+      items.push({ r: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }, anchorRight: ar, bw: bw, group: k,
+        blocked: !row && blockedAt(p, ar + 8 + bw / 2, r.height <= 40 ? r.top + r.height / 2 : r.top + bh / 2) });
+      placeEls.push(b); ringEls.push(ring);
+    })(places[i]);
+    // Over the page a badge must not cover text, pictures or controls; their boxes are gathered only if some badge needs them
+    var boxes = null;
+    var at2 = docBadgeLayout(items, w, bh, function (x, y, bw) {
+      if (!boxes) boxes = document.body ? docContentBoxes(document.body) : [];
+      for (var j = 0; j < boxes.length; j++) { var o = boxes[j]; if (x < o.right && x + bw > o.left && y < o.bottom && y + bh > o.top) return false; }
+      return true;
+    });
+    for (i = 0; i < placeEls.length; i++) { placeEls[i].style.left = (at2[i].left - at.left) + 'px'; placeEls[i].style.top = (at2[i].top - at.top) + 'px'; }
+  }
+  // Outline a place for two seconds (the jump to it); a region (261126) is a box inside it, in percent of its size
+  function flashEl(el, g) {
+    if (flashTimer) clearTimeout(flashTimer);
+    drop(flashBox); flashBox = null;
+    var L = layer(), at = base(), b = box(el), o = document.createElement('div'), pad = g ? 2 : 4;
+    if (g) b = { left: b.left + b.width * g.x / 100, top: b.top + b.height * g.y / 100, width: b.width * g.w / 100, height: b.height * g.h / 100 };
+    o.className = 'outline';
+    o.style.left = (b.left - pad - at.left) + 'px'; o.style.top = (b.top - pad - at.top) + 'px';
+    o.style.width = (b.width + 2 * pad) + 'px'; o.style.height = (b.height + 2 * pad) + 'px';
+    L.appendChild(o);
+    flashBox = o;
+    flashTimer = setTimeout(function () { flashTimer = null; drop(flashBox); flashBox = null; }, 2000);
+  }
+  // A quote not found among the text shown (261126): open the folded blocks that hold it; whether any was opened
+  function unfold(needle) {
+    var all = document.querySelectorAll('details:not([open])'), i, hit = false;
+    for (i = 0; i < all.length; i++) if (String(all[i].textContent || '').replace(/\s+/g, '').indexOf(needle) >= 0) { all[i].open = true; hit = true; }
+    return hit;
+  }
+  // A place written as a reference (261126, doc-ref.ts), shape checked: an anchor (a name or a selector), words or a region
+  function str(v, n) { return typeof v === 'string' && v.length <= n ? v : null; }
+  function pct(v) { return typeof v === 'number' && v >= 0 && v <= 100; }
+  function refPlace(p) {
+    var a = p.anchor, t = p.text, g = p.region, out = {};
+    if (a) {
+      if (a.kind === 'name' && str(a.name, 300)) out.anchor = { kind: 'name', name: a.name };
+      else if (a.kind === 'css' && str(a.selector, 300)) out.anchor = { kind: 'css', selector: a.selector };
+      else return null;
+    }
+    if (t) {
+      if (!t || !str(t.start, MAX)) return null;
+      out.text = { start: t.start };
+      if (str(t.prefix, MAX)) out.text.prefix = t.prefix;
+      if (str(t.end, MAX)) out.text.end = t.end;
+      if (str(t.suffix, MAX)) out.text.suffix = t.suffix;
+    } else if (g) {
+      if (!pct(g.x) || !pct(g.y) || !pct(g.w) || !pct(g.h)) return null;
+      out.region = { x: g.x, y: g.y, w: g.w, h: g.h };
+    }
+    return out;
+  }
+  // What a badge sits on: the anchor shown, or the words in it (a Range, which measures the same way); null when not there or not shown
+  function refTarget(p) {
+    if (!p || !document.body) return null;
+    var el = docAnchorElements(document.body, p.anchor)[0];
+    if (!el || docElementHidden(el)) return null;
+    return p.text ? docTextRange(el, p.text) : el;
+  }
+  // Go to a place: open what folds it, say when it is not shown or not there, highlight the words or outline the element
+  function findRef(p) {
+    var els = document.body ? docAnchorElements(document.body, p.anchor) : [], el = els[0], r;
+    if (!el) return { type: 'refFound', state: 'missing' };
+    openDetailsAround(el);
+    if (docElementHidden(el)) return { type: 'refFound', state: 'hidden', count: els.length };
+    if (p.text) {
+      r = docTextRange(el, p.text);
+      if (!r) return { type: 'refFound', state: 'missing' };
+      show(r);
+    } else {
+      if (el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      flashEl(el, p.region);
+    }
+    return { type: 'refFound', state: 'ok', count: els.length };
+  }
+  function ours(e) { return !!hostEl && e && e.target === hostEl; }
+  // A click on a highlighted comment (not while picking or selecting)
+  document.addEventListener('click', function (e) {
+    if (picking || !marks.length || ours(e)) return;
+    var s = document.getSelection();
+    if (s && !s.isCollapsed) return;
+    var p = null, i;
+    try {
+      if (document.caretRangeFromPoint) { var cr = document.caretRangeFromPoint(e.clientX, e.clientY); if (cr) p = [cr.startContainer, cr.startOffset]; }
+      else if (document.caretPositionFromPoint) { var cp = document.caretPositionFromPoint(e.clientX, e.clientY); if (cp) p = [cp.offsetNode, cp.offset]; }
+    } catch (x) {}
+    for (i = 0; i < marks.length; i++) {
+      if (marks[i].quiet) continue;
+      if (marks[i].el ? marks[i].el.contains(e.target) : p && marks[i].r.isPointInRange(p[0], p[1])) { markHit = e; send({ type: 'markClick', id: marks[i].id, ids: [marks[i].id], rect: { left: e.clientX, top: e.clientY, width: 0, height: 0 }, sy: sy() }); return; }
+    }
+  });
+  // Picking (261120; innermost first since 261205): what the pointer is over, the innermost thing a person can mean
+  var picking = false, hoverEl = null, held = null, stack = [], heldEl = null, drag = null, dragEl = null, swallow = 0, KINDS = {}, Q = ['\u300c', '\u300d'];
+  var CONTROL = 'button, a[href], input, select, textarea, summary, label, [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=switch]';
+  var OWNBOX = /^(LI|TR|TD|TH|TABLE|UL|OL|DL|FIGURE|IMG|CANVAS|VIDEO|PRE|BLOCKQUOTE|P|H[1-6]|SECTION|ARTICLE|ASIDE|NAV|HEADER|FOOTER|MAIN|FIELDSET|DETAILS)$/;
+  function ownText(e) { for (var n = e.firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && clean(n.nodeValue)) return true; return false; }
+  // Its own visible box: a block a person names, or a background, border or shadow of its own
+  function ownBox(e) {
+    if (OWNBOX.test(e.tagName)) return true;
+    var s = null;
+    try { s = window.getComputedStyle(e); } catch (x) {}
+    if (!s) return false;
+    if (s.backgroundColor && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(s.backgroundColor)) return true;
+    if (s.backgroundImage && s.backgroundImage !== 'none') return true;
+    if (s.boxShadow && s.boxShadow !== 'none') return true;
+    return (parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== 'none') || (parseFloat(s.borderLeftWidth) > 0 && s.borderLeftStyle !== 'none');
+  }
+  // An icon: an svg hidden from screen readers, or one at most 48px each way; it is one thing, not its shapes
+  function isIcon(svg) {
+    var b = svg.getBoundingClientRect();
+    return svg.getAttribute('aria-hidden') === 'true' || (b.width > 0 && b.width <= 48 && b.height <= 48);
+  }
+  // A small box holding only an icon (no words) reads as an icon button
+  function iconButton(e) {
+    if (!inBody(e) || e.children.length !== 1 || e.children[0].localName !== 'svg' || clean(e.textContent)) return false;
+    var b = e.getBoundingClientRect();
+    return b.width <= 64 && b.height <= 64;
+  }
+  function pickable(t) {
+    var el = up(t), e, svg = null, c;
+    if (!inBody(el)) return null;
+    for (e = el; inBody(e); e = e.parentElement) if (e.localName === 'svg') svg = e;
+    // In a chart: the shape, text or group itself (a tspan is its text); an icon is picked whole, or the button it makes
+    if (svg && !isIcon(svg)) return el.localName === 'tspan' ? (el.closest('text') || el) : el;
+    if (svg) el = svg;
+    c = el.closest(CONTROL); if (c && inBody(c)) return c;
+    if (svg) return iconButton(svg.parentElement) ? svg.parentElement : svg;
+    for (e = el; inBody(e); e = e.parentElement) if (ownText(e) || ownBox(e)) return e;
+    return el;
+  }
+  function sameBox(a, b) {
+    var x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+    return Math.abs(x.left - y.left) < 1 && Math.abs(x.top - y.top) < 1 && Math.abs(x.width - y.width) < 1 && Math.abs(x.height - y.height) < 1;
+  }
+  // One layer out: the nearest ancestor whose box differs (wrappers of the same size skipped); none past body's direct child
+  function outer(el) {
+    var e = el.parentElement;
+    while (inBody(e) && sameBox(e, el)) e = e.parentElement;
+    return inBody(e) ? e : null;
+  }
+  function kindOf(el, region) {
+    var n = el.localName, r = el.getAttribute ? el.getAttribute('role') : '';
+    if (region) return 'region';
+    if (n === 'iframe') return 'frame';
+    if (n === 'button' || n === 'summary' || iconButton(el) || r === 'button' || r === 'tab' || r === 'menuitem' || r === 'checkbox' || r === 'switch') return 'button';
+    if (n === 'a' || r === 'link') return 'link';
+    if (n === 'input' || n === 'select' || n === 'textarea' || n === 'label') return 'field';
+    if (n === 'li') return 'item';
+    if (n === 'tr') return 'row';
+    if (n === 'td' || n === 'th') return 'cell';
+    if (n === 'img' || n === 'picture' || n === 'video') return 'image';
+    if (n === 'canvas') return 'canvas';
+    if (n === 'svg') return isIcon(el) ? 'icon' : 'chart';
+    if (el.ownerSVGElement) return 'shape';
+    if (n === 'table') return 'table';
+    if (n === 'figure') return 'figure';
+    if (n === 'ul' || n === 'ol' || n === 'dl') return 'list';
+    if (/^h[1-6]$/.test(n)) return 'heading';
+    if (n === 'p') return 'para';
+    if (n === 'pre') return 'code';
+    if (n === 'blockquote') return 'quote';
+    return 'block';
+  }
+  // A short name for what is picked: a chart, table or picture by its caption or label, anything else by its label or its words
+  function nameOf(el) {
+    var k = kindOf(el, null), s = '';
+    // A picture is called by its own alt text first; its caption only when it has none
+    if ((k === 'image' || k === 'canvas') && el.getAttribute) s = clean(el.getAttribute('alt') || el.getAttribute('aria-label') || el.getAttribute('title') || '');
+    if (!s && /^(chart|table|figure|image|canvas|frame)$/.test(k)) s = labelOf(el);
+    if (!s && el.getAttribute) s = clean(el.getAttribute('aria-label') || el.getAttribute('alt') || el.getAttribute('title') || '');
+    if (!s) s = clean(words(el));
+    return s.length > 24 ? s.slice(0, 24) + '\u2026' : s;
+  }
+  // The hover label, in the words the outside handed over: its kind, and its name in quotes
+  function hintOf(el) {
+    var k = KINDS[kindOf(el, null)], n = nameOf(el);
+    return k ? k + (n ? Q[0] + n + Q[1] : '') : '';
+  }
+  function pictureN(el) { var all = document.body.querySelectorAll('img, canvas'), i; for (i = 0; i < all.length; i++) if (all[i] === el) return i + 1; return 0; }
+  function picture(t) { var el = up(t), p; if (!inBody(el)) return null; p = el.closest('img, canvas'); return p && inBody(p) ? p : null; }
+  // Tell the outside what is picked now; step = a widen or narrow of the same comment
+  function reportPick(el, region, step) {
+    var w = null, b = boxOf(el), m;
+    try { w = whereOf(null, el); } catch (x) {}
+    if (region) {
+      w = w || {};
+      w.region = { x: region.x, y: region.y, w: region.w, h: region.h };
+      b = { left: b.left + b.width * region.x / 100, top: b.top + b.height * region.y / 100, width: b.width * region.w / 100, height: b.height * region.h / 100 };
+    }
+    m = { type: 'picked', quote: region ? '' : words(el).slice(0, MAX) || labelOf(el), rect: b, sy: sy(), kind: kindOf(el, region), name: nameOf(el), up: !!(region || outer(el)), down: stack.length > 0 };
+    if (region) m.n = pictureN(el);
+    if (step) m.step = true;
+    if (w) m.where = w;
+    send(m);
+  }
+  function hold(el, region) { held = el ? { el: el, region: region } : null; drawHeld(); }
+  function endPick() {
+    picking = false; hoverEl = null;
+    try { document.documentElement.classList.remove('towery-picking'); } catch (x) {}
+    drawOutline(null);
+    if (marks.length) reportMarks();
+  }
+  // A block's text with a space between its text nodes: a chart's labels are separate <text> elements and would run together
+  // An embedded page (261126): its inside cannot be pointed at, so while picking it lets the pointer through and is picked whole
+  function frameAt(x, y) {
+    var all = document.querySelectorAll('iframe'), i, b;
+    for (i = all.length - 1; i >= 0; i--) { b = all[i].getBoundingClientRect(); if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom && inBody(all[i])) return all[i]; }
+    return null;
+  }
+  function words(el) {
+    var w = document.createTreeWalker(el, 4), n, out = [];
+    while ((n = w.nextNode())) { var p = n.parentElement; if (p && /^(SCRIPT|STYLE)$/i.test(p.tagName)) continue; if (clean(n.nodeValue)) out.push(clean(n.nodeValue)); }
+    return out.join(' ');
+  }
+  function boxOf(el) { var b = el.getBoundingClientRect(); return { left: b.left, top: b.top, width: b.width, height: b.height }; }
+  document.addEventListener('mousemove', function (e) {
+    if (!picking || ours(e) || (drag && drag.on)) return;
+    var el = frameAt(e.clientX, e.clientY) || pickable(e.target);
+    if (el === hoverEl) return;
+    hoverEl = el;
+    drawOutline(el);
+  }, true);
+  function stop(e) { if (!picking) return; e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
+  document.addEventListener('mousedown', stop, true);
+  // A box dragged on a picture (261205): pressing on one starts it, 8px of movement makes it a drag, a tap stays a click
+  document.addEventListener('pointerdown', function (e) {
+    if (!picking) return;
+    e.stopPropagation();
+    if (ours(e) || (typeof e.button === 'number' && e.button > 0)) return;
+    var p = picture(e.target);
+    drag = p ? { p: p, x: e.clientX, y: e.clientY, on: false, box: null } : null;
+  }, true);
+  function r1(v) { return Math.round(Math.max(0, Math.min(100, v)) * 10) / 10; }
+  document.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y, b, x0, x1, y0, y1;
+    if (!drag.on && dx * dx + dy * dy < 64) return;
+    drag.on = true;
+    if (e.cancelable) e.preventDefault();
+    b = drag.p.getBoundingClientRect();
+    x0 = Math.max(b.left, Math.min(b.right, drag.x)); x1 = Math.max(b.left, Math.min(b.right, e.clientX));
+    y0 = Math.max(b.top, Math.min(b.bottom, drag.y)); y1 = Math.max(b.top, Math.min(b.bottom, e.clientY));
+    drag.box = { left: Math.min(x0, x1), top: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) };
+    if (hoverEl) { hoverEl = null; drawOutline(null); }
+    drawDrag(drag.box);
+  }, true);
+  document.addEventListener('pointerup', function () {
+    if (!drag) return;
+    var d = drag, b, r;
+    drag = null;
+    if (!d.on) return;
+    // The click that follows a drag picks nothing
+    swallow = Date.now();
+    drawDrag(null);
+    b = d.p.getBoundingClientRect();
+    if (!d.box || d.box.width < 12 || d.box.height < 12 || !b.width || !b.height) return;
+    r = { x: r1((d.box.left - b.left) / b.width * 100), y: r1((d.box.top - b.top) / b.height * 100) };
+    r.w = Math.min(r1(d.box.width / b.width * 100), r1(100 - r.x));
+    r.h = Math.min(r1(d.box.height / b.height * 100), r1(100 - r.y));
+    if (r.w <= 0 || r.h <= 0) return;
+    endPick();
+    stack = [];
+    hold(d.p, r);
+    reportPick(d.p, r, false);
+  }, true);
+  document.addEventListener('pointercancel', function () { if (drag) { drag = null; drawDrag(null); } }, true);
+  document.addEventListener('dragstart', function (e) { if (picking) e.preventDefault(); }, true);
+  document.addEventListener('click', function (e) {
+    if (swallow && Date.now() - swallow < 500) { swallow = 0; quiet(e); return; }
+    if (!picking) return;
+    stop(e);
+    var el = frameAt(e.clientX, e.clientY) || pickable(e.target);
+    if (!el) return;
+    endPick();
+    stack = [];
+    hold(el, null);
+    reportPick(el, null, false);
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    // Esc in the middle of a drag drops the box and keeps picking
+    if (drag && e.key === 'Escape') { drag = null; drawDrag(null); quiet(e); return; }
+    if (!picking && e.key === 'Escape') { send({ type: 'escape' }); return; }
+    if (!picking || e.key !== 'Escape') return;
+    endPick();
+    send({ type: 'pickEnd' });
+  }, true);
+  // Jump to a quoted passage (261117): the outside sends the quote with all whitespace removed (web quoteNeedle); match it
+  // against the page text with whitespace skipped, scroll the hit to the middle and flash it for two seconds (CSS Custom
+  // Highlight, same look as a message quote jump). Answers whether it was found; nothing is changed in the page's DOM.
+  // Several hits (261119): with the selection's place, the one whose surroundings agree most, then the nearest occurrence
+  // number; without it, the first (same as the web's pickQuoteMatch).
+  function pick(hay, needle, ctx) {
+    var first = hay.indexOf(needle);
+    if (first < 0 || !ctx) return first;
+    var best = first, bestScore = -1, bestDist = Infinity, at, k, score, tail, end, dist;
+    for (at = first, k = 0; at >= 0; at = hay.indexOf(needle, at + 1), k++) {
+      score = 0;
+      while (score < ctx.prefix.length && at - score - 1 >= 0 && ctx.prefix[ctx.prefix.length - score - 1] === hay[at - score - 1]) score++;
+      end = at + needle.length; tail = 0;
+      while (tail < ctx.suffix.length && end + tail < hay.length && ctx.suffix[tail] === hay[end + tail]) tail++;
+      score += tail;
+      dist = Math.abs(k - ctx.nth);
+      if (score > bestScore || (score === bestScore && dist < bestDist)) { best = at; bestScore = score; bestDist = dist; }
+    }
+    return best;
+  }
+  var hlTimer = null, hlStyle = false;
+  function find(needle, ctx) {
+    if (!needle || !document.body) return false;
+    var t = text(), chars = t.chars, at = pick(t.hay, needle, ctx);
+    if (at < 0) return false;
+    var r = document.createRange(), a = chars[at], b = chars[at + needle.length - 1];
+    r.setStart(a[0], a[1]);
+    r.setEnd(b[0], b[1] + 1);
+    show(r);
+    return true;
+  }
+  function style() {
+    if (hlStyle) return;
+    hlStyle = true;
+    var st = document.createElement('style');
+    st.textContent = '::highlight(towery-quote){background-color:rgba(110,86,207,.2)}::highlight(towery-draft){background-color:rgba(110,86,207,.14)}html.towery-picking,html.towery-picking *{cursor:crosshair!important}html.towery-picking iframe{pointer-events:none!important}html.towery-picking img,html.towery-picking canvas{touch-action:none!important;-webkit-user-drag:none}';
+    (document.head || document.documentElement).appendChild(st);
+  }
+  // Scroll a range to the middle and flash it for two seconds (CSS Custom Highlight, same look as a message quote jump)
+  function show(r) {
+    var el = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    try {
+      if (window.CSS && CSS.highlights && typeof Highlight === 'function') {
+        style();
+        CSS.highlights.set('towery-quote', new Highlight(r));
+        if (hlTimer) clearTimeout(hlTimer);
+        hlTimer = setTimeout(function () { hlTimer = null; CSS.highlights.delete('towery-quote'); }, 2000);
+      }
+    } catch (e) {}
+  }
+  // Selected text in the site's purple (the web page's light --selection: document frames stay white paper in dark mode too),
+  // over the page's own selection colour, so every document selects alike (261117); the page's own backgrounds and highlights are untouched
+  try { var sel = document.createElement('style'); sel.textContent = '::selection,*::selection{background:rgba(110,86,207,.16)!important}'; (document.head || document.documentElement).appendChild(sel); } catch (e) {}
+  // Pictures open in the web page's image viewer (261215). Off until the outside sends 'images' with 'on', so a downloaded copy
+  // or a host without a viewer keeps plain clicks. A click counts when it is a plain primary click that the page did not take (this
+  // listens on window in the bubble phase, after the page's own handlers, and skips defaultPrevented), that did not land on a
+  // comment, with nothing selected, on an <img> or an inline <svg> (the outermost) at least 64px on one side, where neither the
+  // picture nor anything around it is a link, button, label, form control, summary, platform tag, editable, has an onclick or an
+  // interactive role, and the page left the cursor alone (its pointer means the page made it clickable). Hovering such a picture
+  // shows a zoom-in cursor (set inline on it while the mouse is over it, then put back). The frame answers 'image': a data URL
+  // of the picture and its name. An <img> whose source is a data URL sends it as is, any other is drawn to a canvas; an <svg> is
+  // copied with its computed paint written on each element and the page's background behind it, since the page's stylesheets
+  // do not travel with it, and sized up so the viewer shows it larger than the page does.
+  var zoom = false, zoomEl = null, zoomCursor = '', markHit = null, ZOOM_MIN = 64;
+  var ZOOM_SKIP = 'a[href], svg a, button, label, select, input, textarea, summary, [onclick], [contenteditable=""], [contenteditable=true], towery-ref, towery-view, '
+    + '[role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=radio], [role=switch], [role=slider], [role=treeitem]';
+  var PIC_URL = /^data:image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml)[;,]/i;
+  var SVG_PAINT = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin',
+    'opacity', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'dominant-baseline', 'letter-spacing', 'visibility'];
+  function zoomTarget(t) {
+    if (!zoom || picking || !t || t.nodeType !== 1 || !t.closest) return null;
+    var el = t.closest('img, svg'), up;
+    if (!el) return null;
+    if (el.localName === 'svg') while (el.parentElement && (up = el.parentElement.closest('svg'))) el = up;
+    if (!inBody(el) || t.closest(ZOOM_SKIP)) return null;
+    if (el.localName === 'img' && !(el.complete && el.naturalWidth > 0)) return null;
+    var b = el.getBoundingClientRect(), c = getComputedStyle(t).cursor;
+    if (b.width < ZOOM_MIN && b.height < ZOOM_MIN) return null;
+    if (c && c !== 'auto' && c !== 'default' && !(el === zoomEl && c === 'zoom-in')) return null;
+    return el;
+  }
+  function unzoom() { if (zoomEl) { zoomEl.style.cursor = zoomCursor; zoomEl = null; } }
+  document.addEventListener('mouseover', function (e) {
+    var el = zoomTarget(e.target);
+    if (el === zoomEl) return;
+    unzoom();
+    if (!el || !el.style) return;
+    zoomEl = el; zoomCursor = el.style.cursor; el.style.cursor = 'zoom-in';
+  });
+  function backdrop(el) {
+    for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
+      var c = getComputedStyle(n).backgroundColor;
+      if (c && c !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(c)) return c;
+    }
+    return '#fff';
+  }
+  function paintOf(from, to) {
+    var s = getComputedStyle(from), out = '', i, v;
+    for (i = 0; i < SVG_PAINT.length; i++) { v = s.getPropertyValue(SVG_PAINT[i]); if (v) out += SVG_PAINT[i] + ':' + v + ';'; }
+    if (out) to.setAttribute('style', out);
+  }
+  function svgData(el) {
+    var NS = 'http://www.w3.org/2000/svg', copy = el.cloneNode(true), from = el.querySelectorAll('*'), to = copy.querySelectorAll('*'), i;
+    var w = Math.round(el.clientWidth || el.getBoundingClientRect().width), h = Math.round(el.clientHeight || el.getBoundingClientRect().height);
+    paintOf(el, copy);
+    for (i = 0; i < from.length && i < to.length && i < 20000; i++) paintOf(from[i], to[i]);
+    var vb = el.viewBox && el.viewBox.baseVal, bg = document.createElementNS(NS, 'rect');
+    if (!vb || !vb.width || !vb.height) { copy.setAttribute('viewBox', '0 0 ' + w + ' ' + h); vb = { x: 0, y: 0, width: w, height: h }; }
+    // Vector: drawn at least 1600px on its longer side (at most 4x), so the viewer's fit to window shows a diagram larger than in the page
+    var k = Math.max(1, Math.min(4, 1600 / Math.max(w, h, 1)));
+    copy.setAttribute('width', String(Math.round(w * k)));
+    copy.setAttribute('height', String(Math.round(h * k)));
+    bg.setAttribute('x', String(vb.x)); bg.setAttribute('y', String(vb.y));
+    bg.setAttribute('width', String(vb.width)); bg.setAttribute('height', String(vb.height));
+    bg.setAttribute('fill', backdrop(el));
+    copy.insertBefore(bg, copy.firstChild);
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+  }
+  function pictureData(el) {
+    try {
+      if (el.localName !== 'img') return svgData(el);
+      var u = el.currentSrc || el.src || '';
+      if (PIC_URL.test(u)) return u;
+      var c = document.createElement('canvas');
+      c.width = el.naturalWidth; c.height = el.naturalHeight;
+      c.getContext('2d').drawImage(el, 0, 0);
+      return c.toDataURL('image/png');
+    } catch (x) { return null; }
+  }
+  function pictureName(el) {
+    var n = el.getAttribute('alt') || el.getAttribute('aria-label') || el.getAttribute('title') || '', f, t;
+    if (!clean(n) && el.localName === 'svg' && (t = el.querySelector('title'))) n = t.textContent;
+    if (!clean(n) && (f = el.closest('figure')) && (t = f.querySelector('figcaption'))) n = t.textContent;
+    return clean(n).slice(0, 200);
+  }
+  window.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || markHit === e) return;
+    var s = document.getSelection(), el = zoomTarget(e.target), src;
+    if ((s && !s.isCollapsed) || !el || !(src = pictureData(el))) return;
+    send({ type: 'image', src: src, name: pictureName(el) });
+  });
+  function ready() { send({ type: 'ready' }); send({ type: 'scrolled', y: sy() }); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
+})();</script>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>软件工厂要做出生产级企业应用，需要做哪些事</title><style>
+:root {
+  color-scheme: light dark;
+  /* structure; --doing is the in-progress state */
+  --bg:#ffffff;--surface:#f7f7f9;--well:#ececef;--doing:#dcdce2;--fg:#18181b;--fg2:#3f3f46;--muted:#71717a;--faint:#9c9ca6;
+  --line:#e1e1e6;--line2:#d4d4da;
+  /* the main thing */
+  --accent:#6e56cf;--accent-ink:#5b46b8;--accent-wash:#f3f0ff;--accent-line:#dcd3fb;--on-accent:#ffffff;
+  /* new in this change */
+  --new:#2f9e64;--new-ink:#1f7a4d;--new-tag:#1f7a4d;--on-new-tag:#ffffff;
+  /* the main thing's peer, and data category 3 */
+  --steel:#2b6cb0;--steel-ink:#2b6cb0;--steel-wash:#e8f1fb;
+  /* a problem (red), a cost (amber) */
+  --risk:#d4473b;--cost:#d18b0f;
+  --lift:0 1px 2px rgba(24,24,27,.04), 0 12px 28px -16px rgba(24,24,27,.18);
+  --sans:ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+@media (prefers-color-scheme: dark){:root {
+  --bg:#111114;--surface:#18181d;--well:#26262d;--doing:#303038;--fg:#ededf0;--fg2:#c8c8d0;--muted:#8c8c96;--faint:#5f5f69;
+  --line:#2a2a31;--line2:#3a3a44;
+  --accent:#9d8cfa;--accent-ink:#b3a6ff;--accent-wash:#231e3b;--accent-line:#463c7a;--on-accent:#111114;
+  --new:#38b87c;--new-ink:#4fc98f;--new-tag:#38b87c;--on-new-tag:#111114;
+  --steel:#63a4e8;--steel-ink:#63a4e8;--steel-wash:#13263a;
+  --risk:#ff6b5e;--cost:#f0b23c;
+  --lift:0 0 0 1px rgba(255,255,255,.03), 0 14px 32px -18px rgba(0,0,0,.8);
+} }
+
+/* base: one reading column, aligned numbers, no sideways page scroll */
+*, *::before, *::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--sans);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;overflow-wrap:anywhere}
+main{max-width:800px;margin:0 auto;padding:56px 20px 96px}
+h1{font-size:32px;line-height:1.2;letter-spacing:-.022em;font-weight:650;margin:0 0 18px;text-wrap:balance}
+h2{font-size:21px;line-height:1.3;letter-spacing:-.012em;font-weight:650;margin:44px 0 10px;padding-top:26px;border-top:1px solid var(--line);text-wrap:balance}
+h3{font-size:16px;font-weight:600;margin:28px 0 6px}
+p, ul, ol{margin:0 0 14px}
+a{color:var(--accent-ink);text-underline-offset:3px}
+code{font:14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;background:var(--surface);padding:1px 5px;border-radius:4px}
+pre{font:13.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 14px;overflow-x:auto;overflow-wrap:normal}
+pre code{padding:0;background:none;font:inherit}
+img, svg{max-width:100%;height:auto}
+::selection{background:var(--accent-line)}
+:lang(zh), :lang(ja), :lang(ko){letter-spacing:0 !important}
+:lang(zh) body, :lang(ja) body, :lang(ko) body{line-height:1.75}
+:lang(zh) :is(h1, h2), :lang(ja) :is(h1, h2){text-wrap:pretty}
+/* side by side: any two or three blocks; they stack when the page is narrow */
+.cols{display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:14px;align-items:start}
+
+/* part: the answer first. Every document opens with it; .call only when something is the reader's to decide */
+.kicker{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:500;color:var(--muted);margin:0 0 14px}
+.kicker::before{content:"";width:2px;height:13px;border-radius:1px;background:var(--accent)}
+.lead{font-size:20px;line-height:1.5;letter-spacing:-.006em;margin:0 0 22px;text-wrap:pretty}
+.lead strong{font-weight:650}
+.call{border:1px solid var(--accent-line);background:var(--accent-wash);border-radius:12px;padding:14px 18px 15px;margin-bottom:8px}
+.label, .sees b, .group > b, thead th{display:block;font-size:12.5px;font-weight:600;line-height:1.4;color:var(--muted);margin-bottom:3px}
+.call .label{color:var(--accent-ink)}
+.call p{margin:0}
+.call .ask{font-weight:600}
+.call .ask + p{color:var(--fg2);font-size:15px}
+
+/* marks: same meaning everywhere, never color alone */
+.tag-new{display:inline-block;font-size:11.5px;font-weight:600;line-height:17px;padding:0 7px;border-radius:999px;color:var(--on-new-tag);background:var(--new-tag);vertical-align:1.5px}
+.you{color:var(--accent-ink);font-weight:600}
+.steel{color:var(--steel-ink);font-weight:600}
+.risk, .cost{font-weight:600}
+.risk::before, .cost::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1.5px;background:var(--risk)}
+.cost::before{background:var(--cost)}
+.dim{color:var(--faint)}
+.doing:not(.group)::before, .group.doing > b::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:7px;vertical-align:1.5px;background:var(--fg2)}
+dfn{font-style:normal;text-decoration:underline dotted var(--faint);text-underline-offset:4px}
+ins{text-decoration:underline 1.5px var(--new);text-underline-offset:3px;color:var(--new-ink)}
+del{color:var(--muted);text-decoration-thickness:1px}
+
+/* part: figure. Any picture: the frame, then one sentence saying what it shows; .sample on mock-ups */
+figure{margin:22px 0 0}
+.frame{position:relative;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:22px 20px 20px}
+.frame:has(> .sample){padding-top:38px}
+figcaption{margin-top:10px;font-size:14px;line-height:1.55;color:var(--muted)}
+figcaption b{color:var(--fg);font-weight:600}
+.sample{position:absolute;top:11px;right:12px;font-size:11px;font-weight:500;line-height:17px;padding:0 7px;border-radius:999px;color:var(--muted);background:var(--well)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;margin:14px 0 0;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:var(--faint)}
+.legend i.is-new{background:var(--new)}
+.legend i.is-you{background:var(--accent)}
+.legend i.doing{background:var(--doing)}
+.legend i.doing::before{display:none}
+.legend i.new-line{width:16px;height:0;border-top:2px solid var(--new);border-radius:0;vertical-align:3px;background:none}
+.legend i.line{width:0;height:12px;border-left:1.5px dashed var(--fg);border-radius:0;vertical-align:-2px;background:none}
+
+/* part: boxes. Where this sits in the whole. Build the picture from .cell (a part), .group (a titled container; nest freely),
+   .row (children side by side) and .to (an arrow between two neighbours; <i class="to">ships</i> carries a few words).
+   A row with five or more arrowed steps stacks. Mark what this is about (.is-you, .is-new) and leave the rest plain;
+   .doing on what is under way; .dim only what is no longer wanted, being removed or not in effect, and say which in words.
+   Arrows that cross, branch or go back: draw an inline svg.diagram with .node and .edge instead. */
+.boxes, .group{display:grid;gap:8px;align-content:start}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row > *{flex:1 1 132px;min-width:0}
+.group{padding:10px 10px 11px;border:1px solid var(--line2);border-radius:10px;background:color-mix(in srgb, var(--fg) 2.5%, transparent)}
+.group > b{color:var(--fg2)}
+.to{flex:0 0 auto !important;place-self:center;width:7px;height:7px;margin:3px;border:solid var(--faint);border-width:1.5px 1.5px 0 0;transform:rotate(135deg)}
+.row > .to{transform:rotate(45deg)}
+.row:has(> .to){flex-wrap:nowrap}
+.row:has(> .to ~ .to ~ .to ~ .to){display:grid}
+.row:has(> .to ~ .to ~ .to ~ .to) > .to{transform:rotate(135deg)}
+.to:not(:empty){flex:0 1 auto !important;width:auto;height:auto;max-width:7.5em;min-width:min-content;overflow-wrap:normal;margin:0;border:0;transform:none !important;display:grid;justify-items:center;font:12px/1.3 var(--sans);color:var(--muted);text-align:center}
+.to:not(:empty)::after{content:"→";font-size:15px;line-height:1;color:var(--faint)}
+.boxes > .to:not(:empty)::after, .row:has(> .to ~ .to ~ .to ~ .to) > .to:not(:empty)::after{content:"↓"}
+.group.dim{background:none;border-color:color-mix(in srgb, var(--fg) 9%, transparent)}
+.group.dim > b{color:var(--faint)}
+.group.is-new{border:2px solid var(--new)}
+.group.is-you{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}
+@media (max-width:640px){.row:has(> .to), .group .row:has(> .group){display:grid} .row > .to{transform:rotate(135deg)} .row > .to:not(:empty)::after{content:"↓"}}
+svg.diagram{display:block;margin:0 auto;max-width:100%;height:auto}
+.wide > svg.diagram{max-width:none}
+.wide > svg.diagram:not([width]){width:100%;min-width:560px}
+svg.diagram .node{fill:var(--bg);stroke:var(--line2)}
+svg.diagram .node.dim{fill:none;stroke:var(--line)}
+svg.diagram .node.is-new{stroke:var(--new);stroke-width:1.75}
+svg.diagram .node.is-you{fill:var(--accent-wash);stroke:var(--accent);stroke-width:1.5}
+svg.diagram text{fill:var(--fg);font-size:13px}
+svg.diagram text.dim{fill:var(--faint)}
+svg.diagram .edge{fill:none;stroke:var(--muted);stroke-width:1.25}
+svg.diagram .edge.is-new{stroke:var(--new);stroke-width:1.75}
+svg.diagram .tip{fill:var(--muted)}
+svg.diagram text.name{font-weight:600;font-size:14px}
+svg.diagram text.sub{fill:var(--muted);font-size:12px}
+svg.diagram text.is-new, svg.diagram tspan.is-new{fill:var(--new-ink);font-weight:600}
+svg.diagram text.is-you{fill:var(--accent-ink)}
+svg.diagram .tip.is-new{fill:var(--new)}
+.cell{padding:8px 10px;font-size:14px;line-height:1.4;background:var(--bg);border:1px solid var(--line2);border-radius:8px}
+.cell.dim{background:none;border-color:color-mix(in srgb, var(--fg) 9%, transparent)}
+.cell.is-new{border:2px solid var(--new)}
+.cell.is-you{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}
+.cell.doing, .group.doing{background:var(--doing)}
+svg.diagram .node.doing{fill:var(--doing)}
+
+/* part: kinds. What kind each thing is: the author's own categories, up to four (.k1 to .k4), on a cell, group, table cell, tag, diagram node or text.
+   .k1 violet filled, .k2 violet outlined, .k3 steel blue, .k4 grey; text.k1 sits on a .k1 node.
+   Always with a .legend that names them. Never for new, yours or risk: those keep their own marks. Kinds are solid: dashes and fading
+   mean "no longer wanted". */
+:root{--k1:var(--accent);--k1-ink:var(--on-accent);--k1-wash:var(--accent);--k2:var(--accent);--k2-ink:var(--accent-ink);--k2-wash:var(--bg);--k3:var(--steel);--k3-ink:var(--steel-ink);--k3-wash:var(--steel-wash);--k4:var(--faint);--k4-ink:var(--fg2);--k4-wash:var(--surface)}
+.k1{--k:var(--k1);--k-ink:var(--k1-ink);--k-wash:var(--k1-wash)}
+.k2{--k:var(--k2);--k-ink:var(--k2-ink);--k-wash:var(--k2-wash)}
+.k3{--k:var(--k3);--k-ink:var(--k3-ink);--k-wash:var(--k3-wash)}
+.k4{--k:var(--k4);--k-ink:var(--k4-ink);--k-wash:var(--k4-wash)}
+:is(.cell, .group, td):is(.k1, .k2, .k3, .k4){background:var(--k-wash);border-color:var(--k);--cell-bg:var(--k-wash)}
+:is(.cell, td).k1{color:var(--k-ink)}
+:is(.cell, td).k1 small{color:inherit;opacity:.85}
+:is(.cell, .group).k2{border-width:1.5px}
+:is(.cell, .group):is(.k1, .k2, .k3, .k4) > b{color:var(--k-ink)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;line-height:17px;padding:0 7px;border-radius:999px;color:var(--muted);background:var(--well);vertical-align:1.5px}
+.tag:is(.k1, .k2, .k3, .k4){color:var(--k-ink);background:var(--k-wash)}
+.tag.k2{box-shadow:inset 0 0 0 1px var(--accent)}
+svg.diagram .node:is(.k1, .k2, .k3, .k4){fill:var(--k-wash);stroke:var(--k)}
+svg.diagram text:is(.k1, .k2, .k3, .k4){fill:var(--k-ink)}
+.legend i:is(.k1, .k2, .k3, .k4){background:var(--k)}
+.legend i.k2{background:none;box-shadow:inset 0 0 0 1.5px var(--k)}
+:is(.cell, .group, td):is(.k1, .k2, .k3, .k4) .tag:is(.k1, .k2, .k3, .k4){background:var(--bg);box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--k) 35%, transparent)}
+/* a second, smaller line inside a cell or under a group title */
+.cell small, .group > small{display:block;font-size:12.5px;line-height:1.45;color:var(--muted);margin-top:2px}
+
+/* part: specimen. What it looks like: one real example with numbered marks, explained by number beside it.
+   Text: <mark class="pin" data-n="1">. Screenshot: <div class="shot"><img …><span class="dot" data-n="1" style="--x:30%;--y:40%"></span></div> */
+.specimen{display:grid;grid-template-columns:minmax(0, 1.2fr) minmax(0, 1fr);gap:26px;align-items:center}
+.specimen:has(> .shot){grid-template-columns:minmax(0, 1fr);gap:16px}
+.piece{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 18px 16px;font-size:15px;line-height:1.6;box-shadow:var(--lift)}
+.piece .hd{font-size:12.5px;color:var(--muted);padding-bottom:9px;margin-bottom:11px;border-bottom:1px solid var(--line)}
+.piece p:last-child{margin-bottom:0}
+.shot{position:relative;border-radius:10px;overflow:hidden;box-shadow:var(--lift)}
+.shot > img, .shot > svg{display:block;width:100%}
+.pin{color:inherit;background:color-mix(in srgb, var(--fg) 8%, transparent);border-radius:4px;padding:1px 4px}
+.pin::after, .dot::after, .notes > li::before{display:inline-block;width:17px;height:17px;border-radius:50%;background:var(--fg);color:var(--bg);font:700 10.5px/17px var(--sans);text-align:center}
+.pin::after{content:attr(data-n);margin-left:5px;vertical-align:1.5px}
+.dot{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%, -50%);line-height:0}
+.dot::after{content:attr(data-n);box-shadow:0 0 0 2px var(--bg)}
+.notes{list-style:none;counter-reset:n;margin:0;padding:0;font-size:14px;line-height:1.5;color:var(--fg2)}
+.notes > li{counter-increment:n;position:relative;padding-left:27px;margin:0 0 10px}
+.notes > li:last-child{margin:0}
+.notes > li::before{content:counter(n);position:absolute;left:0;top:2px}
+
+/* part: walk. What happens step by step: one concrete case on a timeline; who acts, what each party sees; .fork for a branch */
+.walk{list-style:none;margin:0;padding:0}
+.walk > li{position:relative;display:grid;grid-template-columns:46px minmax(0, 1fr);column-gap:34px;padding-bottom:22px}
+.walk > li:last-child{padding-bottom:0}
+.walk > li::before{content:"";position:absolute;left:62px;top:12px;bottom:-8px;border-left:1.5px solid var(--line2)}
+.walk > li:last-child::before{display:none}
+.walk > li::after{content:"";position:absolute;left:57px;top:7px;width:11px;height:11px;border-radius:50%;background:var(--surface);border:2px solid var(--muted)}
+.walk > li.is-new::after{border-color:var(--new)}
+.walk > li.is-you::after{border-color:var(--accent);background:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}
+.walk time{font-size:13px;line-height:26px;color:var(--muted);text-align:right}
+.walk .act{margin:0 0 8px}
+.walk .act b{font-weight:600}
+.sees{display:grid;grid-template-columns:repeat(auto-fit, minmax(190px, 1fr));gap:8px}
+.sees > div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 11px 9px;font-size:14px;line-height:1.45;color:var(--fg2)}
+.fork{display:flex;flex-wrap:wrap;gap:8px;font-size:13.5px}
+.fork span{border:1px dashed var(--line2);border-radius:8px;padding:3px 10px;color:var(--muted)}
+.fork .taken{border:1px solid var(--fg);color:var(--fg)}
+
+/* part: lanes. Who passes what to whom, in order: one column per party (--n of them, named by .who), time runs down.
+   A .step goes from column --a to column --b (a is the left one); add .back when it travels right to left.
+   .step.self is something one party does alone (a = b). .gap is a line across all parties ("two days pass").
+   Marks: .is-new, .is-you, .dim. Always inside a .frame, in a .wide: up to three parties fit a phone, more scroll sideways. */
+.lanes{--n:3;position:relative;display:grid;grid-template-columns:repeat(var(--n), minmax(0, 1fr));row-gap:14px;overflow:hidden;font-size:13.5px;line-height:1.4;padding-bottom:6px;overflow-wrap:break-word}
+.wide > .lanes{min-width:calc(var(--n) * 120px)}
+.lanes .who{position:relative;justify-self:center;align-self:end;margin-bottom:4px;padding:5px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--bg);font-weight:600;text-align:center}
+.lanes .who.is-you{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-wash)}
+.lanes .who::after{content:"";position:absolute;left:50%;top:100%;height:9999px;border-left:1px dashed var(--line2)}
+.lanes .step{position:relative;grid-column:1 / -1;margin-left:calc((var(--a) - 1) * 100% / var(--n));width:calc((var(--b) - var(--a) + 1) * 100% / var(--n));--half:calc(50% / (var(--b) - var(--a) + 1));padding:0 calc(50% / var(--n)) 9px;text-align:center}
+.lanes .step > span{position:relative;display:inline-block;padding:0 6px;background:var(--surface);max-width:100%;text-wrap:balance}
+.lanes .step time{display:block;font-size:12px;color:var(--muted)}
+.lanes .step::before{content:"";position:absolute;left:var(--half);right:var(--half);bottom:3px;border-top:1.25px solid var(--muted)}
+.lanes .step::after{content:"";position:absolute;right:var(--half);bottom:0;width:7px;height:7px;border:solid var(--muted);border-width:1.25px 1.25px 0 0;transform:rotate(45deg);transform-origin:center}
+.lanes .step.back::after{right:auto;left:var(--half);transform:rotate(-135deg)}
+.lanes .step.self{padding:0 6px}
+.lanes .step.self::before, .lanes .step.self::after{display:none}
+.lanes .step.self > span{padding:5px 9px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)}
+.lanes .step.is-new::before{border-top-width:2px;border-color:var(--new)}
+.lanes .step.is-new::after{border-color:var(--new);border-width:2px 2px 0 0}
+.lanes .step.is-new > span, .lanes .step.self.is-new > span{color:var(--new-ink)}
+.lanes .step.self.is-new > span{border:2px solid var(--new)}
+.lanes .step.is-you::before, .lanes .step.is-you::after{border-color:var(--accent)}
+.lanes .step.is-you > span{color:var(--accent-ink);font-weight:600}
+.lanes .step.self.is-you > span{border-color:var(--accent);background:var(--accent-wash)}
+.lanes .step.dim > span{color:var(--faint)}
+.lanes .gap{grid-column:1 / -1;position:relative;text-align:center;font-size:12.5px;color:var(--muted)}
+.lanes .gap > span{padding:1px 10px;background:var(--surface);border-radius:999px}
+
+/* part: pair. What changed: old and new side by side, drawn alike; a wording change marked inline with del and ins */
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pair > div{min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 15px 14px;font-size:15px;line-height:1.55}
+.change{margin:14px 2px 0;font-size:15px}
+
+/* part: stats and bars. How much, against what: each number with its baseline; bars on one scale (--max), --v each value, --target a dashed line */
+.stats{display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:12px;margin-bottom:20px}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 15px 13px}
+.stat .label{font-weight:400;margin:0}
+.stat .value{display:block;font-size:30px;line-height:1.25;font-weight:650;letter-spacing:-.025em}
+.stat .base{display:block;font-size:13px;color:var(--muted)}
+.stat .base.good{color:var(--new-ink)}
+.bars{--max:10;display:grid;grid-template-columns:fit-content(34%) minmax(0, 1fr) auto;gap:10px 14px;align-items:center;font-size:14px}
+.bars > div{display:contents}
+.bars > div > span{font-size:13.5px;line-height:1.35;color:var(--muted);text-align:right}
+.bars .track{position:relative;height:22px;border-radius:4px;background:var(--well)}
+.bars .track i{display:block;height:100%;width:calc(min(var(--v), var(--max)) / var(--max) * 100%);background:var(--faint);border-radius:4px}
+.bars .is-you i{background:var(--accent)}
+.bars b{font-weight:600;white-space:nowrap;text-align:right}
+.bars[style*="--target"] .track::after{content:"";position:absolute;top:-4px;bottom:-4px;left:calc(var(--target) / var(--max) * 100%);border-left:1.5px dashed var(--fg)}
+
+/* part: options. Which option and why: one row per option, same columns; tr.rec is the recommendation. Every table stays a table on a phone and scrolls sideways inside .wide; .options (or .pin-first) pins a short row-label first column */
+table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.5;margin-top:18px}
+th, td{text-align:left;vertical-align:top;padding:11px 12px;border-bottom:1px solid var(--line);overflow-wrap:break-word}
+.wide > table{min-width:560px}
+.wide > table:is(.options, .pin-first) :is(th, td):first-child:not([colspan]){position:sticky;left:0;z-index:1;background:var(--cell-bg, var(--bg))}
+/* a group row spanning the table (colspan) is not pinned; its label, wrapped in an element, stays in view while the row scrolls */
+.wide > table:is(.options, .pin-first) [colspan] > :first-child{position:sticky;left:12px;display:inline-block}
+.frame{--cell-bg:var(--surface)}
+.frame table{margin-top:0}
+thead th{display:table-cell;padding-bottom:8px;border-bottom-color:var(--line2)}
+.options td:first-child{font-weight:600}
+tr.rec td{background:var(--accent-wash)}
+tr.rec td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+.wide > table tr.rec{--cell-bg:var(--accent-wash)}
+.chip-rec{display:block;width:fit-content;margin-top:4px;font-size:11.5px;font-weight:600;line-height:17px;padding:0 7px;border-radius:999px;color:var(--accent-ink);background:var(--bg);box-shadow:inset 0 0 0 1px var(--accent-line)}
+.wide{overflow-x:auto;-webkit-overflow-scrolling:touch}
+
+/* part: details. Detail within reach, off the main line */
+details{border-block:1px solid var(--line);padding:13px 0;margin-top:44px}
+details + details{margin-top:-1px}
+summary{cursor:pointer;font-weight:600}
+summary::marker{color:var(--muted)}
+details[open] > summary{margin-bottom:8px}
+
+@media (max-width: 640px) {
+  main{padding:32px 16px 72px}
+  h1{font-size:26px}
+  h2{font-size:19px;margin-top:36px;padding-top:22px}
+  .lead{font-size:18px}
+  .frame{padding:20px 14px 16px}
+  .specimen, .pair{grid-template-columns:minmax(0, 1fr)}
+  .specimen{gap:18px}
+  .walk > li{grid-template-columns:40px minmax(0, 1fr);column-gap:28px}
+  .walk > li::before{left:53px}
+  .walk > li::after{left:48px}
+  .bars{grid-template-columns:minmax(0, 1fr) auto;row-gap:4px;column-gap:10px}
+  .bars span{grid-column:1 / -1;text-align:left;margin-top:6px}
+  /* a table scrolls in its box: each column as wide as its words need, long text wraps at 15em; a pinned row label at most 9em */
+  .wide > table{width:max-content;min-width:100%}
+  .wide > table :is(th, td):not([colspan]){max-width:15em}
+  .wide > table:is(.options, .pin-first) :is(th, td):first-child:not([colspan]){max-width:9em;box-shadow:inset -1px 0 0 var(--line)}
+  .wide > table:is(.options, .pin-first) tr.rec td:first-child:not([colspan]){box-shadow:inset 2px 0 0 var(--accent), inset -1px 0 0 var(--line)}
+}
+</style>
+<style>
+pre.ts{font-size:12.5px;line-height:1.6;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow-x:auto}
+pre.ts .c{color:var(--muted)} pre.ts .s{color:var(--steel-ink)} pre.ts b.kw{color:var(--accent-ink);font-weight:700}
+code.k{font-size:.9em;color:var(--accent-ink);background:var(--accent-wash);border-radius:4px;padding:0 4px;font-weight:600}
+.st{display:inline-block;font-size:11.5px;font-weight:600;line-height:17px;padding:0 7px;border-radius:999px;white-space:nowrap;vertical-align:1px}
+.st.ok{color:var(--on-new-tag);background:var(--new-tag)} .st.demo{color:var(--steel-ink);background:var(--steel-wash)} .st.todo{color:var(--muted);background:var(--well)}
+.hub{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px}
+.hub .cell b{display:block;margin-bottom:2px}
+.core{max-width:560px;margin:0 auto 6px;text-align:center}
+.down{text-align:center;color:var(--faint);font-size:18px;line-height:1.2;margin:2px 0}
+table td code, table th code{white-space:nowrap}
+.stages{display:flex;flex-wrap:wrap;gap:8px;counter-reset:none}.stages > .cell{flex:1 1 112px;min-width:0}
+</style></head><body><main lang="zh-CN"><p class="kicker">软件工厂 · 生产级方案全景（汇总 doc#2397 到 doc#2408）</p>
+<h1>软件工厂要做出生产级企业应用，需要做哪些事</h1>
+<p class="lead">软件工厂要做的事归成四块：<strong>一份与技术栈无关的应用定义 Blade Blueprint</strong>；<strong>把定义落到具体技术栈的 Stack Pack</strong>；<strong>阶段骨架固定、细节可配置的开发流程</strong>；<strong>在流程里自动拉起的验证 Bots</strong>。思路只有一条：把“靠模型自觉”换成“由平台生成、检查和拦截”。蓝图写一次，数据库结构、权限规则、校验、测试、AI 工具和文档都从它生成。流程只规定每一步交什么、过什么检查，具体怎么做由选定的 Stack Pack 提供。</p>
+<div class="call"><p class="label">建议的第一步</p><p class="ask">先把 PocketBase Stack Pack 连同蓝图工具链做完整，同时搭好一致性测试和回放评测。</p><p>CRM 原型已经验证了蓝图能校验、能生成 PocketBase 代码、能生成图示和 AI 工具（doc#2405、doc#2406、doc#2408）。下一步是把这些接进工厂流程，变成发布门禁。</p></div>
+
+<h2>1. 全景：四块东西和它们的关系</h2>
+<figure><div class="frame"><div class="boxes">
+  <div class="group"><b>工厂流程　平台定义阶段和门禁；档位、Stack Pack 插槽、项目覆盖三处可配置</b>
+    <div class="stages"><div class="cell">0 分流<small>选档位和 Stack Pack</small></div><div class="cell">1 需求确认<small>原型 + 蓝图图示，用户确认</small></div><div class="cell is-you">2 蓝图<small>写或改 Blueprint</small></div><div class="cell">3 生成与实现<small>生成骨架，写例外代码</small></div><div class="cell">4 验证<small>检查器 + Bots</small></div><div class="cell">5 发布<small>快照、备份、比对</small></div><div class="cell">6 变更<small>蓝图差异驱动</small></div></div>
+  </div>
+  <i class="to">产物写进蓝图</i>
+  <div class="row">
+    <div class="group is-you"><b>Blade Blueprint　与技术栈无关的唯一定义</b>
+      <div class="row"><div class="cell">数据与归属</div><div class="cell">权限</div><div class="cell">规则与状态流转</div></div>
+      <div class="row"><div class="cell">动作</div><div class="cell">统计口径</div><div class="cell">验收例子</div></div>
+      <small>TS 文件 → JSON 中间格式（IR）。覆盖不了的业务走具名扩展点，见第 4 节</small>
+    </div>
+    <i class="to">编译</i>
+    <div class="group"><b>Stack Pack　与技术栈相关的实现</b>
+      <div class="cell is-you">PocketBase<small>先做完整，用 smart-crm 加固后的代码做原型</small></div>
+      <div class="cell">自主私有云</div>
+      <div class="cell">Java / Spring</div>
+      <small>每个都包含：能力声明、起步骨架、编译器、正确写法库、检查器、发布与数据、阶段知识</small>
+    </div>
+  </div>
+  <i class="to">产出</i>
+  <div class="row">
+    <div class="group"><b>运行中的应用</b><div class="cell">界面 · 接口 · AI 助手工具<small>三条入口走同一套权限和规则</small></div><div class="cell">数据<small>迁移、备份、导入、体检</small></div></div>
+    <div class="group"><b>验证 Bots　流程自动拉起</b><div class="cell">测试 · 审查 · 红队<small>只看蓝图和运行中的应用；回执结构化，和发布绑定</small></div></div>
+    <div class="group"><b>评测　证明工厂本身可靠</b><div class="cell">一致性套件 · 缺陷注入 · 回放评测</div></div>
+  </div>
+</div></div>
+<figcaption><b>流程决定“交什么、过什么检查”，Stack Pack 决定“怎么做”，蓝图是两边共用的语言。</b>换技术栈不用换流程；客户侧的模型也只需要学一种蓝图格式。</figcaption></figure>
+
+<div class="wide"><table class="pin-first">
+<thead><tr><th>组成部分</th><th>负责什么</th><th>谁拥有</th><th>做到哪了</th></tr></thead>
+<tbody>
+<tr><td><b>Blade Blueprint</b></td><td>用一份声明写清数据、权限、规则、状态流转、动作、统计口径和验收例子；所有生成和检查都从它出发</td><td>平台定义格式；每个应用一份</td><td><span class="st ok">原型</span> v0.1 规范和 CRM 实例，见《Blade Blueprint》文档</td></tr>
+<tr><td><b>Stack Pack</b></td><td>把蓝图落到一个具体技术栈：骨架、编译器、检查器、发布与数据、给模型的阶段知识</td><td>平台内部开发</td><td><span class="st ok">原型</span> PocketBase 生成器；<span class="st todo">待做</span> 其余部分</td></tr>
+<tr><td><b>工厂流程</b></td><td>阶段、产物、门禁；在关键阶段自动拉起 Bots；变更时只重跑受影响的部分</td><td>平台</td><td><span class="st todo">待做</span> 现在是提示词里的约定，没有强制</td></tr>
+<tr><td><b>验证 Bots</b></td><td>补确定性检查覆盖不到的地方：业务是否合理、探索式越权、体验</td><td>平台定义角色；BA 任务看板运行</td><td><span class="st todo">待做</span> BA 看板已有约一半能力</td></tr>
+<tr><td><b>评测</b></td><td>用黄金应用、缺陷注入和真实需求回放，衡量每次改进</td><td>平台</td><td><span class="st todo">待做</span></td></tr>
+</tbody></table></div>
+
+<h2>2. 流程：骨架固定，三处可配置</h2>
+<p>流程不应该写死，也不应该完全放开。<b>阶段骨架和门禁编号由平台固定</b>：统一的界面、发布门禁和评测都要靠它，客户侧模型也只学一套。在这个骨架上开放三处配置：</p>
+<figure><div class="frame"><div class="boxes">
+  <div class="row">
+    <div class="cell"><b>① 档位</b><small>小工具 / 部门级 / 企业级。决定哪些门禁必须通过，例如小工具可以不要状态流转和红队</small></div>
+    <div class="cell"><b>② Stack Pack 插槽</b><small>每个阶段留有插槽，Stack Pack 填入实现，也可以追加步骤，例如 Java 在蓝图阶段加一次接口契约评审</small></div>
+    <div class="cell"><b>③ 项目覆盖</b><small>单个项目可以加步骤、收紧门禁；“不可逆损失”类门禁（权限、备份、发布前快照）不能放宽</small></div>
+  </div>
+  <i class="to">按优先级叠加</i>
+  <div class="cell is-you">本项目实际执行的流程<small>每道门禁都有编号，例如 authz.matrix、examples、audit.sql、backup.on</small></div>
+</div></div>
+<figcaption><b>配置改的是“哪些检查必须过、每一步多做什么”，不改阶段本身。</b>叠加优先级：项目 &gt; Stack Pack &gt; 平台内置，借鉴 GitHub Spec Kit 的 preset。</figcaption></figure>
+
+<h3>流程怎么和 Stack Pack 配合</h3>
+<p>两边靠<b>门禁编号</b>对应，不靠阶段名。流程说“验证阶段必须通过 <code class="k">authz.matrix</code>”；PocketBase Stack Pack 登记“<code class="k">authz.matrix</code> 由 <code>blade pb rules test</code> 实现”，Java Stack Pack 登记由生成的 JUnit 实现。某个 Stack Pack 没有实现某项检查时，门禁如实显示<b>“未验证（底座不支持）”</b>，再由档位决定能不能发布。Stack Pack 还要声明自己的能力（事务、实时、行级权限、多实例、上限），分流阶段据此推荐底座，门禁据此判断哪些检查适用。</p>
+<pre class="ts"><code><span class="c">// factory.config.ts：一个项目的流程配置（示意）</span>
+export default factory({
+  tier: <span class="s">&#x27;部门级&#x27;</span>,                       <span class="c">// ① 档位：决定门禁严格程度</span>
+  stack: <span class="s">&#x27;pocketbase&#x27;</span>,                  <span class="c">// 选定的 Stack Pack，带来它的插槽实现</span>
+  stages: {                             <span class="c">// ③ 项目覆盖：只能加、只能收紧</span>
+    蓝图: { add: [<span class="s">&#x27;业务方确认规则的中文版&#x27;</span>] },
+    验证: { bots: [<span class="s">&#x27;测试&#x27;</span>, <span class="s">&#x27;审查&#x27;</span>], require: [<span class="s">&#x27;authz.matrix&#x27;</span>, <span class="s">&#x27;examples&#x27;</span>, <span class="s">&#x27;audit.sql&#x27;</span>] },
+    发布: { require: [<span class="s">&#x27;backup.on&#x27;</span>, <span class="s">&#x27;data.diff&#x27;</span>] },
+  },
+})</code></pre>
+<div class="wide"><table class="pin-first">
+<thead><tr><th>阶段</th><th>交什么（写进蓝图或回执）</th><th>门禁</th><th>PocketBase 插槽举例</th></tr></thead>
+<tbody>
+<tr><td>0 分流</td><td>档位、选定的 Stack Pack</td><td>选中底座的能力覆盖档位要求</td><td>能力声明：单实例、事务路由、文件</td></tr>
+<tr><td>1 需求确认</td><td>界面原型、验收例子（<code class="k">examples</code>）、确认后的基线版本</td><td>每条必做故事都有可判定的验收例子；用户已确认</td><td>无（与技术栈无关）</td></tr>
+<tr><td>2 蓝图</td><td>数据、权限、规则、状态流转、动作、口径</td><td>蓝图校验 0 错误；新增提醒有人确认</td><td>附加定义（PocketBase 无；Java 有模块边界）</td></tr>
+<tr><td>3 生成与实现</td><td>生成的骨架 + 例外代码</td><td>能编译；静态检查通过；例外都有验收例子</td><td>迁移、规则、写入守卫、动作路由生成器；正确写法库</td></tr>
+<tr><td>4 验证</td><td>检查和 Bots 的结构化回执</td><td>权限矩阵、验收例子、线上数据体检全部通过</td><td>隔离实例、按角色造账号</td></tr>
+<tr><td>5 发布</td><td>发布回执</td><td>发布前快照、备份已开启、发布前后数据比对</td><td>容器、持久卷、备份、导入</td></tr>
+<tr><td>6 变更</td><td>蓝图差异</td><td>只重跑差异影响到的检查和验收例子</td><td>增量迁移、增量测试</td></tr>
+</tbody></table></div>
+<p>这次 CRM 最缺的是第 1 阶段的确认（见第 3 节）和第 6 阶段。上线前后有上百条增量需求，每条都应该先改蓝图，再由平台算出影响范围，然后只验证受影响的部分。</p>
+
+<h2>3. 需求确认：原型和蓝图一起给用户看</h2>
+<p>现在工厂直接从对话走到蓝图，中间缺一个<b>和用户一起确认需求</b>的环节。这一环节也是生产合同里要加的一项，具体设计会线下讨论；下面是我建议的形态和可参考的方向。</p>
+<p><b>建议的形态：一份“需求确认书”，界面原型在前，蓝图图示在后，两者互相链接。</b>业务人员先看界面，因为那是他们熟悉的东西；点界面上的按钮、表单、列表，就能看到它背后连着蓝图里的哪个动作、改哪些数据、谁能用、受哪些规则约束。整体的实体关系图、权限图和状态机放在后面，供想看全貌的人和 IT 负责人确认。</p>
+<figure><div class="frame"><span class="sample">示意</span><div class="row">
+  <div class="group"><b>原型：商机详情页（以“销售”身份查看）</b>
+    <div class="cell">商机名称 · 金额 · 阶段 <small>阶段只能按流转图前进一步</small></div>
+    <div class="cell is-you">按钮“提交周报” ①</div>
+    <div class="cell">列表“拜访活动” ② <small>只列本人负责或被指派的商机下的活动</small></div>
+  </div>
+  <i class="to">点开</i>
+  <div class="group is-you"><b>① 背后的蓝图</b>
+    <div class="cell">动作：提交周报 <small>谁能用：销售、售前、经理、项目经理、商务审批</small></div>
+    <div class="cell">会改动：周报、拜访活动、商机变更记录，以及商机的“已做工作”“下一步” 3 个字段</div>
+    <div class="cell">规则：同一周多次提交追加到同一份周报；重试只记一次</div>
+    <div class="cell">验收例子：一次拜访两个商机算一次拜访</div>
+  </div>
+</div></div>
+<figcaption><b>用户确认的是“这个按钮做什么、谁能用、会改什么”，不是代码。</b>原型上能切换角色，同一页面按角色显示不同的内容和按钮。</figcaption></figure>
+<p>要做到这一点，蓝图需要再加一类声明 <code class="k">screens</code>：每个页面由哪些组件组成，每个组件绑定到哪个数据、动作或统计口径。原型可以由这类声明生成，也可以由模型先画、再标注绑定；校验器检查每个按钮都连着一个动作、每个动作都有入口、每个角色看到的页面和它的权限一致。</p>
+<div class="cols">
+<div class="cell"><b>确认后冻结成基线</b><small>用户确认的那一版“原型 + 蓝图 + 验收例子”存为基线版本，作为合同附件和验收依据</small></div>
+<div class="cell"><b>变更按蓝图差异计量</b><small>之后的每次需求变更都是相对基线的一份差异：加了几个字段、几条规则、几个动作，影响哪些页面和数据。这既是变更阶段的输入，也能作为合同里变更计量的依据</small></div>
+<div class="cell"><b>验收直接对着例子</b><small>上线验收就是跑基线里的验收例子，并让用户在真实应用里按角色走一遍原型里的页面</small></div>
+</div>
+<p>也可以把原型和蓝图分成两份文档，各自更简单；代价是用户很难看出界面和规则的对应关系，这次 CRM 里“权限矩阵只改了界面、服务端没跟上”正是这种脱节。所以我倾向放在一起，但分层：先界面，后全貌。</p>
+<p>可参考的方向：</p>
+<ul>
+<li><b>以例子为规格</b>（Specification by Example、BDD 的 Given/When/Then）：用户确认的是具体例子，例子直接变成测试。</li>
+<li><b>从数据模型生成界面</b>：SAP Fiori elements 用 CDS 注解生成列表和详情页；Amplify 从数据模型生成表单。说明 <code class="k">screens</code> 可以只写“绑定什么”，布局由 Stack Pack 生成。</li>
+<li><b>设计稿带标注交接</b>：Figma Dev Mode 的标注和组件属性，可以借来做“组件 → 蓝图”的绑定。</li>
+<li><b>可点击原型工具</b>：v0、Lovable、Bolt 这类工具出原型很快，但界面和数据规则是脱节的；我们的差异点就是原型背后连着可校验的蓝图。</li>
+<li><b>需求可追溯</b>：需求 → 蓝图声明 → 测试 → 发布回执，一条链能追到底；这也是企业客户验收和审计常问的问题。</li>
+</ul>
+
+<h2>4. Blade Blueprint：统一的应用定义</h2>
+<p>蓝图是一个 TypeScript 文件，执行后得到一份 JSON 中间格式（IR）。它只写<b>出错代价高、又能被机器检查</b>的部分：数据和归属、权限、规则、状态流转、动作、统计口径、验收例子。用 TS 是因为模型最熟悉它，写错时 <code>tsc</code> 当场报错，也不用另写解析器（Wasp 今年也因此放弃了自造 DSL）。下面是 CRM 蓝图里“商机”的一段：</p>
+<pre class="ts"><code>projects: <b class="kw">entity</b>(<span class="s">&#x27;商机&#x27;</span>, {
+  <b class="kw">fields</b>: { name: text(<span class="s">&#x27;商机名称&#x27;</span>).required(), amount: money(<span class="s">&#x27;金额（万元）&#x27;</span>),
+            stage: oneOf(<span class="s">&#x27;阶段&#x27;</span>, STAGES).required(), deal_status: oneOf(<span class="s">&#x27;成交状态&#x27;</span>, [...]),
+            <b class="kw">owner</b>: ref(<span class="s">&#x27;负责人&#x27;</span>, <span class="s">&#x27;users&#x27;</span>), <b class="kw">team</b>: ref(<span class="s">&#x27;团队&#x27;</span>, <span class="s">&#x27;teams&#x27;</span>), presales: refs(<span class="s">&#x27;售前&#x27;</span>, <span class="s">&#x27;users&#x27;</span>) },
+  <b class="kw">owner</b>: <span class="s">&#x27;owner&#x27;</span>, <b class="kw">team</b>: <span class="s">&#x27;team&#x27;</span>, <b class="kw">assigned</b>: [<span class="s">&#x27;presales&#x27;</span>, <span class="s">&#x27;project_manager&#x27;</span>],   <span class="c">// 记录归谁</span>
+  <b class="kw">access</b>: { <b class="kw">read</b>: <b class="kw">inScope</b>, <b class="kw">update</b>: [<b class="kw">roles</b>(<span class="s">&#x27;admin&#x27;</span>), <b class="kw">own</b>().<b class="kw">as</b>(<span class="s">&#x27;sales&#x27;</span>), <b class="kw">sameTeam</b>().<b class="kw">as</b>(<span class="s">&#x27;manager&#x27;</span>)] },
+  <b class="kw">rules</b>: f =&gt; ({ <span class="s">&#x27;丢单要写原因&#x27;</span>: f.deal_status.<b class="kw">is</b>(<span class="s">&#x27;已丢单&#x27;</span>).<b class="kw">then</b>(f.lost_reason.<b class="kw">present</b>()) }),
+  <b class="kw">flows</b>: f =&gt; [<b class="kw">flow</b>(f.deal_status, <span class="s">&#x27;成交状态&#x27;</span>, { 进行中: [<span class="s">&#x27;已赢单&#x27;</span>, <span class="s">&#x27;已丢单&#x27;</span>], 已丢单: [<span class="s">&#x27;进行中&#x27;</span>] },
+                    { <b class="kw">onEnter</b>: { 已赢单: { won_at: <span class="s">&#x27;now&#x27;</span> } } })],
+}),</code></pre>
+<p>同一份定义可以推出很多东西。下图是 CRM 原型里已经跑通的，以及将来要做的：</p>
+<figure><div class="frame">
+  <div class="cell is-you core"><b>crm.blueprint.ts</b><small>执行 → blueprint.ir.json → 各个生成器和检查器</small></div>
+  <div class="down">↓</div>
+  <div class="hub">
+    <div class="cell"><b>(a) 数据库结构和权限规则</b><small>按 Stack Pack 生成：PocketBase 的迁移、访问规则、写入守卫、动作路由；自主私有云和 Java 用各自的编译器</small><br><span class="st ok">PocketBase 原型</span> <span class="st todo">其他待做</span></div>
+    <div class="cell"><b>(b) 随时校验</b><small>引用是否完整、状态能否走到、权限漏洞、例外清单、改字段的影响范围；再把规则翻成 SQL，体检线上已有数据</small><br><span class="st ok">原型</span></div>
+    <div class="cell"><b>(c) AI 调用声明</b><small>每个动作生成工具说明（含必填项、允许改动范围、需确认），再生成助手技能和 MCP 转接层</small><br><span class="st ok">工具清单原型</span> <span class="st demo">示范 doc#2406</span></div>
+    <div class="cell"><b>(d) 文档和图示</b><small>实体关系图、角色权限图、状态机、规则的中文原话</small><br><span class="st ok">原型 doc#2408</span></div>
+    <div class="cell"><b>(e) 测试</b><small>角色 × 表 × 操作的权限矩阵、验收例子转测试、随机动作序列（每一步都检查全部规则）</small><br><span class="st ok">矩阵已生成</span> <span class="st todo">执行器待做</span></div>
+    <div class="cell"><b>(f) 类型</b><small>例外代码直接用生成的 TS 类型；规则也进类型，比如“已赢单的商机”必须有合同日期</small><br><span class="st ok">原型</span></div>
+    <div class="cell"><b>(g) 变更</b><small>新旧蓝图做差异：生成增量迁移、算出受影响的入口、报表、存量数据和测试</small><br><span class="st todo">待做</span></div>
+    <div class="cell"><b>(h) 形式化验证</b><small>权限导出给 Cedar，证明“没有角色能改自己的角色”；规则和状态机交给求解器找“合法但荒谬”的数据</small><br><span class="st todo">待做，接口已留</span></div>
+  </div>
+</div>
+<figcaption><b>一处声明，整条链路生效。</b>规则写一次，就被推到所有写入口（界面、AI 助手、导入、例外代码）、所有读取方（统计、报表）和测试。新增一个入口，它自动受约束、自动得到测试。</figcaption></figure>
+<p><b>覆盖不了的业务</b>（CRM 里约 4,000 行的预测、排名、周报分析）写成代码，挂在蓝图的具名扩展点上，分四级：扩展蓝图、具名扩展点、自由业务代码、绕过。越往下平台能保证的越少，要求的测试和审查越多。格式细节、CRM 逐项对照和完整工具链见另一份文档《Blade Blueprint》。</p>
+
+<h2>5. Stack Pack：把蓝图落到一个技术栈</h2>
+<p>一个 Stack Pack 是一个技术栈的全部“怎么做”。只有编译器、开发运行时、检查器、发布与数据这几项要为每个技术栈各写一份；能力声明和一致性测试结果的格式全平台统一。</p>
+<div class="wide"><table class="pin-first">
+<thead><tr><th>组成</th><th>做什么</th><th>PocketBase 现状</th></tr></thead>
+<tbody>
+<tr><td><b>能力声明</b></td><td>支持什么（事务、实时、文件、行级权限、多实例）、上限在哪；分流和门禁都靠它</td><td>没有；上限只写在技能文字里</td></tr>
+<tr><td>起步骨架</td><td>能运行的空应用</td><td>有 software-factory-starter</td></tr>
+<tr><td><b>编译器</b></td><td>蓝图 → 迁移、权限规则、写入守卫、动作路由、类型</td><td><span class="st ok">原型</span> gen-pocketbase.ts，13 个文件；未在真实 PocketBase 上跑过</td></tr>
+<tr><td>正确写法库</td><td>事务写入、批量查询、加载/错误/空三态、导入；配 lint 规则拦反面写法</td><td>smart-crm 加固后的代码可做原型</td></tr>
+<tr><td>开发运行时</td><td>起服务；从快照起隔离实例；按角色造测试账号</td><td>有启动；缺隔离实例和账号</td></tr>
+<tr><td><b>检查器</b></td><td>静态检查、配置审计、权限正反测试、迁移安全、请求预算</td><td>只有 blade db audit</td></tr>
+<tr><td><b>发布与数据</b></td><td>持久化、发布即迁移、备份恢复、真实数据导入、发布前后比对、回滚</td><td>容器和持久卷已由平台接管；缺备份、导入、比对</td></tr>
+<tr><td>阶段知识</td><td>按流程阶段切分的技能片段、坑位清单，只在对应阶段注入</td><td>一份 17KB 的整体技能</td></tr>
+<tr><td>一致性结果</td><td>这个 Stack Pack 跑黄金应用和缺陷注入的结果</td><td>没有</td></tr>
+</tbody></table></div>
+<p>开发顺序：PocketBase 先做完整；第二个（自主私有云）做完后再定 Stack Pack 的抽象接口，只凭一个例子抽出来的接口多半要返工；Java 放在后面。每个 Stack Pack 都要先通过一致性套件才能上线。</p>
+
+<h2>6. 改了蓝图，重新生成会不会冲掉已写的代码</h2>
+<p>不会，前提是<b>生成的代码和手写的代码从不写进同一个文件</b>（blade-gemini 在 msg#166783 整理了业界做法）：</p>
+<figure><div class="frame"><div class="row">
+  <div class="cell is-you"><b>blueprint/</b><small>人和智能体共同修改的唯一事实</small></div><i class="to">每次全量覆盖</i>
+  <div class="cell"><b>generated/</b><small>规则、守卫、路由、类型、动作签名；文件头带内容哈希，手改会被检查器打回</small></div><i class="to">只靠类型对齐</i>
+  <div class="cell"><b>handlers/ · custom/</b><small>例外代码，只在首次生成空骨架，之后永不覆盖；蓝图一改，tsc 会指出哪行对不上</small></div>
+</div></div>
+<figcaption><b>把文本冲突变成编译错误。</b>数据库变更只追加增量迁移：加表、加可选字段自动生成；改类型、删字段、可选变必填先跑体检看影响多少条存量数据，再补数据迁移。</figcaption></figure>
+
+<h2>7. 验证 Bots</h2>
+<p>BA 的任务看板已经能派生子会话、给子会话单独的 worktree、完成后通知主会话。还差这些：</p>
+<ul>
+<li><b>角色</b>：测试、审查、红队，用文件定义；审查者只读，由工具层强制。</li>
+<li><b>环境</b>：每个 Bot 拿到一份隔离的运行实例和数据库副本，而不只是代码。</li>
+<li><b>回执</b>：通过 / 未通过 / 未验证，附复现步骤；只有审查通过的那个提交才允许发布。</li>
+<li><b>触发</b>：阶段切换时由平台自动拉起，不靠主模型想起来。这次 CRM 轨迹里看板一次都没被用过。</li>
+</ul>
+<p>两条规则：<b>先跑确定性检查，Bots 只补检查覆盖不到的地方</b>；<b>Bot 的每条发现都要落成一条能复现的失败用例</b>，否则不进门禁。没有外部反馈时，模型自我纠错可能越改越差，被要求找问题的审查者也总能找到点什么。</p>
+
+<h2>8. 应用里的 AI 助手</h2>
+<p>蓝图里的每个动作同时生成三条入口：接口、界面调用、AI 助手工具，三条走同一套权限和规则，助手绕不过去。助手用当前用户的身份读数据，凭据只有 30 分钟；写操作先提议、用户确认后才执行。BA 内置助手通过技能加回调接入，外部智能体通过薄 MCP 转接层接入（doc#2406）。</p>
+
+<h2>9. 怎么证明工厂本身可靠</h2>
+<div class="cols">
+<div class="cell"><b>一致性套件</b><small>一份“黄金应用”蓝图（精简版 CRM：4 个角色、三种数据范围、状态流转、多表写入、导入、上千条数据），每个 Stack Pack 都生成同一个应用、跑同一套黑盒测试</small></div>
+<div class="cell"><b>缺陷注入</b><small>把这次 CRM 的 24 类问题做成“坏版本”：宽读规则、去掉事务、吞错、循环里逐条请求、不挂持久卷。检查器必须逐一报错</small></div>
+<div class="cell"><b>回放评测</b><small>把 smart-crm 的需求史脱敏后逐条重放，衡量“生产数据变化”“未测即上线”等指标在每次改进前后的变化</small></div>
+</div>
+
+<h2>10. 落地顺序</h2>
+<ol>
+<li><b>PocketBase Stack Pack v1 和蓝图工具链</b>：能力声明、编译器上真实 PocketBase、权限矩阵执行器、线上数据体检、备份与导入；同时搭一致性套件和回放评测。对应 doc#2398 的 MVP 0、1、2、R。</li>
+<li><b>流程阶段与门禁</b>：门禁编号、三处配置、第 6 阶段变更（蓝图差异 → 增量迁移和增量验证）、生成与手写分离。</li>
+<li><b>验证 Bots 和第二个 Stack Pack（自主私有云）</b>：做完后定下 Stack Pack 接口和蓝图格式 v1。</li>
+<li><b>Java Stack Pack、形式化验证</b>：权限导出给 Cedar；规则和状态机接求解器。</li>
+</ol>
+
+<details><summary>来源</summary>
+<p>doc#2397 轨迹复盘 · doc#2398 MVP 与优先级 · doc#2400 底座包与工厂流程评估 · doc#2401 蓝图格式选型 · doc#2402 数据约束与智能体动作 · doc#2405 蓝图规范 v0.1 与 CRM 实跑（blade-gemini）· doc#2406 AI 助手生成示范（blade-gemini）· doc#2408 CRM 蓝图一览 · msg#166783 生成与手写代码的冲突处理（blade-gemini）。</p>
+</details>
+</main></body></html>
