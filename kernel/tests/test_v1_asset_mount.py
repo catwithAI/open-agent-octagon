@@ -453,7 +453,16 @@ def test_fake_adhoc_run_executes_prompt_without_env_dir(
     assert verdict.attempt_id == attempt_id
     assert any(gate.layer == "L1" for gate in verdict.hard_gates)
     assert all(gate.status == "passed" for gate in verdict.hard_gates)
-    assert all(gate.probe_certified is False for gate in verdict.hard_gates)
+    assert all(
+        gate.probe_certified is True
+        for gate in verdict.hard_gates
+        if gate.layer == "L1"
+    )
+    assert all(
+        gate.probe_certified is False
+        for gate in verdict.hard_gates
+        if gate.layer == "L2"
+    )
 
 
 @pytest.mark.parametrize("metadata", [{}, {"adhoc_prompt": "   "}])

@@ -340,7 +340,6 @@ func (s *Server) projectEvidence(ctx context.Context, attemptID string, row map[
 	if executionStatus == "" {
 		executionStatus = "unknown"
 	}
-	failureKind := mapFailureKind(row)
 	provenance := s.projectProvenance(ctx, attemptID, row, nil, nil)
 	dir := s.contractAttemptDir(attemptID)
 	evidence := contracts.EvidencePayload{WireSummary: contracts.WireSummary{
@@ -349,6 +348,7 @@ func (s *Server) projectEvidence(ctx context.Context, attemptID string, row map[
 		UnverifiedClaims: 0,
 		SecurityEvents:   []map[string]any{},
 	}}
+	var securityEvents []map[string]any
 	if dir != "" {
 		if atif := findAtifFile(dir); atif != "" {
 			uri := fileURI(atif)
@@ -361,9 +361,14 @@ func (s *Server) projectEvidence(ctx context.Context, attemptID string, row map[
 				evidence.ArtifactsManifestHash = &hash
 			}
 		}
-		securityEvents := loadSecurityEvents(dir)
+		securityEvents = loadSecurityEvents(dir)
 		evidence.WireSummary = buildWireSummary(dir, securityEvents)
 	}
+	scores, err := s.repo.ListScores(ctx, attemptID)
+	if err != nil {
+		scores = nil
+	}
+	failureKind := mapFailureKind(row, scores, securityEvents)
 	cost := s.projectCost(ctx, attemptID, row)
 	bundle := contracts.EvidenceBundle{
 		SchemaVersion:   contracts.EvidenceBundleSchemaVersion,
@@ -522,7 +527,6 @@ func (s *Server) projectCost(ctx context.Context, attemptID string, row map[stri
 // ---------- Verdict projection ----------------------------------------------
 
 func (s *Server) buildVerdict(ctx context.Context, attemptID string, row map[string]any, baselineAttemptID string) (contracts.Verdict, error) {
-	failureKind := mapFailureKind(row)
 	dir := s.contractAttemptDir(attemptID)
 	atifExists := false
 	workspaceExists := false
@@ -536,6 +540,7 @@ func (s *Server) buildVerdict(ctx context.Context, attemptID string, row map[str
 		// Legacy/minimal schemas may not have the full scores shape.
 		scores = nil
 	}
+	failureKind := mapFailureKind(row, scores, securityEvents)
 	hardGates := buildHardGates(row, scores, securityEvents, failureKind, atifExists, workspaceExists)
 	var softFindings []contracts.SoftFinding
 	softFindings = make([]contracts.SoftFinding, 0)
@@ -559,14 +564,30 @@ func (s *Server) buildVerdict(ctx context.Context, attemptID string, row map[str
 	}
 	var decision, reason string
 	if failureKind != nil && *failureKind == "infra" {
-		code := strings.TrimSpace(rowString(row, "error_code"))
-		message := strings.TrimSpace(rowString(row, "error_message"))
+		statusLower := strings.ToLower(strings.TrimSpace(rowString(row, "status")))
+		code := firstNonEmpty(
+			strings.TrimSpace(rowString(row, "scoring_error_code")),
+			strings.TrimSpace(rowString(row, "error_code")),
+		)
+		message := firstNonEmpty(
+			strings.TrimSpace(rowString(row, "scoring_error_message")),
+			strings.TrimSpace(rowString(row, "error_message")),
+		)
+		scoringStatus := strings.ToLower(strings.TrimSpace(rowString(row, "scoring_status")))
 		parts := []string{"Infrastructure failure"}
 		switch {
+		case isInProgressStatus(statusLower):
+			parts = append(parts, "attempt_not_finished (status="+statusLower+")")
+		case isScoringInProgressStatus(scoringStatus):
+			parts = append(parts, "attempt_not_finished (scoring_status="+scoringStatus+")")
 		case code != "":
 			parts = append(parts, code)
 		case message != "":
 			parts = append(parts, message)
+		case isScoringInfraStatus(scoringStatus):
+			parts = append(parts, "scoring_status="+scoringStatus)
+		case !hasAnyScore(row, scores):
+			parts = append(parts, "scoring_missing")
 		default:
 			status := rowString(row, "status")
 			if status == "" {
@@ -889,33 +910,81 @@ func buildCreatedEvidence(spec contracts.RunSpec, runID, attemptID, taskID strin
 	}
 }
 
-func mapFailureKind(row map[string]any) *string {
+func isScoringInfraStatus(status string) bool {
+	switch status {
+	case "failed", "timed_out", "scoring_failed":
+		return true
+	default:
+		return false
+	}
+}
+
+func isInProgressStatus(status string) bool {
+	switch status {
+	case "pending", "queued", "running", "scoring":
+		return true
+	default:
+		return false
+	}
+}
+
+func isScoringInProgressStatus(status string) bool {
+	switch status {
+	case "queued", "running":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasAnyScore(row map[string]any, scores []repository.Score) bool {
+	if _, ok := toInt(row["score_total"]); ok {
+		return true
+	}
+	for _, score := range scores {
+		if strings.TrimSpace(score.Dimension) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func mapFailureKind(row map[string]any, scores []repository.Score, securityEvents []map[string]any) *string {
 	raw := strings.ToLower(strings.TrimSpace(rowString(row, "failure_kind")))
-	mapped := ""
+	status := strings.ToLower(strings.TrimSpace(rowString(row, "status")))
+	scoringStatus := strings.ToLower(strings.TrimSpace(rowString(row, "scoring_status")))
+	integrity := strings.ToLower(strings.TrimSpace(rowString(row, "model_integrity_status")))
+	hasSecurityVeto := criticalSecurityViolation(row, securityEvents) != nil
+
+	// 1. Model integrity violation always takes precedence over scoring/infra.
+	if raw == "model_integrity" || status == "model_integrity_failed" || integrity == "violated" {
+		v := "model_integrity"
+		return &v
+	}
+
+	// 2. Explicit non-scoring failure_kind / terminal statuses.
 	switch raw {
 	case "infra", "infrastructure", "infra_error", "infrastructure_error":
-		mapped = "infra"
+		if hasSecurityVeto {
+			return nil
+		}
+		v := "infra"
+		return &v
 	case "agent":
-		mapped = "agent"
+		v := "agent"
+		return &v
 	case "timeout":
-		mapped = "timeout"
-	case "model_integrity":
-		mapped = "model_integrity"
-	}
-	if mapped != "" {
-		return &mapped
-	}
-	status := strings.ToLower(strings.TrimSpace(rowString(row, "status")))
-	integrity := strings.ToLower(strings.TrimSpace(rowString(row, "model_integrity_status")))
-	if status == "model_integrity_failed" || integrity == "violated" {
-		v := "model_integrity"
+		v := "timeout"
 		return &v
 	}
 	switch status {
 	case "blade_service_unavailable", "server_unreachable", "provider_quota_exhausted",
 		"capture_infrastructure_failed", "sandbox_unavailable", "disk_exhausted", "auth_failed",
 		"cli_not_found", "session_create_failed", "session_socket_overflow", "input_snapshot_missing",
-		"scoring_failed", "infra", "infra_error":
+		"infra", "infra_error":
+		if hasSecurityVeto {
+			return nil
+		}
 		v := "infra"
 		return &v
 	case "timeout":
@@ -923,6 +992,27 @@ func mapFailureKind(row map[string]any) *string {
 		return &v
 	case "failed", "cli_error", "chat_failed", "interrupted":
 		v := "agent"
+		return &v
+	}
+
+	// 3. Critical security veto must never be masked by scoring failures or in-progress states.
+	if hasSecurityVeto {
+		return nil
+	}
+
+	// 4. In-progress execution or scoring must not be misclassified as block.
+	if isInProgressStatus(status) || isScoringInProgressStatus(scoringStatus) {
+		v := "infra"
+		return &v
+	}
+
+	// 5. Scoring failures and completed attempts without any score -> infra.
+	if raw == "scoring" || status == "scoring_failed" || isScoringInfraStatus(scoringStatus) {
+		v := "infra"
+		return &v
+	}
+	if status == "completed" && !hasAnyScore(row, scores) {
+		v := "infra"
 		return &v
 	}
 	return nil

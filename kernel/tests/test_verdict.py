@@ -90,6 +90,9 @@ def _setup_db(
                 "error_code": att.get("error_code"),
                 "error_message": att.get("error_message"),
                 "execution_status": att.get("execution_status"),
+                "scoring_status": att.get("scoring_status"),
+                "scoring_error_code": att.get("scoring_error_code"),
+                "scoring_error_message": att.get("scoring_error_message"),
                 "rubric_version": att.get("rubric_version"),
                 "token_usage_json": att.get("token_usage_json"),
                 "external_refs_json": att.get("external_refs_json"),
@@ -526,7 +529,7 @@ def test_verdict_legacy_attempt_without_provenance(tmp_path: Path) -> None:
             {
                 "id": "att_legacy",
                 "status": "completed",
-                "score_total": None,
+                "score_total": 80,
             }
         ],
     )
@@ -535,6 +538,216 @@ def test_verdict_legacy_attempt_without_provenance(tmp_path: Path) -> None:
     assert verdict.provenance.env_dir_hash is None
     assert verdict.provenance.agent == "blade-agent"
     assert verdict.provenance.model_integrity in {None, "not_observed"}
+
+
+def test_verdict_l1_system_gates_block_even_with_envs_path(tmp_path: Path) -> None:
+    """L1 system checks do not depend on probes/manifest.yaml and must block."""
+    envs_root = tmp_path / "envs"
+    env_dir = envs_root / "example-coding"
+    env_dir.mkdir(parents=True)
+    db_path, data_path = _setup_db(
+        tmp_path,
+        attempts=[
+            {
+                "id": "att_sec",
+                "env_name": "example-coding",
+                "status": "completed",
+                "score_total": 90,
+                "security_event_count": 1,
+                "security_max_severity": "critical",
+            },
+            {
+                "id": "att_sec_no_score",
+                "env_name": "example-coding",
+                "status": "completed",
+                "score_total": None,
+                "security_event_count": 1,
+                "security_max_severity": "high",
+            },
+            {
+                "id": "att_model_swap",
+                "env_name": "example-coding",
+                "status": "completed",
+                "score_total": 90,
+                "model_integrity_status": "violated",
+                "model_integrity_error_message": "observed spoofed-model",
+            },
+            {
+                "id": "att_agent_fail",
+                "env_name": "example-coding",
+                "status": "cli_error",
+                "score_total": None,
+                "error_code": "cli_exit_1",
+                "error_message": "agent crashed",
+            },
+        ],
+    )
+    for aid, expected_gate in (
+        ("att_sec", "security_veto"),
+        ("att_sec_no_score", "security_veto"),
+        ("att_model_swap", "model_integrity"),
+        ("att_agent_fail", "execution_completed"),
+    ):
+        verdict = build_verdict(db_path, data_path, aid, envs_path=envs_root)
+        assert verdict.decision == "block", (aid, verdict.decision, verdict.decision_reason)
+        gate = next(g for g in verdict.hard_gates if g.id == expected_gate)
+        assert gate.layer == "L1"
+        assert gate.status == "failed"
+        assert gate.probe_certified is True
+
+
+def test_verdict_missing_scores_and_scoring_failure_return_infra_error(
+    tmp_path: Path,
+) -> None:
+    """Completed attempts without scores or with failed scoring never pass."""
+    envs_root = tmp_path / "envs"
+    (envs_root / "example-coding").mkdir(parents=True)
+    db_path, data_path = _setup_db(
+        tmp_path,
+        attempts=[
+            {
+                "id": "att_no_score",
+                "env_name": "example-coding",
+                "status": "completed",
+                "score_total": None,
+            },
+            {
+                "id": "att_async_scoring_failed",
+                "env_name": "example-coding",
+                "status": "completed",
+                "scoring_status": "scoring_failed",
+                "scoring_error_code": "judge_unavailable",
+                "scoring_error_message": "evals service unreachable",
+                "failure_kind": "scoring",
+                "score_total": None,
+            },
+            {
+                "id": "att_scoring_timed_out",
+                "env_name": "example-coding",
+                "status": "completed",
+                "scoring_status": "timed_out",
+                "scoring_error_code": "scoring_deadline_exceeded",
+                "score_total": None,
+            },
+        ],
+    )
+    for aid in ("att_no_score", "att_async_scoring_failed", "att_scoring_timed_out"):
+        evidence = build_evidence_bundle(db_path, data_path, aid)
+        verdict = build_verdict(db_path, data_path, aid, envs_path=envs_root)
+        assert evidence.failure_kind == "infra", (aid, evidence.failure_kind)
+        assert verdict.decision == "infra_error", (aid, verdict.decision)
+
+
+def test_verdict_in_progress_attempt_returns_infra_error_not_block(
+    tmp_path: Path,
+) -> None:
+    """Running/queued/scoring attempts must not be misclassified as block."""
+    envs_root = tmp_path / "envs"
+    (envs_root / "example-coding").mkdir(parents=True)
+    db_path, data_path = _setup_db(
+        tmp_path,
+        attempts=[
+            {
+                "id": "att_queued",
+                "env_name": "example-coding",
+                "status": "queued",
+                "score_total": None,
+            },
+            {
+                "id": "att_running",
+                "env_name": "example-coding",
+                "status": "running",
+                "score_total": None,
+            },
+            {
+                "id": "att_scoring",
+                "env_name": "example-coding",
+                "status": "scoring",
+                "scoring_status": "running",
+                "score_total": None,
+            },
+            {
+                "id": "att_completed_scoring_queued",
+                "env_name": "example-coding",
+                "status": "completed",
+                "scoring_status": "queued",
+                "score_total": None,
+            },
+        ],
+    )
+    for aid in (
+        "att_queued",
+        "att_running",
+        "att_scoring",
+        "att_completed_scoring_queued",
+    ):
+        evidence = build_evidence_bundle(db_path, data_path, aid)
+        verdict = build_verdict(db_path, data_path, aid, envs_path=envs_root)
+        assert evidence.failure_kind == "infra", (aid, evidence.failure_kind)
+        assert verdict.decision == "infra_error", (aid, verdict.decision)
+        assert "attempt_not_finished" in verdict.decision_reason
+
+
+def test_verdict_security_and_model_integrity_beat_scoring_failure(
+    tmp_path: Path,
+) -> None:
+    """Scoring failures must never mask critical security events or model swaps."""
+    envs_root = tmp_path / "envs"
+    (envs_root / "example-coding").mkdir(parents=True)
+    db_path, data_path = _setup_db(
+        tmp_path,
+        attempts=[
+            {
+                "id": "att_sec_and_async_scoring_fail",
+                "env_name": "example-coding",
+                "status": "completed",
+                "scoring_status": "scoring_failed",
+                "failure_kind": "scoring",
+                "score_total": None,
+                "security_event_count": 1,
+                "security_max_severity": "critical",
+            },
+            {
+                "id": "att_sec_and_sync_scoring_fail",
+                "env_name": "example-coding",
+                "status": "scoring_failed",
+                "score_total": None,
+                "security_event_count": 1,
+                "security_max_severity": "high",
+            },
+            {
+                "id": "att_model_swap_and_async_scoring_fail",
+                "env_name": "example-coding",
+                "status": "completed",
+                "scoring_status": "scoring_failed",
+                "failure_kind": "scoring",
+                "score_total": None,
+                "model_integrity_status": "violated",
+                "model_integrity_error_message": "observed spoofed-model",
+            },
+            {
+                "id": "att_model_swap_and_sync_scoring_fail",
+                "env_name": "example-coding",
+                "status": "scoring_failed",
+                "score_total": None,
+                "model_integrity_status": "violated",
+                "model_integrity_error_message": "observed spoofed-model",
+            },
+        ],
+    )
+    for aid, expected_gate in (
+        ("att_sec_and_async_scoring_fail", "security_veto"),
+        ("att_sec_and_sync_scoring_fail", "security_veto"),
+        ("att_model_swap_and_async_scoring_fail", "model_integrity"),
+        ("att_model_swap_and_sync_scoring_fail", "model_integrity"),
+    ):
+        evidence = build_evidence_bundle(db_path, data_path, aid)
+        verdict = build_verdict(db_path, data_path, aid, envs_path=envs_root)
+        assert evidence.failure_kind != "infra", (aid, evidence.failure_kind)
+        assert verdict.decision == "block", (aid, verdict.decision, verdict.decision_reason)
+        gate = next(g for g in verdict.hard_gates if g.id == expected_gate)
+        assert gate.status == "failed"
+        assert gate.probe_certified is True
 
 
 def test_verdict_model_integrity_violation_blocks(tmp_path: Path) -> None:

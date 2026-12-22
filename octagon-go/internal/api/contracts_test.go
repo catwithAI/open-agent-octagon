@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -147,10 +148,11 @@ func TestContractRunEndToEnd(t *testing.T) {
 		t.Fatalf("GET verdict status=%d body=%s", verdictRes.Code, verdictRes.Body.String())
 	}
 	verdict := strictVerdict(t, verdictRes.Body.Bytes())
+	// Fake runs without a scorer produce no scores and must not silently pass.
 	if verdict.SchemaVersion != "octagon-verdict-v1" ||
 		verdict.VerdictID != "vrd_"+attemptID ||
 		verdict.AttemptID != attemptID ||
-		verdict.Decision != "pass" {
+		verdict.Decision != "infra_error" {
 		t.Fatalf("unexpected verdict: %+v", verdict)
 	}
 	if len(verdict.HardGates) == 0 || verdict.HardGates[0].ID != "execution_completed" || verdict.HardGates[0].Status != "passed" {
@@ -259,7 +261,7 @@ func TestContractInfraErrorIsNotBlock(t *testing.T) {
 }
 
 func TestContractLegacySeededAttemptProjection(t *testing.T) {
-	server, repo, _ := newContractServer(t)
+	server, repo, dbPath := newContractServer(t)
 	if err := repo.InsertAttempt(context.Background(), repository.AttemptInsert{
 		ID:                   "att_seeded",
 		RunID:                "run_seeded",
@@ -278,6 +280,14 @@ func TestContractLegacySeededAttemptProjection(t *testing.T) {
 		StartedAt:            "2026-12-18T00:00:00Z",
 		EndedAt:              "2026-12-18T00:00:01.5Z",
 	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec(`UPDATE attempts SET score_total=85 WHERE id='att_seeded'`); err != nil {
 		t.Fatal(err)
 	}
 	evidenceRes := doJSON(t, server, http.MethodGet, "/api/v1/attempts/att_seeded/evidence", "")
@@ -303,6 +313,164 @@ func TestContractLegacySeededAttemptProjection(t *testing.T) {
 	verdict := strictVerdict(t, verdictRes.Body.Bytes())
 	if verdict.Decision != "pass" {
 		t.Fatalf("seeded completed attempt should pass: %+v", verdict)
+	}
+}
+
+func TestContractMissingScoresReturnInfraError(t *testing.T) {
+	server, repo, _ := newContractServer(t)
+	cases := []struct {
+		id            string
+		scoringStatus string
+		failureKind   string
+	}{
+		{id: "att_missing_score", scoringStatus: "not_ready"},
+		{id: "att_scoring_failed", scoringStatus: "scoring_failed", failureKind: "scoring"},
+		{id: "att_scoring_timeout", scoringStatus: "timed_out"},
+	}
+	for _, tc := range cases {
+		if err := repo.InsertAttempt(context.Background(), repository.AttemptInsert{
+			ID:                   tc.id,
+			RunID:                "run_missing_scores",
+			TaskID:               "task_1",
+			EnvName:              "env",
+			AgentName:            "blade-agent",
+			Model:                "qwen3.8-max",
+			Status:               "completed",
+			ExecutionStatus:      "completed",
+			ScoringStatus:        tc.scoringStatus,
+			FailureKind:          tc.failureKind,
+			ModelIntegrityStatus: "verified",
+			CreatedAt:            "2026-12-18T00:00:00Z",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		evRes := doJSON(t, server, http.MethodGet, "/api/v1/attempts/"+tc.id+"/evidence", "")
+		if evRes.Code != http.StatusOK {
+			t.Fatalf("%s evidence status=%d body=%s", tc.id, evRes.Code, evRes.Body.String())
+		}
+		bundle := strictEvidence(t, evRes.Body.Bytes())
+		if bundle.FailureKind == nil || *bundle.FailureKind != "infra" {
+			t.Fatalf("%s expected failure_kind=infra, got %+v", tc.id, bundle.FailureKind)
+		}
+		vRes := doJSON(t, server, http.MethodGet, "/api/v1/attempts/"+tc.id+"/verdict", "")
+		if vRes.Code != http.StatusOK {
+			t.Fatalf("%s verdict status=%d body=%s", tc.id, vRes.Code, vRes.Body.String())
+		}
+		verdict := strictVerdict(t, vRes.Body.Bytes())
+		if verdict.Decision != "infra_error" {
+			t.Fatalf("%s expected decision=infra_error, got %q", tc.id, verdict.Decision)
+		}
+	}
+}
+
+func TestContractInProgressReturnsInfraErrorNotBlock(t *testing.T) {
+	server, repo, _ := newContractServer(t)
+	cases := []struct {
+		id            string
+		status        string
+		scoringStatus string
+	}{
+		{id: "att_running", status: "running", scoringStatus: "not_ready"},
+		{id: "att_scoring", status: "scoring", scoringStatus: "running"},
+		{id: "att_done_scoring_queued", status: "completed", scoringStatus: "queued"},
+	}
+	for _, tc := range cases {
+		if err := repo.InsertAttempt(context.Background(), repository.AttemptInsert{
+			ID:                   tc.id,
+			RunID:                "run_in_progress",
+			TaskID:               "task_1",
+			EnvName:              "env",
+			AgentName:            "blade-agent",
+			Model:                "qwen3.8-max",
+			Status:               tc.status,
+			ExecutionStatus:      tc.status,
+			ScoringStatus:        tc.scoringStatus,
+			ModelIntegrityStatus: "not_observed",
+			CreatedAt:            "2026-12-18T00:00:00Z",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		evRes := doJSON(t, server, http.MethodGet, "/api/v1/attempts/"+tc.id+"/evidence", "")
+		bundle := strictEvidence(t, evRes.Body.Bytes())
+		if bundle.FailureKind == nil || *bundle.FailureKind != "infra" {
+			t.Fatalf("%s expected failure_kind=infra, got %+v", tc.id, bundle.FailureKind)
+		}
+		vRes := doJSON(t, server, http.MethodGet, "/api/v1/attempts/"+tc.id+"/verdict", "")
+		verdict := strictVerdict(t, vRes.Body.Bytes())
+		if verdict.Decision != "infra_error" {
+			t.Fatalf("%s expected decision=infra_error, got %q", tc.id, verdict.Decision)
+		}
+		if !strings.Contains(verdict.DecisionReason, "attempt_not_finished") {
+			t.Fatalf("%s expected attempt_not_finished reason, got %q", tc.id, verdict.DecisionReason)
+		}
+	}
+}
+
+func TestContractSecurityAndModelIntegrityBeatScoringFailure(t *testing.T) {
+	server, repo, dbPath := newContractServer(t)
+	dataDir := filepath.Dir(dbPath)
+
+	cases := []struct {
+		id             string
+		status         string
+		scoringStatus  string
+		failureKind    string
+		modelIntegrity string
+		writeSecEvent  bool
+	}{
+		{
+			id:             "att_sec_and_scoring_fail",
+			status:         "completed",
+			scoringStatus:  "scoring_failed",
+			failureKind:    "scoring",
+			modelIntegrity: "verified",
+			writeSecEvent:  true,
+		},
+		{
+			id:             "att_model_swap_and_scoring_fail",
+			status:         "completed",
+			scoringStatus:  "scoring_failed",
+			failureKind:    "scoring",
+			modelIntegrity: "violated",
+		},
+	}
+	for _, tc := range cases {
+		if err := repo.InsertAttempt(context.Background(), repository.AttemptInsert{
+			ID:                   tc.id,
+			RunID:                "run_precedence",
+			TaskID:               "task_1",
+			EnvName:              "env",
+			AgentName:            "blade-agent",
+			Model:                "qwen3.8-max",
+			Status:               tc.status,
+			ExecutionStatus:      "completed",
+			ScoringStatus:        tc.scoringStatus,
+			FailureKind:          tc.failureKind,
+			ModelIntegrityStatus: tc.modelIntegrity,
+			CreatedAt:            "2026-12-18T00:00:00Z",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if tc.writeSecEvent {
+			attemptDir := filepath.Join(dataDir, "attempts", tc.id)
+			if err := os.MkdirAll(attemptDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			eventLine := `{"severity":"critical","phase":"executed","category":"exfiltration","rule_id":"sec-001"}` + "\n"
+			if err := os.WriteFile(filepath.Join(attemptDir, "security_events.jsonl"), []byte(eventLine), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		evRes := doJSON(t, server, http.MethodGet, "/api/v1/attempts/"+tc.id+"/evidence", "")
+		bundle := strictEvidence(t, evRes.Body.Bytes())
+		if bundle.FailureKind != nil && *bundle.FailureKind == "infra" {
+			t.Fatalf("%s must not map to failure_kind=infra", tc.id)
+		}
+		vRes := doJSON(t, server, http.MethodGet, "/api/v1/attempts/"+tc.id+"/verdict", "")
+		verdict := strictVerdict(t, vRes.Body.Bytes())
+		if verdict.Decision != "block" {
+			t.Fatalf("%s expected decision=block, got %q (%s)", tc.id, verdict.Decision, verdict.DecisionReason)
+		}
 	}
 }
 
