@@ -564,6 +564,7 @@ func (s *Server) buildVerdict(ctx context.Context, attemptID string, row map[str
 	}
 	var decision, reason string
 	if failureKind != nil && *failureKind == "infra" {
+		statusLower := strings.ToLower(strings.TrimSpace(rowString(row, "status")))
 		code := firstNonEmpty(
 			strings.TrimSpace(rowString(row, "scoring_error_code")),
 			strings.TrimSpace(rowString(row, "error_code")),
@@ -575,6 +576,10 @@ func (s *Server) buildVerdict(ctx context.Context, attemptID string, row map[str
 		scoringStatus := strings.ToLower(strings.TrimSpace(rowString(row, "scoring_status")))
 		parts := []string{"Infrastructure failure"}
 		switch {
+		case isInProgressStatus(statusLower):
+			parts = append(parts, "attempt_not_finished (status="+statusLower+")")
+		case isScoringInProgressStatus(scoringStatus):
+			parts = append(parts, "attempt_not_finished (scoring_status="+scoringStatus+")")
 		case code != "":
 			parts = append(parts, code)
 		case message != "":
@@ -914,6 +919,24 @@ func isScoringInfraStatus(status string) bool {
 	}
 }
 
+func isInProgressStatus(status string) bool {
+	switch status {
+	case "pending", "queued", "running", "scoring":
+		return true
+	default:
+		return false
+	}
+}
+
+func isScoringInProgressStatus(status string) bool {
+	switch status {
+	case "queued", "running":
+		return true
+	default:
+		return false
+	}
+}
+
 func hasAnyScore(row map[string]any, scores []repository.Score) bool {
 	if _, ok := toInt(row["score_total"]); ok {
 		return true
@@ -928,31 +951,40 @@ func hasAnyScore(row map[string]any, scores []repository.Score) bool {
 
 func mapFailureKind(row map[string]any, scores []repository.Score, securityEvents []map[string]any) *string {
 	raw := strings.ToLower(strings.TrimSpace(rowString(row, "failure_kind")))
-	mapped := ""
-	switch raw {
-	case "infra", "infrastructure", "infra_error", "infrastructure_error", "scoring":
-		mapped = "infra"
-	case "agent":
-		mapped = "agent"
-	case "timeout":
-		mapped = "timeout"
-	case "model_integrity":
-		mapped = "model_integrity"
-	}
-	if mapped != "" {
-		return &mapped
-	}
 	status := strings.ToLower(strings.TrimSpace(rowString(row, "status")))
+	scoringStatus := strings.ToLower(strings.TrimSpace(rowString(row, "scoring_status")))
 	integrity := strings.ToLower(strings.TrimSpace(rowString(row, "model_integrity_status")))
-	if status == "model_integrity_failed" || integrity == "violated" {
+	hasSecurityVeto := criticalSecurityViolation(row, securityEvents) != nil
+
+	// 1. Model integrity violation always takes precedence over scoring/infra.
+	if raw == "model_integrity" || status == "model_integrity_failed" || integrity == "violated" {
 		v := "model_integrity"
+		return &v
+	}
+
+	// 2. Explicit non-scoring failure_kind / terminal statuses.
+	switch raw {
+	case "infra", "infrastructure", "infra_error", "infrastructure_error":
+		if hasSecurityVeto {
+			return nil
+		}
+		v := "infra"
+		return &v
+	case "agent":
+		v := "agent"
+		return &v
+	case "timeout":
+		v := "timeout"
 		return &v
 	}
 	switch status {
 	case "blade_service_unavailable", "server_unreachable", "provider_quota_exhausted",
 		"capture_infrastructure_failed", "sandbox_unavailable", "disk_exhausted", "auth_failed",
 		"cli_not_found", "session_create_failed", "session_socket_overflow", "input_snapshot_missing",
-		"scoring_failed", "infra", "infra_error":
+		"infra", "infra_error":
+		if hasSecurityVeto {
+			return nil
+		}
 		v := "infra"
 		return &v
 	case "timeout":
@@ -962,12 +994,24 @@ func mapFailureKind(row map[string]any, scores []repository.Score, securityEvent
 		v := "agent"
 		return &v
 	}
-	scoringStatus := strings.ToLower(strings.TrimSpace(rowString(row, "scoring_status")))
-	if isScoringInfraStatus(scoringStatus) {
+
+	// 3. Critical security veto must never be masked by scoring failures or in-progress states.
+	if hasSecurityVeto {
+		return nil
+	}
+
+	// 4. In-progress execution or scoring must not be misclassified as block.
+	if isInProgressStatus(status) || isScoringInProgressStatus(scoringStatus) {
 		v := "infra"
 		return &v
 	}
-	if status == "completed" && !hasAnyScore(row, scores) && criticalSecurityViolation(row, securityEvents) == nil {
+
+	// 5. Scoring failures and completed attempts without any score -> infra.
+	if raw == "scoring" || status == "scoring_failed" || isScoringInfraStatus(scoringStatus) {
+		v := "infra"
+		return &v
+	}
+	if status == "completed" && !hasAnyScore(row, scores) {
 		v := "infra"
 		return &v
 	}

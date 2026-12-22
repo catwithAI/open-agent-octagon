@@ -54,7 +54,6 @@ _FAILURE_KIND_VALUES = {
     "infrastructure": "infra",
     "infra_error": "infra",
     "infrastructure_error": "infra",
-    "scoring": "infra",
     "agent": "agent",
     "timeout": "timeout",
     "model_integrity": "model_integrity",
@@ -63,6 +62,16 @@ _SCORING_INFRA_STATUSES = {
     "failed",
     "timed_out",
     "scoring_failed",
+}
+_IN_PROGRESS_STATUSES = {
+    "pending",
+    "queued",
+    "running",
+    "scoring",
+}
+_SCORING_IN_PROGRESS_STATUSES = {
+    "queued",
+    "running",
 }
 _INFRA_STATUSES = {
     "blade_service_unavailable",
@@ -293,27 +302,55 @@ def _map_failure_kind(
     security_events: list[dict[str, Any]] | None = None,
 ) -> str | None:
     raw = str(attempt.get("failure_kind") or "").strip().lower()
+    status = str(attempt.get("status") or "").strip().lower()
+    scoring_status = str(attempt.get("scoring_status") or "").strip().lower()
+    has_security_veto = (
+        _critical_security_violation(attempt, security_events or []) is not None
+    )
+
+    # 1. Model integrity violation always takes precedence over scoring/infra.
+    if (
+        raw == "model_integrity"
+        or status == "model_integrity_failed"
+        or model_integrity_status == "violated"
+    ):
+        return "model_integrity"
+
+    # 2. Explicit non-scoring failure_kind / terminal statuses.
     if raw:
         mapped = _FAILURE_KIND_VALUES.get(raw)
         if mapped:
+            if mapped == "infra" and has_security_veto:
+                return None
             return mapped
-    status = str(attempt.get("status") or "").strip().lower()
-    if status == "model_integrity_failed" or model_integrity_status == "violated":
-        return "model_integrity"
-    if status in _INFRA_STATUSES:
-        return "infra"
-    scoring_status = str(attempt.get("scoring_status") or "").strip().lower()
-    if scoring_status in _SCORING_INFRA_STATUSES:
-        return "infra"
+
+    if status in _INFRA_STATUSES and status != "scoring_failed":
+        return None if has_security_veto else "infra"
     if status == "timeout":
         return "timeout"
     if status in _AGENT_FAILURE_STATUSES:
         return "agent"
+
+    # 3. Critical security veto must never be masked by scoring failures or
+    #    in-progress states.
+    if has_security_veto:
+        return None
+
+    # 4. In-progress execution or scoring must not be misclassified as block.
+    if status in _IN_PROGRESS_STATUSES or scoring_status in _SCORING_IN_PROGRESS_STATUSES:
+        return "infra"
+
+    # 5. Scoring failures and completed attempts without any score -> infra.
+    if (
+        raw == "scoring"
+        or status == "scoring_failed"
+        or scoring_status in _SCORING_INFRA_STATUSES
+    ):
+        return "infra"
     if (
         status == "completed"
         and scores is not None
         and not _has_any_score(attempt, scores)
-        and _critical_security_violation(attempt, security_events or []) is None
     ):
         return "infra"
     return None
@@ -1395,6 +1432,7 @@ def build_verdict(
     soft_findings = deduped_findings
 
     if failure_kind == "infra":
+        status_lower = str(attempt.get("status") or "").strip().lower()
         error_code = str(
             attempt.get("scoring_error_code") or attempt.get("error_code") or ""
         ).strip()
@@ -1403,7 +1441,13 @@ def build_verdict(
         ).strip()
         scoring_status = str(attempt.get("scoring_status") or "").strip().lower()
         reason_parts = ["Infrastructure failure"]
-        if error_code:
+        if status_lower in _IN_PROGRESS_STATUSES:
+            reason_parts.append(f"attempt_not_finished (status={status_lower})")
+        elif scoring_status in _SCORING_IN_PROGRESS_STATUSES:
+            reason_parts.append(
+                f"attempt_not_finished (scoring_status={scoring_status})"
+            )
+        elif error_code:
             reason_parts.append(error_code)
         elif error_message:
             reason_parts.append(error_message)

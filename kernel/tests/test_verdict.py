@@ -638,6 +638,118 @@ def test_verdict_missing_scores_and_scoring_failure_return_infra_error(
         assert verdict.decision == "infra_error", (aid, verdict.decision)
 
 
+def test_verdict_in_progress_attempt_returns_infra_error_not_block(
+    tmp_path: Path,
+) -> None:
+    """Running/queued/scoring attempts must not be misclassified as block."""
+    envs_root = tmp_path / "envs"
+    (envs_root / "example-coding").mkdir(parents=True)
+    db_path, data_path = _setup_db(
+        tmp_path,
+        attempts=[
+            {
+                "id": "att_queued",
+                "env_name": "example-coding",
+                "status": "queued",
+                "score_total": None,
+            },
+            {
+                "id": "att_running",
+                "env_name": "example-coding",
+                "status": "running",
+                "score_total": None,
+            },
+            {
+                "id": "att_scoring",
+                "env_name": "example-coding",
+                "status": "scoring",
+                "scoring_status": "running",
+                "score_total": None,
+            },
+            {
+                "id": "att_completed_scoring_queued",
+                "env_name": "example-coding",
+                "status": "completed",
+                "scoring_status": "queued",
+                "score_total": None,
+            },
+        ],
+    )
+    for aid in (
+        "att_queued",
+        "att_running",
+        "att_scoring",
+        "att_completed_scoring_queued",
+    ):
+        evidence = build_evidence_bundle(db_path, data_path, aid)
+        verdict = build_verdict(db_path, data_path, aid, envs_path=envs_root)
+        assert evidence.failure_kind == "infra", (aid, evidence.failure_kind)
+        assert verdict.decision == "infra_error", (aid, verdict.decision)
+        assert "attempt_not_finished" in verdict.decision_reason
+
+
+def test_verdict_security_and_model_integrity_beat_scoring_failure(
+    tmp_path: Path,
+) -> None:
+    """Scoring failures must never mask critical security events or model swaps."""
+    envs_root = tmp_path / "envs"
+    (envs_root / "example-coding").mkdir(parents=True)
+    db_path, data_path = _setup_db(
+        tmp_path,
+        attempts=[
+            {
+                "id": "att_sec_and_async_scoring_fail",
+                "env_name": "example-coding",
+                "status": "completed",
+                "scoring_status": "scoring_failed",
+                "failure_kind": "scoring",
+                "score_total": None,
+                "security_event_count": 1,
+                "security_max_severity": "critical",
+            },
+            {
+                "id": "att_sec_and_sync_scoring_fail",
+                "env_name": "example-coding",
+                "status": "scoring_failed",
+                "score_total": None,
+                "security_event_count": 1,
+                "security_max_severity": "high",
+            },
+            {
+                "id": "att_model_swap_and_async_scoring_fail",
+                "env_name": "example-coding",
+                "status": "completed",
+                "scoring_status": "scoring_failed",
+                "failure_kind": "scoring",
+                "score_total": None,
+                "model_integrity_status": "violated",
+                "model_integrity_error_message": "observed spoofed-model",
+            },
+            {
+                "id": "att_model_swap_and_sync_scoring_fail",
+                "env_name": "example-coding",
+                "status": "scoring_failed",
+                "score_total": None,
+                "model_integrity_status": "violated",
+                "model_integrity_error_message": "observed spoofed-model",
+            },
+        ],
+    )
+    for aid, expected_gate in (
+        ("att_sec_and_async_scoring_fail", "security_veto"),
+        ("att_sec_and_sync_scoring_fail", "security_veto"),
+        ("att_model_swap_and_async_scoring_fail", "model_integrity"),
+        ("att_model_swap_and_sync_scoring_fail", "model_integrity"),
+    ):
+        evidence = build_evidence_bundle(db_path, data_path, aid)
+        verdict = build_verdict(db_path, data_path, aid, envs_path=envs_root)
+        assert evidence.failure_kind != "infra", (aid, evidence.failure_kind)
+        assert verdict.decision == "block", (aid, verdict.decision, verdict.decision_reason)
+        gate = next(g for g in verdict.hard_gates if g.id == expected_gate)
+        assert gate.status == "failed"
+        assert gate.probe_certified is True
+
+
 def test_verdict_model_integrity_violation_blocks(tmp_path: Path) -> None:
     db_path, data_path = _setup_db(
         tmp_path,
