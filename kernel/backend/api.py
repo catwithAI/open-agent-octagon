@@ -705,78 +705,6 @@ def _upstream_tokens_for_attempt(db_path: Path, attempt_id: str) -> dict[str, An
         return None
 
 
-def _list_rubric_candidate_artifacts_sync(
-    data_path: Path, limit: int = 100
-) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = []
-    root = data_path / "rubric-evolution" / "batches"
-    if not root.is_dir():
-        return items
-    paths = sorted(
-        root.glob("*/*/evolution-result.json"),
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
-    for path in paths[:max(1, min(limit, 1000))]:
-        try:
-            result = json.loads(path.read_text(encoding="utf-8"))
-            batch = json.loads((path.parent / "batch.json").read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        candidate = result.get("candidate_rubric") if isinstance(result, dict) else None
-        items.append({
-            "batch_id": batch.get("batch_id"),
-            "scope": batch.get("scope"),
-            "env_name": batch.get("env_name"),
-            "result": result.get("result"),
-            "summary": result.get("summary"),
-            "candidate_version": (
-                candidate.get("proposed_version")
-                if isinstance(candidate, dict) else None
-            ),
-            "parent_version": (
-                candidate.get("parent_version")
-                if isinstance(candidate, dict) else None
-            ),
-            "artifact_dir": str(path.parent.relative_to(data_path)),
-            "updated_at": path.stat().st_mtime,
-        })
-    return items
-
-
-def _list_directional_candidate_artifacts_sync(
-    data_path: Path, limit: int = 100
-) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = []
-    for domain, directory in (
-        ("process", "process-evolution"),
-        ("association", "association-evolution"),
-    ):
-        root = data_path / directory / "batches"
-        if not root.is_dir():
-            continue
-        for path in root.glob("*/evolution-result.json"):
-            try:
-                result = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
-            items.append({
-                "evolution_domain": domain,
-                "batch_id": path.parent.name,
-                "result": result.get("result"),
-                "summary": result.get("summary"),
-                "candidate_version": (
-                    (result.get("candidate") or {}).get("proposed_version")
-                    if domain == "process" else None
-                ),
-                "hypothesis_count": len(result.get("hypotheses") or []),
-                "artifact_dir": str(path.parent.relative_to(data_path)),
-                "updated_at": path.stat().st_mtime,
-            })
-    items.sort(key=lambda item: item["updated_at"], reverse=True)
-    return items[:max(1, min(limit, 1000))]
-
-
 def _get_attempt_detail_sync(db_path: Path, attempt_id: str) -> dict[str, Any] | None:
     with _open_sync(db_path) as conn:
         conn.row_factory = sqlite3.Row
@@ -848,11 +776,6 @@ def _get_attempt_detail_sync(db_path: Path, attempt_id: str) -> dict[str, Any] |
 
     detail["attribution"] = read_attributions(db_path.parent, attempt_id)
     detail["scores"] = [dict(s) for s in scores]
-    from .rubric_evolution.store import list_score_revisions_sync
-
-    detail["rubric_score_revisions"] = list_score_revisions_sync(
-        db_path, attempt_id
-    )
     # 安全维度：与 score_total 并列返回（不合并）。hitl JSON 解析成对象。
     detail["security"] = {
         "execution_locus": detail.pop("execution_locus", None),
@@ -1849,23 +1772,7 @@ async def _stream_run_events(
 # ---------- routes -------------------------------------------------------
 
 
-_LEGACY_API_PATHS = frozenset(
-    {
-        "/rubrics",
-        "/evolution/contracts",
-        "/evolution/directional-candidates",
-        "/evolution/association-hypotheses",
-        "/evolution/cross-layer-summary",
-        "/rubric-evolution/batches",
-        "/rubric-evolution/candidates",
-        "/runs/{run_id}/comparisons",
-        "/runs/{run_id}/compare",
-        "/runs/{run_id}/attempts/{attempt_id}/attribute",
-    }
-)
-
-
-def build_router(*, include_legacy: bool = True) -> APIRouter:
+def build_router() -> APIRouter:
     router = APIRouter(tags=["frontend"])
 
     @router.get("/agents")
@@ -1967,72 +1874,6 @@ def build_router(*, include_legacy: bool = True) -> APIRouter:
                 dispatcher, created.run_id, created.dispatch_jobs
             )
         return created.response()
-
-    @router.get("/rubrics")
-    async def list_rubrics() -> dict[str, Any]:
-        from .rubric_evolution.store import list_rubric_registry_sync
-
-        items = await asyncio.to_thread(
-            list_rubric_registry_sync, runtime_state.get().db_path
-        )
-        return {"items": items}
-
-    @router.get("/evolution/contracts")
-    async def list_evolution_contracts() -> dict[str, Any]:
-        from .rubric_evolution.cross_layer import list_evolution_contracts_sync
-
-        items = await asyncio.to_thread(
-            list_evolution_contracts_sync, runtime_state.get().db_path
-        )
-        return {"items": items}
-
-    @router.get("/evolution/directional-candidates")
-    async def list_directional_candidates(limit: int = 100) -> dict[str, Any]:
-        state = runtime_state.get()
-        items = await asyncio.to_thread(
-            _list_directional_candidate_artifacts_sync,
-            state.data_path,
-            max(1, min(limit, 1000)),
-        )
-        return {"items": items}
-
-    @router.get("/evolution/association-hypotheses")
-    async def list_association_hypotheses() -> dict[str, Any]:
-        from .rubric_evolution.cross_layer import list_association_hypotheses_sync
-
-        items = await asyncio.to_thread(
-            list_association_hypotheses_sync, runtime_state.get().db_path
-        )
-        return {"items": items}
-
-    @router.get("/evolution/cross-layer-summary")
-    async def get_cross_layer_summary() -> dict[str, Any]:
-        from .rubric_evolution.cross_layer import list_cross_layer_counts_sync
-
-        return await asyncio.to_thread(
-            list_cross_layer_counts_sync, runtime_state.get().db_path
-        )
-
-    @router.get("/rubric-evolution/batches")
-    async def list_rubric_evolution_batches(limit: int = 100) -> dict[str, Any]:
-        from .rubric_evolution.store import list_batch_summaries_sync
-
-        items = await asyncio.to_thread(
-            list_batch_summaries_sync,
-            runtime_state.get().db_path,
-            max(1, min(limit, 1000)),
-        )
-        return {"items": items}
-
-    @router.get("/rubric-evolution/candidates")
-    async def list_rubric_evolution_candidates(limit: int = 100) -> dict[str, Any]:
-        state = runtime_state.get()
-        items = await asyncio.to_thread(
-            _list_rubric_candidate_artifacts_sync,
-            state.data_path,
-            max(1, min(limit, 1000)),
-        )
-        return {"items": items}
 
     @router.get("/runs")
     async def list_runs(limit: int = 50, offset: int = 0) -> dict[str, Any]:
@@ -2594,19 +2435,11 @@ def build_router(*, include_legacy: bool = True) -> APIRouter:
                     await form.close()
         return {"files": saved}
 
-    if not include_legacy:
-        router.routes[:] = [
-            route
-            for route in router.routes
-            if getattr(route, "path", None) not in _LEGACY_API_PATHS
-        ]
     return router
 
 
-def register_routes(
-    app: FastAPI, prefix: str = "", *, include_legacy: bool = True
-) -> None:
-    app.include_router(build_router(include_legacy=include_legacy), prefix=prefix)
+def register_routes(app: FastAPI, prefix: str = "") -> None:
+    app.include_router(build_router(), prefix=prefix)
     from .wire.api import build_wire_router
     from .wire.proxy_api import build_proxy_router
 

@@ -178,21 +178,3 @@ jobs:
         run: |
           uv sync --extra dev
           uv run pytest -q
-
-  octagon-go:
-    name: octagon-go (go)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: octagon-go
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: octagon-go/go.mod
-          cache-dependency-path: octagon-go/go.sum
-
-      - name: Go test
-        run: go test ./...

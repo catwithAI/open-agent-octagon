@@ -457,7 +457,7 @@ def test_create_app_registers_decision_fork_route(tmp_path: Path) -> None:
     from backend.main import create_app
 
     db_path, data_path = _setup_run_db(tmp_path)
-    app = create_app(Settings(octagon=OctagonSection(data_path=data_path, display_only=True, legacy_api=True)))
+    app = create_app(Settings(octagon=OctagonSection(data_path=data_path, display_only=True)))
     route_paths = {getattr(r, "path", "") for r in app.routes}
     assert "/api/runs/{run_id}/decision-forks" in route_paths
     assert db_path.is_file()

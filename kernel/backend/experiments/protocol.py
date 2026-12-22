@@ -10,7 +10,6 @@ from typing import Any, Sequence
 from backend import runtime_state
 from backend.config import Settings
 from backend.profiles.loader import CatalogProfile
-from backend.skill_eval.bridge import resolve_skill_snapshots
 from backend.wire.policy import policy_rank
 
 from .hashing import canonical_hash
@@ -207,9 +206,9 @@ class ProtocolNormalizer:
             )
         resolved_skill_snapshots: list[dict[str, Any]] = []
         if requested.skill_snapshot_ids:
-            resolved_skill_snapshots = resolve_skill_snapshots(
-                self._effective_db_path(db_path),
-                requested.skill_snapshot_ids,
+            raise ValueError(
+                "skill_snapshot_ids are no longer supported: "
+                "Skill Eval has moved to skill-studio"
             )
         normalized = requested.model_copy(
             update={

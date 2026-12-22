@@ -71,7 +71,6 @@ BACKGROUND_WORK_SKIPPED: dict[str, str] = {
     "research_reconciliation": "改写历史 research 派生状态",
     "cost_settler": "持续访问上游 Management API 并改写成本账",
     "deadline_sweeper": "按 deadline 收敛历史 attempt / run",
-    "rubric_evolution": "调用分析模型并生成候选 Rubric Artifact",
     "wire_recovery": "改写历史 wire manifest",
 }
 

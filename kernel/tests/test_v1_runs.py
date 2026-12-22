@@ -475,30 +475,6 @@ def test_create_app_registers_v1_runs_route(tmp_path: Path) -> None:
     assert "/api/envs" in route_paths
     assert "/api/runs" in route_paths
     assert "/api/runs/{run_id}/attempts/{attempt_id}/wire" in route_paths
-    # Legacy non-kernel routes are isolated by default
-    assert "/api/rubrics" not in route_paths
-    assert "/api/experiments" not in route_paths
-    assert "/api/runs/{run_id}/decision-forks" not in route_paths
-    assert "/api/skill-eval/capabilities" not in route_paths
-
-
-def test_legacy_api_flag_mounts_legacy_routes(tmp_path: Path) -> None:
-    from backend.main import create_app
-
-    app = create_app(
-        Settings(
-            octagon=OctagonSection(
-                data_path=tmp_path,
-                envs_path=ENVS_DIR,
-                display_only=True,
-                legacy_api=True,
-            )
-        )
-    )
-    route_paths = {getattr(route, "path", "") for route in app.routes}
-    assert "/api/rubrics" in route_paths
-    assert "/api/experiments" in route_paths
-    assert "/api/runs/{run_id}/decision-forks" in route_paths
 
 
 def test_v1_runs_list_get_and_stop(tmp_path: Path) -> None:
