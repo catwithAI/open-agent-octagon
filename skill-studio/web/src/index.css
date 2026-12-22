@@ -3285,10 +3285,20 @@
   border-radius: 6px;
   font-size: 11.5px;
   font-weight: 600;
+  font-family: var(--mono);
   border: 1px solid var(--border);
   background: var(--bg-subtle);
   color: var(--text-muted);
   cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+.issue-sev-btn:hover:not(.issue-sev-btn-active) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.issue-sev-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 1px;
 }
 .issue-sev-btn-active.issue-sev-btn-p0 {
   background: rgba(239, 68, 68, 0.18);
@@ -3313,4 +3323,789 @@
 .issue-form-row .field-input {
   flex: 1;
   min-width: 0;
+}
+
+/* ==========================================================================
+   Linear / Plane 风格问题管理
+   ① 产物卡片内「一句话速记 + 单行问题列表」
+   ② 全宽 Issue Tracker（状态 Tab / 优先级 / 模型 / 搜索 / 行内操作）
+   全部基于设计令牌，亮暗双主题共用一套对比度。
+   ========================================================================== */
+
+/* ---------- ① 产物卡片内紧凑速记区 ---------- */
+
+.issue-quick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.issue-quick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issue-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  transition: background 0.12s;
+}
+
+.issue-quick-row:hover {
+  background: var(--bg-subtle);
+}
+
+.issue-quick-status {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: transparent;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+
+.issue-quick-status:hover {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.issue-quick-status-resolved {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.issue-quick-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issue-quick-row-resolved .issue-quick-title {
+  color: var(--text-dim);
+  text-decoration: line-through;
+}
+
+.issue-quick-delete {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+
+.issue-quick-row:hover .issue-quick-delete,
+.issue-quick-delete:focus-visible {
+  opacity: 1;
+}
+
+.issue-quick-delete:hover {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.issue-quick-compose {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.issue-sev-picker-compact {
+  gap: 3px;
+  flex-wrap: nowrap;
+}
+
+.issue-sev-picker-compact .issue-sev-btn {
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.issue-quick-input {
+  flex: 1 1 130px;
+  min-width: 90px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.issue-quick-input::placeholder {
+  color: var(--text-dim);
+}
+
+.issue-quick-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.issue-quick-submit,
+.issue-quick-edit {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.issue-quick-error {
+  color: var(--red);
+  font-size: 11px;
+}
+
+/* ---------- ② 全宽 Linear 风格 Issue Tracker ---------- */
+
+.issue-tracker {
+  margin-bottom: 18px;
+}
+
+.issue-tracker-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.issue-tracker-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.issue-tracker-total {
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.issue-tracker-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+}
+
+.issue-tracker-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+}
+
+.issue-tracker-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.issue-tracker-tab:hover {
+  color: var(--text);
+}
+
+.issue-tracker-tab-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.issue-tracker-tab-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.issue-tracker-tab-active .issue-tracker-tab-count {
+  background: var(--accent);
+  color: #fff;
+}
+
+.issue-tracker-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.issue-tracker-sev-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.issue-tracker-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+
+.issue-tracker-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.issue-tracker-pill-p0 {
+  border-color: var(--red-border);
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.issue-tracker-pill-p1 {
+  border-color: var(--amber-border);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.issue-tracker-pill-p2 {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.issue-tracker-pill-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.issue-tracker-pill-p0.issue-tracker-pill-active {
+  border-color: var(--red);
+  background: var(--red-soft);
+  color: var(--red);
+  box-shadow: 0 0 0 2px var(--red-soft);
+}
+
+.issue-tracker-pill-p1.issue-tracker-pill-active {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+  color: var(--amber);
+  box-shadow: 0 0 0 2px var(--amber-soft);
+}
+
+.issue-tracker-pill-p2.issue-tracker-pill-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.issue-tracker-pill-count {
+  opacity: 0.8;
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.issue-tracker-select {
+  width: auto;
+  min-width: 132px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.issue-tracker-search {
+  width: 190px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+
+.issue-tracker-create {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+
+.issue-tracker-create-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.issue-tracker-create-title {
+  flex: 1 1 220px;
+  min-width: 160px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+}
+
+.issue-tracker-textarea {
+  min-height: 64px;
+  padding: 7px 9px;
+  font-size: 12.5px;
+  resize: vertical;
+}
+
+.issue-tracker-create-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.issue-tracker-hint {
+  margin-right: auto;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.issue-tracker-error {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--red-border);
+  border-radius: 8px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 12px;
+}
+
+.issue-tracker-empty {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 10px;
+  padding: 16px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.issue-tracker-empty-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 12px;
+}
+
+.issue-tracker-list {
+  margin: 10px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  list-style: none;
+}
+
+.issue-tracker-row {
+  border-bottom: 1px solid var(--border);
+  transition: background 0.12s;
+}
+
+.issue-tracker-row:last-child {
+  border-bottom: none;
+}
+
+.issue-tracker-row:hover,
+.issue-tracker-row-open {
+  background: var(--bg-subtle);
+}
+
+.issue-tracker-row-resolved .issue-tracker-title {
+  color: var(--text-dim);
+  text-decoration: line-through;
+}
+
+.issue-tracker-row-resolved .issue-tracker-chips,
+.issue-tracker-row-resolved .issue-sev {
+  opacity: 0.7;
+}
+
+.issue-tracker-row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 10px;
+}
+
+.issue-tracker-row-main .issue-sev {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.issue-tracker-status {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: transparent;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+
+.issue-tracker-status:hover:not(:disabled) {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.issue-tracker-status-resolved {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.issue-tracker-status:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.issue-sev-clickable {
+  cursor: pointer;
+  transition: filter 0.12s, box-shadow 0.12s, transform 0.12s;
+}
+
+.issue-sev-clickable:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 0 0 2px var(--bg-subtle);
+}
+
+.issue-sev-clickable:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.issue-sev-clickable:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.issue-tracker-index {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.issue-tracker-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.issue-tracker-title:hover {
+  color: var(--accent);
+}
+
+.issue-tracker-title-resolved {
+  color: var(--text-dim);
+  text-decoration: line-through;
+}
+
+.issue-tracker-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  max-width: 42%;
+  overflow: hidden;
+}
+
+.issue-tracker-chip {
+  max-width: 220px;
+  padding: 1px 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issue-tracker-chip-file {
+  color: var(--text-dim);
+}
+
+.issue-tracker-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.issue-tracker-row:hover .issue-tracker-row-actions,
+.issue-tracker-row:focus-within .issue-tracker-row-actions {
+  opacity: 1;
+}
+
+.issue-tracker-action {
+  padding: 3px 7px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.issue-tracker-action:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.issue-tracker-action-danger:hover {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.issue-tracker-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 12px 12px 36px;
+}
+
+.issue-tracker-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.issue-tracker-field > span {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.issue-tracker-detail .field-input {
+  font-size: 12.5px;
+}
+
+.issue-tracker-detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .issue-tracker-chips {
+    display: none;
+  }
+
+  .issue-tracker-search {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .issue-tracker-index {
+    display: none;
+  }
+
+  .issue-tracker-detail {
+    padding-left: 12px;
+  }
+}
+
+/* ---------- 分屏编辑器内的紧凑 Bug 清单（沿用 bug-* 旧类名） ---------- */
+
+.bug-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.bug-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.bug-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bug-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  font-size: 12px;
+}
+
+.bug-item-resolved {
+  opacity: 0.65;
+}
+
+.bug-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.bug-item-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.bug-item-resolved .bug-item-title {
+  text-decoration: line-through;
+}
+
+.bug-item-model,
+.bug-item-artifact {
+  color: var(--text-dim);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.bug-item-detail {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.bug-check {
+  color: var(--green);
+  font-weight: 700;
+}
+
+.bug-item-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.bug-delete:hover {
+  color: var(--red);
+}
+
+.bug-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.bug-error {
+  color: var(--red);
+  font-size: 11.5px;
+}
+
+.inline-editor-issues {
+  margin-top: 14px;
 }

@@ -28,6 +28,11 @@ const SEVERITY_RANK: Record<IssueSeverity, number> = {
   P2: 2,
 };
 
+/** 行内点击优先级胶囊时按 P0 → P1 → P2 → P0 循环（Linear 式快捷操作）。 */
+export function nextIssueSeverity(severity: IssueSeverity): IssueSeverity {
+  return ISSUE_SEVERITIES[(SEVERITY_RANK[severity] + 1) % ISSUE_SEVERITIES.length];
+}
+
 export function countIssues(items: BenchmarkIssue[]): IssueCounts {
   const counts: IssueCounts = { ...EMPTY_ISSUE_COUNTS };
   for (const issue of items) {

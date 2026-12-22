@@ -19,6 +19,7 @@ import { useToast } from "../components/Toast";
 import ArtifactCompareSection, {
   type ArtifactEditRequest,
 } from "../components/ArtifactCompareSection";
+import IssueTrackerSection from "../components/IssueTrackerSection";
 import InlineSkillEditorDrawer from "../components/InlineSkillEditorDrawer";
 import {
   CATEGORY_LABELS,
@@ -669,6 +670,16 @@ export default function BenchmarkMatrixPage() {
   );
 
   const issueCounts = useMemo<IssueCounts>(() => countIssues(issues), [issues]);
+  const modelNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const row of rows) {
+      if (row.model) set.add(row.model);
+    }
+    for (const issue of issues) {
+      if (issue.model) set.add(issue.model);
+    }
+    return [...set].sort((left, right) => left.localeCompare(right));
+  }, [issues, rows]);
   const prevIssueCounts = previous?.issue_counts ?? null;
   const issueDelta =
     prevIssueCounts !== null ? issueCounts.total - prevIssueCounts.total : null;
@@ -1249,6 +1260,15 @@ export default function BenchmarkMatrixPage() {
                   onIssueDeleted={handleIssueDeleted}
                   onEditSkill={openEditor}
                 />
+                <IssueTrackerSection
+                  benchmarkId={benchmark.benchmark_id}
+                  issues={issues}
+                  models={modelNames}
+                  onIssueCreated={handleIssueCreated}
+                  onIssueUpdated={handleIssueUpdated}
+                  onIssueDeleted={handleIssueDeleted}
+                  onEditSkill={openEditor}
+                />
                 <ProblemList
                   issues={issues}
                   attributions={diagnosis?.attributions ?? []}
@@ -1289,47 +1309,38 @@ export default function BenchmarkMatrixPage() {
                 onEditSkill={openEditor}
               />
 
+              <IssueTrackerSection
+                benchmarkId={benchmark.benchmark_id}
+                issues={issues}
+                models={modelNames}
+                onIssueCreated={handleIssueCreated}
+                onIssueUpdated={handleIssueUpdated}
+                onIssueDeleted={handleIssueDeleted}
+                onEditSkill={openEditor}
+              />
+
               <div className="two-col">
             <div className="card">
               <div className="card-header">
                 <div>
-                  <div className="card-title">L1 归因与已登记问题</div>
+                  <div className="card-title">L1 自动归因与优化建议</div>
                   <div className="card-sub">
-                    汇集 L1 自动归因与本次评测登记的 P0 / P1 / P2 问题清单
+                    L1 硬门禁归因；人工发现的问题在上方 Issue Tracker 统一管理
                   </div>
                 </div>
-                <Badge
-                  tone={
-                    (diagnosis?.attributions.length ?? 0) + issues.length ? "amber" : "green"
-                  }
-                >
-                  {(diagnosis?.attributions.length ?? 0) + issues.length
-                    ? `${issues.length} 个登记问题 · ${diagnosis?.attributions.length ?? 0} 条归因`
-                    : "0 个问题"}
+                <Badge tone={diagnosis?.attributions.length ? "amber" : "green"}>
+                  {diagnosis?.attributions.length
+                    ? `${diagnosis.attributions.length} 条归因 · ${issues.length} 个登记问题`
+                    : "0 条归因"}
                 </Badge>
               </div>
-
-              {issues.length ? (
-                <div className="problem-group" data-testid="registered-issues">
-                  <div className="problem-group-title">本次运行已登记问题（P0 → P1 → P2）</div>
-                  <ProblemList
-                    issues={issues}
-                    attributions={[]}
-                    kernelBase={kernelBase}
-                    assetId={assetId}
-                    benchmarkId={benchmark.benchmark_id}
-                    observationByAttempt={observationByAttempt}
-                    onEditSkill={openEditor}
-                  />
-                </div>
-              ) : null}
 
               {!diagnosis ? (
                 <div className="notice">正在生成确定性归因…</div>
               ) : diagnosis.attributions.length === 0 ? (
                 <div className="notice">
                   {issues.length
-                    ? "L1 未检测到能力性失败，但已登记人工发现的问题，请对照上方问题清单改写 Skill。"
+                    ? "L1 未检测到能力性失败，但已登记人工发现的问题，请对照上方 Issue Tracker 改写 Skill。"
                     : "全部能力观测均通过硬门禁且 0 个登记问题，建议保持快照不变并签发证书。"}
                 </div>
               ) : (

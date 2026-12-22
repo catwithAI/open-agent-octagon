@@ -1030,7 +1030,9 @@ describe("稳定性矩阵与诊断", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "生成 SkillPassport" }));
 
-    expect(await screen.findByText("qianwen/qwen3.8-max")).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText("qianwen/qwen3.8-max")).length,
+    ).toBeGreaterThan(0);
     expect(screen.getAllByText("WARN · 告警").length).toBeGreaterThan(0);
     expect(screen.getByText(/2027/)).toBeInTheDocument();
 
@@ -1303,13 +1305,13 @@ describe("P0/P1/P2 问题登记与收敛视图", () => {
     const flashCard = screen.getByTestId("artifact-card-qwen/deepseek-v4.1-flash");
     expect(await within(flashCard).findByText("第 1 篇作文")).toBeInTheDocument();
 
-    // 连续登记 P0 与 P1 两条问题
+    // 连续登记 P0 与 P1 两条问题：优先级胶囊 + 回车速记，产物卡片单行展示
     fireEvent.click(within(flashCard).getByRole("button", { name: "P0 阻断" }));
-    const titleInput = within(flashCard).getByPlaceholderText(/描述发现的问题/);
+    const titleInput = within(flashCard).getByPlaceholderText(/回车速记/);
     fireEvent.change(titleInput, {
       target: { value: "第 3 篇作文缺失" },
     });
-    fireEvent.click(within(flashCard).getByRole("button", { name: "+ 登记问题" }));
+    fireEvent.click(within(flashCard).getByRole("button", { name: "登记" }));
 
     await waitFor(() =>
       expect(
@@ -1325,7 +1327,7 @@ describe("P0/P1/P2 问题登记与收敛视图", () => {
     fireEvent.change(titleInput, {
       target: { value: "二级标题字号不统一" },
     });
-    fireEvent.click(within(flashCard).getByRole("button", { name: "+ 登记问题" }));
+    fireEvent.keyDown(titleInput, { key: "Enter" });
 
     await waitFor(() => {
       const kpi = screen.getByTestId("issues-kpi");
@@ -1333,6 +1335,176 @@ describe("P0/P1/P2 问题登记与收敛视图", () => {
       expect(within(kpi).getByTestId("issue-count-P0")).toHaveTextContent("P0×1");
       expect(within(kpi).getByTestId("issue-count-P1")).toHaveTextContent("P1×1");
     });
+
+    // Quick Capture 自动绑定当前模型的 attempt_id / model / artifact_path
+    const postBodies = calls
+      .filter(
+        (call) =>
+          call.method === "POST" && call.path === "/v1/benchmarks/bch_done/issues",
+      )
+      .map((call) => call.body as Record<string, unknown>);
+    expect(postBodies).toHaveLength(2);
+    expect(postBodies[0]).toMatchObject({
+      severity: "P0",
+      title: "第 3 篇作文缺失",
+      model: "qwen/deepseek-v4.1-flash",
+      attempt_id: "att_fl_3",
+      artifact_path: "story.md",
+    });
+    expect(postBodies[1]).toMatchObject({
+      severity: "P1",
+      title: "二级标题字号不统一",
+    });
+
+    // 卡片单行列表 + 下方 Issue Tracker 与 KPI 实时同步
+    const flashPanel = within(flashCard).getByTestId(
+      "issue-panel-qwen/deepseek-v4.1-flash",
+    );
+    expect(within(flashPanel).getByText("第 3 篇作文缺失")).toBeInTheDocument();
+    expect(within(flashPanel).getByText("二级标题字号不统一")).toBeInTheDocument();
+
+    const tracker = screen.getByTestId("issue-tracker");
+    expect(within(tracker).getAllByTestId(/^issue-row-/)).toHaveLength(2);
+  });
+
+  it("Issue Tracker 支持状态/优先级筛选、行内切换优先级与勾选已处理，并同步回产物卡片", async () => {
+    const issueA = {
+      id: "iss_track_a",
+      benchmark_id: "bch_done",
+      attempt_id: "att_fl_3",
+      agent: "blade-agent",
+      model: "qwen/deepseek-v4.1-flash",
+      severity: "P0" as const,
+      title: "第 3 篇作文缺失",
+      detail: "应输出三篇策论文，当前只有两篇。",
+      artifact_path: "story.md",
+      status: "open" as const,
+      created_at: "2026-12-21T09:40:00+00:00",
+      updated_at: "2026-12-21T09:40:00+00:00",
+    };
+    const issueB = {
+      ...issueA,
+      id: "iss_track_b",
+      attempt_id: "att_op_3",
+      model: "claude-opus-4.6",
+      severity: "P1" as const,
+      title: "标题字号不统一",
+      detail: "",
+      artifact_path: "deck.pptx",
+      created_at: "2026-12-21T09:41:00+00:00",
+    };
+    const calls = installFetch({
+      "GET /v1/capabilities": { body: capabilities },
+      "GET /v1/benchmarks/bch_done/diagnosis": { body: serverDiagnosis },
+      "GET /v1/benchmarks/bch_done/issues": {
+        body: {
+          benchmark_id: "bch_done",
+          counts: { P0: 1, P1: 1, P2: 0, total: 2, open: 2, resolved: 0 },
+          items: [issueA, issueB],
+        },
+      },
+      "PATCH /v1/benchmarks/bch_done/issues/iss_track_a": (init?: RequestInit) => ({
+        body: {
+          ...issueA,
+          ...(JSON.parse(String(init?.body ?? "{}")) as object),
+          updated_at: "2026-12-21T10:00:00+00:00",
+        },
+      }),
+      "PATCH /v1/benchmarks/bch_done/issues/iss_track_b": (init?: RequestInit) => ({
+        body: {
+          ...issueB,
+          ...(JSON.parse(String(init?.body ?? "{}")) as object),
+          updated_at: "2026-12-21T10:00:00+00:00",
+        },
+      }),
+      ...artifactRoutes,
+      "GET /v1/benchmarks/bch_done": { body: completedBenchmark },
+      "GET /v1/assets/ast_ppt": { body: assetDetail },
+      "GET /v1/passports": { body: { items: [], count: 0 } },
+    });
+
+    renderAt("/benchmarks/bch_done");
+
+    const tracker = await screen.findByTestId("issue-tracker");
+    await waitFor(() =>
+      expect(within(tracker).getAllByTestId(/^issue-row-/)).toHaveLength(2),
+    );
+
+    // 状态分栏：已处理 0 条 → 空状态
+    fireEvent.click(within(tracker).getByTestId("tracker-tab-resolved"));
+    expect(within(tracker).queryByTestId("issue-row-iss_track_a")).toBeNull();
+    expect(within(tracker).getByTestId("issue-tracker-filtered-empty")).toBeInTheDocument();
+
+    fireEvent.click(within(tracker).getByTestId("tracker-tab-open"));
+
+    // 优先级筛选：P0 只剩第一条
+    fireEvent.click(within(tracker).getByTestId("tracker-sev-P0"));
+    expect(within(tracker).getByTestId("issue-row-iss_track_a")).toBeInTheDocument();
+    expect(within(tracker).queryByTestId("issue-row-iss_track_b")).toBeNull();
+    fireEvent.click(within(tracker).getByTestId("tracker-sev-all"));
+
+    // 行内点击优先级胶囊：P0 → P1（PATCH severity）
+    fireEvent.click(within(tracker).getByTestId("issue-sev-iss_track_a"));
+    await waitFor(() =>
+      expect(within(tracker).getByTestId("issue-sev-iss_track_a")).toHaveTextContent("P1"),
+    );
+    const severityPatch = calls.find(
+      (call) =>
+        call.method === "PATCH" &&
+        call.path === "/v1/benchmarks/bch_done/issues/iss_track_a",
+    );
+    expect(severityPatch?.body).toMatchObject({ severity: "P1" });
+
+    // 行内勾选已处理：PATCH status（当前「待修复」分栏会即时移除该行）
+    fireEvent.click(within(tracker).getByTestId("issue-status-iss_track_b"));
+    await waitFor(() => {
+      const statusPatch = calls.find(
+        (call) =>
+          call.method === "PATCH" &&
+          call.path === "/v1/benchmarks/bch_done/issues/iss_track_b",
+      );
+      expect(statusPatch?.body).toMatchObject({ status: "resolved" });
+    });
+    await waitFor(() =>
+      expect(within(tracker).queryByTestId("issue-row-iss_track_b")).toBeNull(),
+    );
+
+    // 切换到已处理分栏只显示刚勾选的问题
+    fireEvent.click(within(tracker).getByTestId("tracker-tab-resolved"));
+    await waitFor(() => {
+      expect(within(tracker).getByTestId("issue-row-iss_track_b")).toBeInTheDocument();
+      expect(within(tracker).queryByTestId("issue-row-iss_track_a")).toBeNull();
+    });
+
+    // 展开行内详情编辑并保存 title/detail
+    fireEvent.click(within(tracker).getByTestId("tracker-tab-all"));
+    const rowA = within(tracker).getByTestId("issue-row-iss_track_a");
+    fireEvent.click(
+      within(rowA).getByRole("button", { name: "第 3 篇作文缺失" }),
+    );
+    fireEvent.change(within(rowA).getByLabelText("编辑问题详情"), {
+      target: { value: "第 3 篇必须补齐，并统一二级标题字号。" },
+    });
+    fireEvent.click(within(rowA).getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(
+        calls.filter(
+          (call) =>
+            call.method === "PATCH" &&
+            call.path === "/v1/benchmarks/bch_done/issues/iss_track_a",
+        ).some(
+          (call) =>
+            (call.body as { detail?: string }).detail ===
+            "第 3 篇必须补齐，并统一二级标题字号。",
+        ),
+      ).toBe(true),
+    );
+
+    // 产物卡片内联同步：P0 已被改成 P1，B 已勾选完成
+    const flashCard = screen.getByTestId("artifact-card-qwen/deepseek-v4.1-flash");
+    expect(
+      within(flashCard).getByText("第 3 篇作文缺失"),
+    ).toBeInTheDocument();
   });
 
   it("矩阵页一键展开对照编辑分屏，并把已登记问题插入 SKILL.md 保存新快照", async () => {
