@@ -85,6 +85,27 @@ jobs:
       - name: Production build
         run: npm run build
 
+  contracts:
+    name: contracts (py3.12)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      # 契约包是零业务依赖的三契约单一事实来源；golden fixtures 在此守护。
+      - name: Pytest
+        run: uv run --with pytest pytest -q
+
   release-gate:
     name: release-gate (py3.12)
     runs-on: ubuntu-latest

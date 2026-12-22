@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "octagon-contracts"
+version = "0.1.0"
+description = "Canonical v1 wire contracts (RunSpec / EvidenceBundle / Verdict) shared by the Octagon kernel and sibling services."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.6",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["octagon_contracts"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,47 @@
+{
+  "schema_version": "octagon-verdict-v1",
+  "verdict_id": "vrd_golden_pass",
+  "attempt_id": "att_golden_pass",
+  "decision": "pass",
+  "decision_reason": "all hard gates passed; no soft findings",
+  "provenance": {
+    "schema_version": "octagon-attempt-provenance-v1",
+    "env_dir_hash": "sha256:env",
+    "task_hash": "sha256:task",
+    "agent": "blade-agent",
+    "model_verified": "qwen3.8-max",
+    "model_integrity": "verified",
+    "eval_plan_hash": "sha256:plan",
+    "scorer_version": "evals-v2.1"
+  },
+  "hard_gates": [
+    {
+      "id": "execution_completed",
+      "layer": "L1",
+      "status": "passed",
+      "probe_certified": true
+    },
+    {
+      "id": "runtime_artifact_readable",
+      "layer": "L1",
+      "status": "passed",
+      "probe_certified": true
+    },
+    {
+      "id": "security_veto",
+      "layer": "L1",
+      "status": "passed",
+      "probe_certified": true
+    },
+    {
+      "id": "score_total_threshold",
+      "layer": "L2",
+      "status": "passed",
+      "probe_certified": true,
+      "detail": "score_total=90, pass_threshold=60"
+    }
+  ],
+  "soft_findings": [],
+  "requested_changes": [],
+  "replay_cmd": "octagon replay --verdict vrd_golden_pass"
+}

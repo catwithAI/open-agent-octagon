@@ -618,6 +618,17 @@ wheels = [
 ]
 
 [[package]]
+name = "octagon-contracts"
+version = "0.1.0"
+source = { editable = "../contracts" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.6" }]
+
+[[package]]
 name = "open-agent-octagon"
 version = "0.1.0"
 source = { editable = "." }
@@ -626,6 +637,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "mcp" },
+    { name = "octagon-contracts" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "python-multipart" },
@@ -667,6 +679,7 @@ requires-dist = [
     { name = "langchain-core", marker = "extra == 'dev'", specifier = ">=0.3" },
     { name = "mcp", specifier = ">=1.0" },
     { name = "more-itertools", marker = "extra == 'dev'", specifier = ">=8.4" },
+    { name = "octagon-contracts", editable = "../contracts" },
     { name = "py", marker = "extra == 'dev'", specifier = ">=1.9" },
     { name = "pydantic", specifier = ">=2.6" },
     { name = "pydantic-settings", specifier = ">=2.5" },

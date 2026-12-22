@@ -1,0 +1,26 @@
+{
+  "schema_version": "octagon-evidence-bundle-v1",
+  "attempt_id": "att_golden_in_progress",
+  "run_id": "run_golden_001",
+  "execution_status": "in_progress",
+  "provenance": {
+    "schema_version": "octagon-attempt-provenance-v1",
+    "env_dir_hash": "sha256:env",
+    "task_hash": "sha256:task",
+    "agent": "codex",
+    "model_declared": "openai/gpt-5.2-codex",
+    "model_integrity": "not_observed"
+  },
+  "evidence": {
+    "wire_summary": {
+      "coverage": "none",
+      "claims_checked": 0,
+      "unverified_claims": 0,
+      "security_events": []
+    }
+  },
+  "cost": {
+    "source": "unknown",
+    "status": "settling"
+  }
+}

@@ -544,7 +544,14 @@ def _benchmark_payload(
 
 
 def test_architecture_boundary_only_allowed_dependencies() -> None:
-    allowed_third_party = {"fastapi", "pydantic", "httpx", "pytest"}
+    # octagon_contracts 是仓库内零业务依赖的共享三契约包，允许作为唯一内部依赖。
+    allowed_third_party = {
+        "fastapi",
+        "pydantic",
+        "httpx",
+        "pytest",
+        "octagon_contracts",
+    }
     stdlib = set(sys.stdlib_module_names)
     packages = [REPO_ROOT / "skill_studio", REPO_ROOT / "tests"]
 
@@ -579,7 +586,7 @@ def test_architecture_boundary_only_allowed_dependencies() -> None:
     assert deps_match is not None
     deps_block = deps_match.group(1)
     assert "open-agent-octagon" not in deps_block
-    for dep in ("fastapi", "pydantic", "httpx"):
+    for dep in ("fastapi", "pydantic", "httpx", "octagon-contracts"):
         assert dep in deps_block
 
 

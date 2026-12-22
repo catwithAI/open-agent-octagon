@@ -9,6 +9,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic>=2.6",
+    "octagon-contracts",
     "pydantic-settings>=2.5",
     "httpx>=0.27",
     "aiosqlite>=0.20",
@@ -49,6 +50,11 @@ dev = [
     "more-itertools>=8.4",
     "wcwidth>=0.2",
 ]
+
+# 三契约（RunSpec / EvidenceBundle / Verdict）的唯一定义在仓库根目录
+# contracts/，内核只消费不再复制。editable 保证本地改动即时生效。
+[tool.uv.sources]
+octagon-contracts = { path = "../contracts", editable = true }
 
 [build-system]
 requires = ["hatchling"]

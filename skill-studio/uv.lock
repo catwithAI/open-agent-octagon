@@ -134,12 +134,24 @@ wheels = [
 ]
 
 [[package]]
+name = "octagon-contracts"
+version = "0.1.0"
+source = { editable = "../contracts" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.6" }]
+
+[[package]]
 name = "octagon-skill-studio"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "octagon-contracts" },
     { name = "pydantic" },
 ]
 
@@ -155,6 +167,7 @@ server = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.110" },
     { name = "httpx", specifier = ">=0.27" },
+    { name = "octagon-contracts", editable = "../contracts" },
     { name = "pydantic", specifier = ">=2.6" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.29" },

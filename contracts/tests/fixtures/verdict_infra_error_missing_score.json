@@ -1,0 +1,32 @@
+{
+  "schema_version": "octagon-verdict-v1",
+  "verdict_id": "vrd_golden_infra_error_missing_score",
+  "attempt_id": "att_golden_infra_error_missing_score",
+  "decision": "infra_error",
+  "decision_reason": "execution completed but no score_total was recorded",
+  "provenance": {
+    "schema_version": "octagon-attempt-provenance-v1",
+    "env_dir_hash": "sha256:env",
+    "task_hash": "sha256:task",
+    "agent": "blade-agent",
+    "model_verified": "qwen3.8-max",
+    "model_integrity": "verified"
+  },
+  "hard_gates": [
+    {
+      "id": "execution_completed",
+      "layer": "L1",
+      "status": "passed",
+      "probe_certified": true
+    },
+    {
+      "id": "runtime_artifact_readable",
+      "layer": "L1",
+      "status": "passed",
+      "probe_certified": true
+    }
+  ],
+  "soft_findings": [],
+  "requested_changes": [],
+  "replay_cmd": "octagon replay --verdict vrd_golden_infra_error_missing_score"
+}

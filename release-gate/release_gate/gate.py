@@ -1,7 +1,9 @@
 """Verdict contract models, loading, policy derivation and override validation.
 
 This module intentionally has no dependency on the Octagon core repository. It
-consumes the published ``octagon-verdict-v1`` wire contract only.
+consumes the published ``octagon-verdict-v1`` wire contract only; the models are
+re-exported from the shared ``octagon-contracts`` package so every consumer
+validates against the exact same definitions.
 """
 
 from __future__ import annotations
@@ -10,16 +12,23 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import httpx
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ValidationError
 
-VERDICT_SCHEMA_VERSION = "octagon-verdict-v1"
-PROVENANCE_SCHEMA_VERSION = "octagon-attempt-provenance-v1"
-
-VerdictDecision = Literal["pass", "warn", "block", "infra_error"]
-DECISIONS: tuple[str, ...] = ("pass", "warn", "block", "infra_error")
+from octagon_contracts import (
+    DECISIONS,
+    PROVENANCE_SCHEMA_VERSION,
+    VERDICT_SCHEMA_VERSION,
+    BaselineDiff,
+    HardGateResult,
+    ProvenanceSnapshot,
+    RequestedChangeItem,
+    SoftFinding,
+    Verdict,
+    VerdictDecision,
+)
 
 EXIT_OK = 0
 EXIT_BLOCK = 2
@@ -42,92 +51,6 @@ class GateSourceError(RuntimeError):
 
 class OverrideError(ValueError):
     """Raised when an audited override request is incomplete or expired."""
-
-
-class _ContractModel(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        populate_by_name=True,
-        protected_namespaces=(),
-    )
-
-
-class ProvenanceSnapshot(_ContractModel):
-    """Provenance snapshot matching the ``octagon-verdict-v1`` contract."""
-
-    schema_version: Literal["octagon-attempt-provenance-v1"] = PROVENANCE_SCHEMA_VERSION
-    env_dir_hash: str | None = None
-    task_hash: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("task_hash", "task_content_hash"),
-    )
-    input_snapshot_ref: str | None = None
-    agent: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("agent", "agent_name"),
-    )
-    agent_cli_version: str | None = None
-    model_declared: str | None = None
-    model_verified: str | None = None
-    model_integrity: Literal["not_observed", "verified", "violated"] | None = None
-
-    task_id: str | None = None
-    model_canonical: str | None = None
-    judge_model: str | None = None
-    judge_prompt_version: str | None = None
-    rubric_hash: str | None = None
-    rubric_version: str | None = None
-    manifest_ref: str | None = None
-    provenance_complete: bool | None = None
-
-    eval_plan_hash: str | None = None
-    scorer_version: str | None = None
-
-
-class HardGateResult(_ContractModel):
-    id: str
-    layer: Literal["L1", "L2"]
-    status: str
-    probe_certified: bool
-    detail: str | None = None
-
-
-class SoftFinding(_ContractModel):
-    id: str
-    layer: Literal["L3"]
-    severity: str
-    detail: str
-    score_hint: float | None = None
-
-
-class RequestedChangeItem(_ContractModel):
-    priority: Literal["high", "medium", "low"]
-    area: str
-    problem: str
-    request: str
-    acceptance_signal: str
-
-
-class BaselineDiff(_ContractModel):
-    baseline_verdict_id: str
-    gate_regressions: list[str] = Field(default_factory=list)
-    first_divergence_step: int | None = None
-    cost_delta_usd: float | None = None
-    duration_delta_seconds: float | None = None
-
-
-class Verdict(_ContractModel):
-    schema_version: Literal["octagon-verdict-v1"] = VERDICT_SCHEMA_VERSION
-    verdict_id: str
-    attempt_id: str
-    decision: VerdictDecision
-    decision_reason: str
-    provenance: ProvenanceSnapshot
-    hard_gates: list[HardGateResult] = Field(default_factory=list)
-    soft_findings: list[SoftFinding] = Field(default_factory=list)
-    requested_changes: list[RequestedChangeItem] = Field(default_factory=list)
-    diff_vs_baseline: BaselineDiff | None = None
-    replay_cmd: str
 
 
 def parse_verdict(payload: Any) -> Verdict:

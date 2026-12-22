@@ -1,7 +1,8 @@
 """Octagon 三契约 HTTP 客户端（RunSpec / EvidenceBundle / Verdict）。
 
-本模块只依赖 ``pydantic`` / ``httpx`` / 标准库，不 import ``open-agent-octagon``
-任何源码；数据模型是 ``backend/contracts.py`` v1 契约的独立镜像。
+本模块只依赖 ``pydantic`` / ``httpx`` / 标准库与共享的 ``octagon-contracts``
+包，不 import ``open-agent-octagon`` 任何源码；数据模型直接复用仓库根目录
+``contracts/octagon_contracts`` 的 v1 契约单一事实来源。
 
 调用面（任意兼容 Octagon 内核，Go / Python 均可）：
 - ``POST {base}/api/v1/runs``
@@ -12,26 +13,44 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Literal, Mapping
+from typing import Any, Mapping
 from urllib.parse import quote
 
 import httpx
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-RUN_SPEC_SCHEMA_VERSION = "octagon-run-spec-v1"
-EVIDENCE_BUNDLE_SCHEMA_VERSION = "octagon-evidence-bundle-v1"
-VERDICT_SCHEMA_VERSION = "octagon-verdict-v1"
-PROVENANCE_SCHEMA_VERSION = "octagon-attempt-provenance-v1"
-
-AssetKind = Literal["skill", "solution", "plugin", "miniapp"]
-PolicyMode = Literal["eval_unrestricted", "prod_sandbox"]
-WireCoverage = Literal["full", "partial", "none"]
-FailureKind = Literal["infra", "agent", "timeout", "model_integrity"]
-VerdictDecision = Literal["pass", "warn", "block", "infra_error"]
-HardGateLayer = Literal["L1", "L2"]
-SoftFindingLayer = Literal["L3"]
-FeedbackPriority = Literal["high", "medium", "low"]
-ModelIntegrityStatus = Literal["not_observed", "verified", "violated"]
+from octagon_contracts import (
+    EVIDENCE_BUNDLE_SCHEMA_VERSION,
+    PROVENANCE_SCHEMA_VERSION,
+    RUN_SPEC_SCHEMA_VERSION,
+    VERDICT_SCHEMA_VERSION,
+    AssetKind,
+    AssetRef,
+    BaselineDiff,
+    BudgetSpec,
+    CostSummary,
+    EnvRef,
+    EvidenceBundle,
+    EvidencePayload,
+    FailureKind,
+    FeedbackPriority,
+    HardGateLayer,
+    HardGateResult,
+    ModelIntegrityStatus,
+    PolicyMode,
+    ProvenanceSnapshot,
+    RequestedChangeItem,
+    RunBudget,
+    RunSpec,
+    RunTarget,
+    SoftFinding,
+    SoftFindingLayer,
+    TargetSpec,
+    Verdict,
+    VerdictDecision,
+    WireCoverage,
+    WireSummary,
+)
 
 #: Octagon 执行内核支持的 7 家 Agent。
 SUPPORTED_AGENTS: tuple[str, ...] = (
@@ -78,175 +97,6 @@ _COLLECTION_KEYS: tuple[str, ...] = (
     "results",
     "list",
 )
-
-
-class _ContractModel(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        populate_by_name=True,
-        protected_namespaces=(),
-    )
-
-
-# ---------- 契约一：RunSpec -------------------------------------------------
-
-
-class AssetRef(_ContractModel):
-    kind: AssetKind
-    source: str
-    asset_id: str
-    snapshot_hash: str
-
-
-class TargetSpec(_ContractModel):
-    agent: str = Field(min_length=1)
-    model: str = Field(min_length=1)
-    policy_mode: PolicyMode
-
-
-class EnvRef(_ContractModel):
-    name: str = Field(min_length=1)
-    version: str = Field(min_length=1)
-    task_ids: list[str] = Field(default_factory=list)
-
-
-class BudgetSpec(_ContractModel):
-    timeout_seconds: int = Field(gt=0)
-    max_cost_usd: float = Field(ge=0)
-    repeats: int = Field(default=1, ge=1)
-
-
-class RunSpec(_ContractModel):
-    schema_version: Literal["octagon-run-spec-v1"] = RUN_SPEC_SCHEMA_VERSION
-    run_id: str = Field(min_length=1)
-    target: TargetSpec
-    env_ref: EnvRef
-    assets: list[AssetRef]
-    budget: BudgetSpec
-    baseline_verdict_id: str | None = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-# ---------- 契约二：EvidenceBundle ------------------------------------------
-
-
-class ProvenanceSnapshot(_ContractModel):
-    schema_version: Literal["octagon-attempt-provenance-v1"] = (
-        PROVENANCE_SCHEMA_VERSION
-    )
-    env_dir_hash: str | None = None
-    task_hash: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("task_hash", "task_content_hash"),
-    )
-    input_snapshot_ref: str | None = None
-    agent: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("agent", "agent_name"),
-    )
-    agent_cli_version: str | None = None
-    model_declared: str | None = None
-    model_verified: str | None = None
-    model_integrity: ModelIntegrityStatus | None = None
-
-    task_id: str | None = None
-    model_canonical: str | None = None
-    judge_model: str | None = None
-    judge_prompt_version: str | None = None
-    rubric_hash: str | None = None
-    rubric_version: str | None = None
-    manifest_ref: str | None = None
-    provenance_complete: bool | None = None
-
-    eval_plan_hash: str | None = None
-    scorer_version: str | None = None
-
-
-class WireSummary(_ContractModel):
-    coverage: WireCoverage
-    claims_checked: int = Field(default=0, ge=0)
-    unverified_claims: int = Field(default=0, ge=0)
-    security_events: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class EvidencePayload(_ContractModel):
-    atif_uri: str | None = None
-    artifacts_dir: str | None = None
-    artifacts_manifest_hash: str | None = None
-    wire_summary: WireSummary = Field(
-        default_factory=lambda: WireSummary(coverage="none")
-    )
-
-
-class CostSummary(_ContractModel):
-    source: str = "unknown"
-    status: str = "settling"
-    total_usd: float | None = None
-    prompt_tokens: int | None = Field(default=None, ge=0)
-    completion_tokens: int | None = Field(default=None, ge=0)
-    duration_seconds: float | None = Field(default=None, ge=0)
-
-
-class EvidenceBundle(_ContractModel):
-    schema_version: Literal["octagon-evidence-bundle-v1"] = (
-        EVIDENCE_BUNDLE_SCHEMA_VERSION
-    )
-    attempt_id: str
-    run_id: str
-    execution_status: str
-    failure_kind: FailureKind | None = None
-    provenance: ProvenanceSnapshot
-    evidence: EvidencePayload
-    cost: CostSummary
-
-
-# ---------- 契约三：Verdict -------------------------------------------------
-
-
-class HardGateResult(_ContractModel):
-    id: str
-    layer: HardGateLayer
-    status: str
-    probe_certified: bool
-    detail: str | None = None
-
-
-class SoftFinding(_ContractModel):
-    id: str
-    layer: SoftFindingLayer
-    severity: str
-    detail: str
-    score_hint: float | None = None
-
-
-class RequestedChangeItem(_ContractModel):
-    priority: FeedbackPriority
-    area: str
-    problem: str
-    request: str
-    acceptance_signal: str
-
-
-class BaselineDiff(_ContractModel):
-    baseline_verdict_id: str
-    gate_regressions: list[str] = Field(default_factory=list)
-    first_divergence_step: int | None = None
-    cost_delta_usd: float | None = None
-    duration_delta_seconds: float | None = None
-
-
-class Verdict(_ContractModel):
-    schema_version: Literal["octagon-verdict-v1"] = VERDICT_SCHEMA_VERSION
-    verdict_id: str
-    attempt_id: str
-    decision: VerdictDecision
-    decision_reason: str
-    provenance: ProvenanceSnapshot
-    hard_gates: list[HardGateResult] = Field(default_factory=list)
-    soft_findings: list[SoftFinding] = Field(default_factory=list)
-    requested_changes: list[RequestedChangeItem] = Field(default_factory=list)
-    diff_vs_baseline: BaselineDiff | None = None
-    replay_cmd: str
 
 
 class RunCreateResponse(BaseModel):
@@ -626,8 +476,10 @@ __all__ = [
     "ProvenanceSnapshot",
     "RUN_SPEC_SCHEMA_VERSION",
     "RequestedChangeItem",
+    "RunBudget",
     "RunCreateResponse",
     "RunSpec",
+    "RunTarget",
     "SUPPORTED_AGENTS",
     "SoftFinding",
     "SoftFindingLayer",

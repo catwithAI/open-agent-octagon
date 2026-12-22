@@ -1,0 +1,27 @@
+{
+  "schema_version": "octagon-verdict-v1",
+  "verdict_id": "vrd_golden_infra_error_in_progress",
+  "attempt_id": "att_golden_in_progress",
+  "decision": "infra_error",
+  "decision_reason": "attempt is still in_progress; verdict cannot be finalized",
+  "provenance": {
+    "schema_version": "octagon-attempt-provenance-v1",
+    "env_dir_hash": "sha256:env",
+    "task_hash": "sha256:task",
+    "agent": "codex",
+    "model_declared": "openai/gpt-5.2-codex",
+    "model_integrity": "not_observed"
+  },
+  "hard_gates": [
+    {
+      "id": "execution_completed",
+      "layer": "L1",
+      "status": "failed",
+      "probe_certified": true,
+      "detail": "status=in_progress"
+    }
+  ],
+  "soft_findings": [],
+  "requested_changes": [],
+  "replay_cmd": "octagon replay --verdict vrd_golden_infra_error_in_progress"
+}
