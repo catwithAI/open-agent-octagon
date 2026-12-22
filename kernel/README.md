@@ -26,7 +26,7 @@ docker compose up -d --build
 
 - **v1 三契约主接口**：`POST /api/v1/runs`、`GET /api/v1/runs`、`GET /api/v1/runs/{run_id}`、`POST /api/v1/runs/{run_id}/stop`、`GET /api/v1/attempts/{attempt_id}/evidence`、`GET /api/v1/attempts/{attempt_id}/verdict`
 - **基建与采集接口**：`/api/healthz`、`/api/envs*`、`/api/agents`、`/api/runs/*`（含 SSE 实时流、ATIF 轨迹、产物预览、Wire 抓包反代与 Env Attempt Server）
-- **非内核历史路由默认关闭**：`skill_eval`、`research_api`、`decision_fork`、`rubric_evolution` 等非内核历史接口默认不挂载；如需兼容旧调用方，可设置 `OCTAGON_LEGACY_API=1`（或在配置中设置 `octagon.legacy_api: true`）
+- **非内核历史路由已剥离**：`skill_eval`、`research_api`、`decision_fork`、`rubric_evolution`、`compare`/`attribute` 等非内核历史接口不再挂载，也没有恢复开关
 
 ## 极简中文控制台（`web/`）
 

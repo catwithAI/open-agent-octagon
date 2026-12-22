@@ -1,4 +1,4 @@
-"""Tests for Decision Fork Diff engine & read-only FastAPI endpoint."""
+"""Tests for the Decision Fork Diff engine (pure helpers reused by verdict)."""
 
 from __future__ import annotations
 
@@ -7,19 +7,14 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from backend.config import OctagonSection, Settings
 from backend.db import _init_db_sync, _now_iso
 from backend.decision_fork import (
     compute_decision_forks,
     load_attempt_attribution,
     load_attempt_steps,
     load_run_pairwise,
-    register_routes,
 )
-from backend.display_only import install as install_display_only
 
 
 def _setup_run_db(
@@ -414,50 +409,3 @@ def test_pairwise_verdict_from_run_comparison_jobs_and_comparisons_table(tmp_pat
     pw2 = load_run_pairwise(db_path, "run_demo")
     assert pw2["pair_verdicts"][("att_a", "att_b")]["winner_attempt_id"] == "att_a"
     assert pw2["pair_verdicts"][("att_a", "att_b")]["summary"] == "Better error handling"
-
-
-# ---------- FastAPI Endpoint (including display_only mode) ----------
-
-
-def test_decision_forks_http_endpoint_and_display_only(tmp_path: Path) -> None:
-    db_path, data_path = _setup_run_db(tmp_path)
-    _write_atif(
-        data_path,
-        "att_a",
-        [{"step_id": 1, "source": "agent", "tool_calls": [{"tool_call_id": "c1", "function_name": "read_file", "arguments": {"path": "x.py"}}]}],
-    )
-    _write_atif(
-        data_path,
-        "att_b",
-        [{"step_id": 1, "source": "agent", "tool_calls": [{"tool_call_id": "c1", "function_name": "bash", "arguments": {"command": "ls"}}]}],
-        agent="codex",
-    )
-
-    app = FastAPI()
-    app.state.settings = Settings(octagon=OctagonSection(data_path=data_path, display_only=True))
-    register_routes(app)
-    install_display_only(app, enabled=True)
-
-    client = TestClient(app)
-
-    # 200 in display_only mode
-    resp = client.get("/api/runs/run_demo/decision-forks")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["run_id"] == "run_demo"
-    assert len(body["pairs"]) == 1
-    assert body["pairs"][0]["first_divergence_step"] == 1
-
-    # 404 for unknown run
-    missing = client.get("/api/runs/run_does_not_exist/decision-forks")
-    assert missing.status_code == 404
-
-
-def test_create_app_registers_decision_fork_route(tmp_path: Path) -> None:
-    from backend.main import create_app
-
-    db_path, data_path = _setup_run_db(tmp_path)
-    app = create_app(Settings(octagon=OctagonSection(data_path=data_path, display_only=True, legacy_api=True)))
-    route_paths = {getattr(r, "path", "") for r in app.routes}
-    assert "/api/runs/{run_id}/decision-forks" in route_paths
-    assert db_path.is_file()

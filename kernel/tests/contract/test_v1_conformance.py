@@ -9,8 +9,7 @@ Two modes are supported:
 * **External mode** (``OCTAGON_CONTRACT_BASE_URL`` set): sends a valid
   ``RunSpec`` with ``agent="fake"`` to ``POST /api/v1/runs`` using ``httpx``,
   obtains the created attempt id, then runs the exact same Pydantic contract,
-  404, semantic and idempotency checks against the remote service (for example
-  ``open-agent-octagon-go``).
+  404, semantic and idempotency checks against the remote service.
 """
 
 from __future__ import annotations

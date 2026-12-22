@@ -33,7 +33,6 @@ def test_monorepo_packages_exist() -> None:
         REPO_ROOT / "kernel",
         REPO_ROOT / "release-gate",
         REPO_ROOT / "skill-studio",
-        REPO_ROOT / "octagon-go",
         REPO_ROOT / "evals",
     ):
         assert svc_dir.is_dir(), f"missing monorepo service dir: {svc_dir}"

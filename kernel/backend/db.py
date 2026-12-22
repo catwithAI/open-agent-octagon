@@ -212,9 +212,8 @@ CREATE TABLE IF NOT EXISTS scores (
 
 CREATE INDEX IF NOT EXISTS idx_scores_attempt_id ON scores(attempt_id);
 
--- Rubric Evolution uses append-only versioned score revisions. The legacy
--- scores/attempts.score_total projection remains the official score for old API
--- consumers; replay and shadow results never overwrite it.
+-- Rubric versions freeze the rubric used for product scoring. The legacy
+-- scores/attempts.score_total projection remains the official score.
 CREATE TABLE IF NOT EXISTS rubric_versions (
     id TEXT PRIMARY KEY,
     env_name TEXT,
@@ -240,152 +239,6 @@ CREATE TABLE IF NOT EXISTS active_rubrics (
     rubric_version TEXT NOT NULL,
     rubric_id TEXT NOT NULL REFERENCES rubric_versions(id),
     updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS rubric_score_revisions (
-    id TEXT PRIMARY KEY,
-    attempt_id TEXT NOT NULL REFERENCES attempts(id),
-    rubric_version TEXT NOT NULL,
-    score_kind TEXT NOT NULL,
-    score_with_unknown REAL NOT NULL,
-    normalized_score_without_unknown REAL,
-    unknown_count INTEGER NOT NULL DEFAULT 0,
-    unknown_weight REAL NOT NULL DEFAULT 0,
-    checks_json TEXT NOT NULL,
-    evaluation_manifest_ref TEXT,
-    source_batch_id TEXT,
-    operation_id TEXT UNIQUE,
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_rubric_score_revisions_attempt
-    ON rubric_score_revisions(attempt_id, rubric_version, score_kind, created_at);
-
-CREATE TABLE IF NOT EXISTS rubric_judge_records (
-    id TEXT PRIMARY KEY,
-    env_name TEXT NOT NULL,
-    rubric_version TEXT NOT NULL,
-    run_id TEXT NOT NULL,
-    attempt_id TEXT NOT NULL REFERENCES attempts(id),
-    judge_execution_id TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    valid_execution INTEGER NOT NULL,
-    checks_json TEXT NOT NULL DEFAULT '[]',
-    execution_error TEXT,
-    metadata_json TEXT NOT NULL DEFAULT '{}',
-    operation_id TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_rubric_judge_records_scope
-    ON rubric_judge_records(env_name, rubric_version, valid_execution, created_at);
--- The operation index is created by _migrate_rubric_evolution after legacy
--- rubric_judge_records tables receive the operation_id column.
-
-CREATE TABLE IF NOT EXISTS rubric_evolution_batch_members (
-    record_id TEXT NOT NULL REFERENCES rubric_judge_records(id),
-    batch_id TEXT NOT NULL,
-    scope_key TEXT NOT NULL,
-    role TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY(record_id, batch_id, role)
-);
-CREATE INDEX IF NOT EXISTS idx_rubric_batch_members_scope
-    ON rubric_evolution_batch_members(scope_key, role, created_at);
-
--- Process and association evolution have contracts and records that are
--- deliberately separate from official Product score records.
-CREATE TABLE IF NOT EXISTS evolution_contract_versions (
-    id TEXT PRIMARY KEY,
-    evolution_domain TEXT NOT NULL,
-    scope_key TEXT NOT NULL,
-    version TEXT NOT NULL,
-    parent_version TEXT NOT NULL,
-    status TEXT NOT NULL,
-    contract_json TEXT NOT NULL,
-    contract_hash TEXT NOT NULL,
-    source_batch_id TEXT,
-    created_at TEXT NOT NULL,
-    published_at TEXT,
-    published_by TEXT,
-    UNIQUE(evolution_domain, scope_key, version)
-);
-CREATE INDEX IF NOT EXISTS idx_evolution_contract_versions_scope
-    ON evolution_contract_versions(evolution_domain, scope_key, status, created_at);
-
-CREATE TABLE IF NOT EXISTS evolution_active_contracts (
-    evolution_domain TEXT NOT NULL,
-    scope_key TEXT NOT NULL,
-    version TEXT NOT NULL,
-    contract_id TEXT NOT NULL REFERENCES evolution_contract_versions(id),
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY(evolution_domain, scope_key)
-);
-
-CREATE TABLE IF NOT EXISTS process_judge_records (
-    id TEXT PRIMARY KEY,
-    run_id TEXT NOT NULL REFERENCES runs(id),
-    attempt_id TEXT NOT NULL REFERENCES attempts(id),
-    env_name TEXT NOT NULL,
-    process_rubric_version TEXT NOT NULL,
-    analysis_hash TEXT NOT NULL,
-    valid_execution INTEGER NOT NULL,
-    claims_json TEXT NOT NULL DEFAULT '[]',
-    accepted_claim_ids_json TEXT NOT NULL DEFAULT '[]',
-    rejected_claims_json TEXT NOT NULL DEFAULT '[]',
-    metadata_json TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL,
-    UNIQUE(attempt_id, analysis_hash)
-);
-CREATE INDEX IF NOT EXISTS idx_process_judge_records_scope
-    ON process_judge_records(env_name, process_rubric_version, valid_execution, created_at);
-
-CREATE TABLE IF NOT EXISTS process_evolution_batch_members (
-    record_id TEXT NOT NULL REFERENCES process_judge_records(id),
-    batch_id TEXT NOT NULL,
-    role TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY(record_id, batch_id, role)
-);
-CREATE INDEX IF NOT EXISTS idx_process_batch_members_role
-    ON process_evolution_batch_members(role, created_at);
-
-CREATE TABLE IF NOT EXISTS association_cases (
-    id TEXT PRIMARY KEY,
-    run_id TEXT NOT NULL REFERENCES runs(id),
-    attempt_id TEXT NOT NULL REFERENCES attempts(id),
-    env_name TEXT NOT NULL,
-    product_rubric_version TEXT,
-    process_rubric_version TEXT NOT NULL,
-    product_outcome_json TEXT NOT NULL,
-    process_findings_json TEXT NOT NULL,
-    controls_json TEXT NOT NULL,
-    case_hash TEXT NOT NULL UNIQUE,
-    valid_evidence INTEGER NOT NULL DEFAULT 1,
-    invalid_reason TEXT,
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_association_cases_scope
-    ON association_cases(env_name, created_at);
-
-CREATE TABLE IF NOT EXISTS association_evolution_batch_members (
-    case_id TEXT NOT NULL REFERENCES association_cases(id),
-    batch_id TEXT NOT NULL,
-    role TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY(case_id, batch_id, role)
-);
-CREATE INDEX IF NOT EXISTS idx_association_batch_members_role
-    ON association_evolution_batch_members(role, created_at);
-
-CREATE TABLE IF NOT EXISTS association_hypotheses (
-    id TEXT PRIMARY KEY,
-    version TEXT NOT NULL UNIQUE,
-    parent_version TEXT NOT NULL,
-    status TEXT NOT NULL,
-    hypothesis_json TEXT NOT NULL,
-    hypothesis_hash TEXT NOT NULL,
-    source_batch_id TEXT,
-    created_at TEXT NOT NULL,
-    published_at TEXT,
-    published_by TEXT
 );
 
 CREATE TABLE IF NOT EXISTS experiments (
@@ -1302,8 +1155,8 @@ def _migrate_execution_scoring(conn: sqlite3.Connection) -> None:
     )
 
 
-def _migrate_rubric_evolution(conn: sqlite3.Connection) -> None:
-    """Additive Rubric version freeze and append-only score revision storage."""
+def _migrate_rubric_version_columns(conn: sqlite3.Connection) -> None:
+    """Ensure legacy databases carry the core rubric_version columns."""
     run_cols = {row[1] for row in conn.execute("PRAGMA table_info(runs)").fetchall()}
     if "rubric_version" not in run_cols:
         conn.execute("ALTER TABLE runs ADD COLUMN rubric_version TEXT")
@@ -1312,118 +1165,6 @@ def _migrate_rubric_evolution(conn: sqlite3.Connection) -> None:
     }
     if "rubric_version" not in attempt_cols:
         conn.execute("ALTER TABLE attempts ADD COLUMN rubric_version TEXT")
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS rubric_versions (
-            id TEXT PRIMARY KEY,
-            env_name TEXT,
-            version TEXT NOT NULL,
-            parent_version TEXT NOT NULL,
-            scope TEXT NOT NULL,
-            status TEXT NOT NULL,
-            rubric_json TEXT NOT NULL,
-            rubric_hash TEXT NOT NULL,
-            source_batch_id TEXT,
-            created_at TEXT NOT NULL,
-            published_at TEXT,
-            published_by TEXT,
-            UNIQUE(env_name, version)
-        );
-        CREATE INDEX IF NOT EXISTS idx_rubric_versions_env_status
-            ON rubric_versions(env_name, status, created_at);
-        CREATE TABLE IF NOT EXISTS active_rubrics (
-            env_name TEXT PRIMARY KEY,
-            rubric_version TEXT NOT NULL,
-            rubric_id TEXT NOT NULL REFERENCES rubric_versions(id),
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS rubric_score_revisions (
-            id TEXT PRIMARY KEY,
-            attempt_id TEXT NOT NULL REFERENCES attempts(id),
-            rubric_version TEXT NOT NULL,
-            score_kind TEXT NOT NULL,
-            score_with_unknown REAL NOT NULL,
-            normalized_score_without_unknown REAL,
-            unknown_count INTEGER NOT NULL DEFAULT 0,
-            unknown_weight REAL NOT NULL DEFAULT 0,
-            checks_json TEXT NOT NULL,
-            evaluation_manifest_ref TEXT,
-            source_batch_id TEXT,
-            operation_id TEXT UNIQUE,
-            created_at TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_rubric_score_revisions_attempt
-            ON rubric_score_revisions(attempt_id, rubric_version, score_kind, created_at);
-        CREATE TABLE IF NOT EXISTS rubric_judge_records (
-            id TEXT PRIMARY KEY,
-            env_name TEXT NOT NULL,
-            rubric_version TEXT NOT NULL,
-            run_id TEXT NOT NULL,
-            attempt_id TEXT NOT NULL REFERENCES attempts(id),
-            judge_execution_id TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            valid_execution INTEGER NOT NULL,
-            checks_json TEXT NOT NULL DEFAULT '[]',
-            execution_error TEXT,
-            metadata_json TEXT NOT NULL DEFAULT '{}'
-        );
-        CREATE INDEX IF NOT EXISTS idx_rubric_judge_records_scope
-            ON rubric_judge_records(env_name, rubric_version, valid_execution, created_at);
-        CREATE TABLE IF NOT EXISTS rubric_evolution_batch_members (
-            record_id TEXT NOT NULL REFERENCES rubric_judge_records(id),
-            batch_id TEXT NOT NULL,
-            scope_key TEXT NOT NULL,
-            role TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            PRIMARY KEY(record_id, batch_id,role)
-        );
-        CREATE INDEX IF NOT EXISTS idx_rubric_batch_members_scope
-            ON rubric_evolution_batch_members(scope_key, role, created_at);
-        """
-    )
-    rubric_cols = {
-        row[1] for row in conn.execute("PRAGMA table_info(rubric_versions)").fetchall()
-    }
-    if "evolution_domain" not in rubric_cols:
-        conn.execute(
-            "ALTER TABLE rubric_versions ADD COLUMN evolution_domain TEXT "
-            "NOT NULL DEFAULT 'product'"
-        )
-    if "executor_kind" not in rubric_cols:
-        conn.execute(
-            "ALTER TABLE rubric_versions ADD COLUMN executor_kind TEXT "
-            "NOT NULL DEFAULT 'hybrid'"
-        )
-
-    revision_cols = {
-        row[1]
-        for row in conn.execute("PRAGMA table_info(rubric_score_revisions)").fetchall()
-    }
-    if "operation_id" not in revision_cols:
-        conn.execute("ALTER TABLE rubric_score_revisions ADD COLUMN operation_id TEXT")
-    conn.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_rubric_score_revisions_operation "
-        "ON rubric_score_revisions(operation_id) WHERE operation_id IS NOT NULL"
-    )
-    judge_cols = {
-        row[1] for row in conn.execute("PRAGMA table_info(rubric_judge_records)").fetchall()
-    }
-    if "operation_id" not in judge_cols:
-        conn.execute("ALTER TABLE rubric_judge_records ADD COLUMN operation_id TEXT")
-    conn.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_rubric_judge_records_operation "
-        "ON rubric_judge_records(operation_id) WHERE operation_id IS NOT NULL"
-    )
-    association_cols = {
-        row[1] for row in conn.execute("PRAGMA table_info(association_cases)").fetchall()
-    }
-    if "valid_evidence" not in association_cols:
-        conn.execute(
-            "ALTER TABLE association_cases ADD COLUMN valid_evidence INTEGER "
-            "NOT NULL DEFAULT 1"
-        )
-    if "invalid_reason" not in association_cols:
-        conn.execute("ALTER TABLE association_cases ADD COLUMN invalid_reason TEXT")
 
 
 def _migrate_research_columns(conn: sqlite3.Connection) -> None:
@@ -1526,10 +1267,8 @@ def _init_db_sync(db_path: Path) -> None:
             _migrate_cost_key_ledgers(conn)
             _migrate_execution_scoring(conn)
             _migrate_attempt_observability(conn)
-            _migrate_rubric_evolution(conn)
+            _migrate_rubric_version_columns(conn)
             _migrate_research_columns(conn)
-            from .skill_eval.schema import migrate as migrate_skill_eval
-            migrate_skill_eval(conn)
             conn.commit()
         final_key = _db_file_key(db_path)
         if final_key is not None and db_path.exists():

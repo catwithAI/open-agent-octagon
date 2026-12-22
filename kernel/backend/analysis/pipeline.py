@@ -377,9 +377,10 @@ async def analyze_run(
         per_source_limit=per_source_limit,
         attempt_ids=attempt_ids,
     )
-    from backend.rubric_evolution.cross_layer import get_active_process_contract_sync
-
-    process_rubric_version, process_contract = get_active_process_contract_sync(db_path)
+    # The legacy process evolution package was removed; analysis artifacts
+    # keep an empty process contract for provenance continuity.
+    process_rubric_version = ""
+    process_contract: dict[str, Any] = {}
     # Supply only executable diagnostic rules. Registry provenance, historical
     # prompt-version strings and JSON Schemas are frozen in artifacts but must not
     # leak into stage routing or become instructions inside another stage.
@@ -555,21 +556,6 @@ async def analyze_run(
             _atomic_json(generation_path, final)
         # Mutable convenience projection; immutable generations remain authoritative.
         _atomic_json(root / "reviewed-analysis.json", final)
-        # Derived Process/Association collection is fail-open: analysis artifacts
-        # remain authoritative even if the evolution stores are unavailable.
-        try:
-            from backend.rubric_evolution.cross_layer import record_process_analysis_sync
-
-            record_process_analysis_sync(
-                db_path=db_path,
-                snapshot=snapshot,
-                reviewed_analysis=final,
-            )
-        except Exception:
-            logger.exception(
-                "failed to collect Process Judge/Association records run_id=%s",
-                run_id,
-            )
         return AnalysisOutcome(
             status="ready",
             run_id=run_id,
