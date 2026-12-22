@@ -56,6 +56,13 @@ Skill Studio 的重点不是证明「不带 Skill 会怎样」，而是解决两
 
 推荐使用 `uv` 在 `skill-studio/` 目录下以 factory 模式启动：
 
+> `octagon-contracts` 是本仓库 `/contracts` 下的**本地工作区包**（`pyproject.toml`
+> 里 `[tool.uv.sources] octagon-contracts = { path = "../contracts" }`），**不在 PyPI 上**。
+> 一律用 `uv sync` / `uv run` 在 `skill-studio/` 内安装运行；**不要用裸 `pip install .`**
+> —— pip 不认 `[tool.uv.sources]`，会去 PyPI 找同名包（安装失败或依赖混淆）。
+> 必须用 pip 生态时请显式带上本地契约包：`pip install -e ../contracts -e .`
+> （或 `uv pip install -e ../contracts -e .`）。
+
 ```bash
 cd skill-studio
 uv sync --extra server

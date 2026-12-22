@@ -15,6 +15,21 @@
 # 侧 `npm run dev` 或单独部署静态资源。
 #
 # 场景目录（envs）也不打进镜像：通过 volume 挂载 + 配置 envs_path 注入（见 compose）。
+#
+# ---- 构建上下文是仓库根目录，不是 kernel/ ---------------------------------
+# kernel/pyproject.toml 用相对路径声明共享契约包：
+#
+#   [tool.uv.sources]
+#   octagon-contracts = { path = "../contracts", editable = true }
+#
+# 相对路径只有在镜像里保持仓库中的兄弟目录关系才解析得通，所以构建上下文
+# 必须是仓库根目录，并在镜像内还原 `kernel/` + `contracts/` 布局：
+#
+#   docker build -f kernel/Dockerfile -t open-agent-octagon:latest .
+#   cd kernel && docker compose up -d --build   # compose 里 context: ..（见 compose 文件）
+#
+# 构建上下文瘦身与防凭据泄漏清单见 kernel/Dockerfile.dockerignore
+# （BuildKit 按 `<Dockerfile 文件名>.dockerignore` 匹配）。
 
 FROM python:3.12-slim AS base
 
@@ -37,16 +52,27 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
 WORKDIR /app
 
 # ---- 依赖层：先只拷依赖清单，改代码不必重装依赖 ----------------------------
-COPY pyproject.toml uv.lock ./
+# 目录布局与仓库一致（/app/kernel 与 /app/contracts 是兄弟目录），
+# 这样 pyproject.toml 里的 `path = "../contracts"` 在镜像内指向同一份契约源码，
+# uv.lock 里 `source = { editable = "../contracts" }` 不需要任何改写。
+#
+# contracts/ 拷整个目录：uv 按 editable 方式安装 octagon-contracts，
+# 构建可编辑 wheel 需要 pyproject.toml + README.md + octagon_contracts/ 包源码。
+COPY contracts/ ./contracts/
+# README.md 是 kernel/pyproject.toml 的 `readme` 字段，hatchling 装项目本体时必须存在。
+COPY kernel/pyproject.toml kernel/uv.lock kernel/README.md ./kernel/
 # 只装依赖、不装项目本身（项目代码在下一层拷进来），最大化缓存命中。
-RUN uv sync --frozen --no-install-project --no-dev
+# --project kernel：venv 落在 /app/kernel/.venv，与本地开发目录结构一致。
+RUN uv sync --project kernel --frozen --no-install-project --no-dev
 
 # ---- 代码层 ---------------------------------------------------------------
-COPY backend/ ./backend/
-COPY octagon/ ./octagon/
-RUN uv sync --frozen --no-dev
+COPY kernel/backend/ ./kernel/backend/
+COPY kernel/octagon/ ./kernel/octagon/
+RUN uv sync --project kernel --frozen --no-dev
 
-ENV PATH="/app/.venv/bin:$PATH"
+# 运行时工作目录是 /app（不是 /app/kernel）：配置文件名 `octagon.yaml` 与
+# 默认 data_path `./data` 都相对 cwd 解析，compose 正是把这两者挂到 /app 下。
+ENV PATH="/app/kernel/.venv/bin:$PATH"
 
 # 非 root 运行。UID/GID 1000 与常见宿主机首个用户对齐，使 bind mount 进来的
 # data/ 与 agent CLI 目录权限可用；按需在 compose 里覆盖。

@@ -22,6 +22,15 @@ cd kernel
 docker compose up -d --build
 ```
 
+构建上下文是**仓库根目录**（compose 里 `context: ..`）：镜像需要同时看到
+`contracts/` 与 `kernel/`，`kernel/pyproject.toml` 的 `octagon-contracts =
+{ path = "../contracts" }` 才能在镜像内解析。等价的手工构建：
+
+```bash
+# 在仓库根目录执行
+docker build -f kernel/Dockerfile -t open-agent-octagon:latest .
+```
+
 ## 核心接口与边界
 
 - **v1 三契约主接口**：`POST /api/v1/runs`、`GET /api/v1/runs`、`GET /api/v1/runs/{run_id}`、`POST /api/v1/runs/{run_id}/stop`、`GET /api/v1/attempts/{attempt_id}/evidence`、`GET /api/v1/attempts/{attempt_id}/verdict`

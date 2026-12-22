@@ -23,6 +23,8 @@ dev = [
 ]
 
 [project.scripts]
+# 主命令名 octagon-gate；release-gate 保留为兼容别名（旧文档/流水线仍在用）。
+octagon-gate = "release_gate.cli:main"
 release-gate = "release_gate.cli:main"
 
 [tool.setuptools.packages.find]

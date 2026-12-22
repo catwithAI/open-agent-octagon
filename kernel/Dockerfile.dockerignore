@@ -1,0 +1,51 @@
+# 构建上下文瘦身 + 防止把凭据和历史数据打进镜像。
+#
+# BuildKit 会优先使用与 Dockerfile 同名的 `<Dockerfile>.dockerignore`，
+# 所以本文件就是 kernel/Dockerfile 的忽略清单。注意：构建上下文是**仓库根**，
+# 因此下面所有路径都相对仓库根书写（不是相对 kernel/）。
+
+# 凭据：绝不进镜像
+.env
+**/.env
+**/.env.local
+kernel/octagon.yaml
+**/*.bak
+**/*.bak-*
+
+# 运行数据与产物（bind mount 进来，不该固化在镜像里）
+data/
+kernel/data/
+kernel/logs/
+kernel/reports/
+
+# 前端（后端镜像不需要）
+**/node_modules/
+kernel/web/dist/
+kernel/web/node_modules/
+
+# Python 本地环境与缓存
+**/.venv/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+**/*.egg-info/
+
+# 版本控制与本地工具配置
+.git/
+.github/
+.claude/
+.idea/
+.vscode/
+**/.DS_Store
+
+# 测试与文档（运行时不需要）
+**/tests/
+docs/
+kernel/docs/
+release-gate/docs/
+skill-studio/docs/
+
+# 杂项
+skills-lock.json
