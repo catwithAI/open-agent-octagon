@@ -62,11 +62,11 @@ kernel/web/src/
 
 ## 内核 REST API（`/api`）
 
-`kernel/backend/main.py` 默认仅挂载**执行与采集内核面**；非内核历史路由（`skill_eval`、`research_api`、`decision_fork`、`rubric_evolution`、`compare`、`attribute` 等）默认关闭，仅在设置环境变量 `OCTAGON_LEGACY_API=1`（或配置 `octagon.legacy_api: true`）时挂载。
+`kernel/backend/main.py` 只挂载**执行与采集内核面**；非内核历史路由（`skill_eval`、`research_api`、`decision_fork`、`rubric_evolution`、`compare`/`attribute` 等）已彻底剥离，不再提供开关。
 
 ### 1. v1 三契约主接口（跨服务与跨语言标准面）
 
-`kernel/` 与 `octagon-go/` 共同遵守该契约，并由 [`kernel/tests/contract/test_v1_conformance.py`](../kernel/tests/contract/test_v1_conformance.py) 做语言无关一致性校验：
+`kernel/` 遵守该契约，并由 [`kernel/tests/contract/test_v1_conformance.py`](../kernel/tests/contract/test_v1_conformance.py) 做一致性校验：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

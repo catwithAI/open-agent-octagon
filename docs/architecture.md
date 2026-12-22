@@ -29,8 +29,7 @@ Claude Code 可以选择 WebSearch，Codex 可以选择自身搜索或 shell/Pyt
 
 仓库采用**多服务根目录平级并列**的 Monorepo 结构，各服务逻辑严格解耦（由 `kernel/tests/test_monorepo_boundaries.py` 通过 AST 自动守护），统一经由 `RunSpec / EvidenceBundle / Verdict` v1 契约通信：
 
-- **`kernel/`**：Python 执行与采集内核（FastAPI 后端 `backend/` + 极简中文控制台 `web/` + 场景运行时 `octagon/`）。默认仅挂载执行与采集内核接口，历史非内核路由（`skill_eval`、`research_api`、`decision_fork` 等）隐藏在 `OCTAGON_LEGACY_API=1` 开关后，`rubric_evolution` 运行时钩子已彻底剥离。
-- **`octagon-go/`**：Go 轻量执行面参考实现，已通过语言无关 v1 HTTP 契约一致性测试（`kernel/tests/contract/test_v1_conformance.py`）。
+- **`kernel/`**：Python 执行与采集内核（FastAPI 后端 `backend/` + 极简中文控制台 `web/` + 场景运行时 `octagon/`）。只挂载执行与采集内核接口，历史非内核路由（`skill_eval`、`research_api`、`decision_fork`、`rubric_evolution`、`compare`/`attribute` 等）已彻底剥离。
 - **`release-gate/`**：独立 CI 发版门禁 CLI，消费只读 `octagon-verdict-v1` API，提供红黄灯分层退出码、影子模式账本与审计例外放行。
 - **`skill-studio/`**：独立 Skill Studio 服务，拥有独立 SQLite，经 HTTP 调用任意兼容内核做对照组/实验组矩阵压测并签发 `SkillPassport`。
 - **`evals/`**：独立评分与裁决服务（原 `open-octagon-evals`），负责维度评分、pi Agent-as-a-Judge 与人工评审。
@@ -377,7 +376,7 @@ open-agent-octagon/
 │   ├── start.sh                 # 一键启动后端 (:8100) + 极简中文控制台 (:5172)
 │   ├── Dockerfile / docker-compose.yaml
 │   ├── backend/
-│   │   ├── main.py              # FastAPI 工厂 + lifespan（默认仅挂内核面，OCTAGON_LEGACY_API=1 开历史路由）
+│   │   ├── main.py              # FastAPI 工厂 + lifespan（仅挂执行与采集内核面）
 │   │   ├── contracts.py         # v1 三契约 Pydantic 模型（RunSpec / EvidenceBundle / Verdict）
 │   │   ├── verdict.py           # 只读 EvidenceBundle 与 Verdict 投影引擎
 │   │   ├── probes.py            # Probe 探针认证框架
@@ -398,7 +397,6 @@ open-agent-octagon/
 │   ├── web/                     # 极简中文控制台（React 18 + Vite + TS）
 │   ├── scripts/                 # 批量评测、env lint、外部 benchmark 导入等运维脚本
 │   └── tests/                   # 内核全量单测、tests/contract/ v1 契约一致性测试、边界守护测试
-├── octagon-go/                  # Go 轻量执行面参考实现
 ├── release-gate/                # 独立 CI 发版门禁 CLI（消费 Verdict API）
 ├── skill-studio/                # 独立 Skill Studio 服务（独立 SQLite + SkillPassport）
 ├── evals/                       # 独立评分与裁决服务（原 open-octagon-evals）

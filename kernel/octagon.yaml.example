@@ -354,30 +354,3 @@ judge:
   attribution_score_threshold: 60   # 只归因低于此分（0-100）的维度
   attribution_max_dimensions: 3     # 单个 attempt 最多归因几维（按分数升序）
   attribution_timeout: 600
-
-# Skill Eval: package APIs are independent of scenario scoring.
-# Catalog paths are configured by the server operator and are read-only sources.
-# These limits are local defaults; the remote service may impose smaller limits.
-skill_eval:
-  enabled: false  # 按部署配置启用；本次验收没有修改生产开关。
-  catalog_roots: []  # e.g. ["/srv/octagon/skill-catalog"]
-  limits:
-    max_upload: 20971520
-    max_total: 104857600
-    max_file: 20971520
-    max_files: 50000
-    max_ratio: 200
-  input_max_bytes: 104857600
-  artifact_max_file_bytes: 52428800
-  artifact_max_total_bytes: 209715200
-  artifact_max_files: 1000
-  event_max_bytes: 1048576
-  context_max_bytes: 1048576
-  note_max_chars: 10000
-  text_edit_max_bytes: 1048576
-  json_max_bytes: 157286400
-  generation_timeout_seconds: 600
-  max_active_runs: 2
-  idle_session_retention_seconds: null  # 首期不自动过期；远端保留时间不保证。
-  lease_seconds: 60
-  recovery_poll_seconds: 5

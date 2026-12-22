@@ -22,8 +22,6 @@ from .env_loader import EnvLoader
 from .experiments.recovery import schedule_run_group_recovery
 from .experiments.leader import consume_score_outbox
 from .recovery import schedule_pending_blade_cleanup, schedule_startup_recovery
-from .research_api import register_routes as register_research_routes
-from .decision_fork import register_routes as register_decision_fork_routes
 from .selfcheck import register_routes as register_selfcheck_routes
 from .verdict import register_verdict_routes
 
@@ -491,8 +489,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_frontend_routes(app, prefix="/api")
     register_selfcheck_routes(app)
     register_verdict_routes(app)
-    register_research_routes(app)
-    register_decision_fork_routes(app)
 
     # 响应 GZip 压缩：大幅降低大 JSON（/events、/atif、/attempts/{id}）传输体积；
     # 明确跳过 SSE 流（/stream），避免流式分块被缓冲。

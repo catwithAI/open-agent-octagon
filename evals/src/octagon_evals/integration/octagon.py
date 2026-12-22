@@ -13,8 +13,6 @@ class OpenAgentOctagonClient:
         with self.opener(req) as response:
             if getattr(response, "status", 200) >= 400: raise RuntimeError(f"Octagon request failed: {response.status}")
             return json.loads(response.read())
-    def list_experiments(self): return self.get("/api/experiments")
-    def get_experiment(self, experiment_id): return self.get(f"/api/experiments/{experiment_id}")
     def list_runs(self, **params):
         query="" if not params else "?"+"&".join(f"{k}={v}" for k,v in params.items())
         return self.get("/api/runs"+query)

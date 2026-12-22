@@ -477,6 +477,54 @@ def test_create_app_registers_v1_runs_route(tmp_path: Path) -> None:
     assert "/api/runs/{run_id}/attempts/{attempt_id}/wire" in route_paths
 
 
+def test_create_app_mounts_only_lean_kernel_routes(tmp_path: Path) -> None:
+    """The mounted app must expose only the execution & collection kernel.
+
+    Non-kernel legacy surfaces (research_api, decision_fork, compare/attribute,
+    skill-eval, rubric-evolution) were removed from the default app, so their
+    routes must not leak back in via an unconditional mount.
+    """
+    from backend.main import create_app
+
+    app = create_app(
+        Settings(
+            octagon=OctagonSection(
+                data_path=tmp_path,
+                envs_path=ENVS_DIR,
+                display_only=True,
+            )
+        )
+    )
+    route_paths = [getattr(route, "path", "") for route in app.routes]
+
+    # Removed legacy route families must be absent.
+    assert not any(p.startswith("/api/research") for p in route_paths)
+    assert not any("decision-fork" in p for p in route_paths)
+    assert "/api/compare" not in route_paths
+    assert "/api/comparisons" not in route_paths
+    assert not any(p.endswith("/compare") for p in route_paths)
+    assert not any(p.endswith("/comparisons") for p in route_paths)
+    assert not any(p.endswith("/attribute") for p in route_paths)
+    assert not any("skill-eval" in p or "skill_eval" in p for p in route_paths)
+    assert not any("rubric-evolution" in p or "rubric_evolution" in p for p in route_paths)
+    # research_api was mounted at bare /api/* — its surfaces must be gone too.
+    assert not any(
+        p.startswith(
+            (
+                "/api/capabilities",
+                "/api/profiles",
+                "/api/experiments",
+                "/api/research-feedback",
+                "/api/attempts/",
+            )
+        )
+        for p in route_paths
+    )
+
+    # Lean kernel route budget (FastAPI default /docs,/openapi,… included).
+    assert len(app.routes) == 51
+
+
 def test_v1_runs_list_get_and_stop(tmp_path: Path) -> None:
     client, _app = _make_app(tmp_path)
 
