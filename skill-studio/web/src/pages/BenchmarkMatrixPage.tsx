@@ -847,14 +847,7 @@ export default function BenchmarkMatrixPage() {
           <p>
             场景：
             {envScenario.adhoc ? (
-              <span
-                data-testid="adhoc-prompt"
-                title={envScenario.prompt ?? undefined}
-                style={{ marginLeft: 4 }}
-              >
-                <Badge tone="green">自定义 Prompt</Badge>{" "}
-                <strong>“{envScenario.label}”</strong>
-              </span>
+              <Badge tone="green">自定义 Prompt</Badge>
             ) : (
               <span className="mono">{envName}</span>
             )}{" "}
@@ -878,6 +871,25 @@ export default function BenchmarkMatrixPage() {
               </>
             ) : null}
           </p>
+          {envScenario.adhoc ? (
+            <div
+              data-testid="adhoc-prompt"
+              style={{
+                marginTop: 8,
+                padding: "8px 12px",
+                borderRadius: 8,
+                background: "var(--bg-subtle)",
+                border: "1px solid var(--border)",
+                fontSize: 13,
+                lineHeight: 1.6,
+                color: "var(--text)",
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+              }}
+            >
+              {envScenario.prompt ?? envScenario.label}
+            </div>
+          ) : null}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {benchmark.status === "completed" ? (
