@@ -1,0 +1,33 @@
+{
+  "schema_version": "octagon-run-spec-v1",
+  "run_id": "run_golden_001",
+  "target": {
+    "agent": "blade-agent",
+    "model": "qianwen/qwen3.8-max",
+    "policy_mode": "eval_unrestricted"
+  },
+  "env_ref": {
+    "name": "gdpval-prepaid-amortization-official",
+    "version": "git:a1b2c3d",
+    "task_ids": [
+      "task_001"
+    ]
+  },
+  "assets": [
+    {
+      "kind": "skill",
+      "source": "blade-hub",
+      "asset_id": "finance-amortization",
+      "snapshot_hash": "sha256:9f86d081"
+    }
+  ],
+  "budget": {
+    "timeout_seconds": 900,
+    "max_cost_usd": 2.0,
+    "repeats": 1
+  },
+  "metadata": {
+    "caller": "blade-agent-ci",
+    "trigger": "pr#142"
+  }
+}

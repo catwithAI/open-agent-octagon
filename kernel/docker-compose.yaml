@@ -9,12 +9,16 @@
 # - agent CLI 从宿主机 bind mount 进来，**不打进镜像**——它们是被测对象，
 #   打进镜像会改变被测环境的定义（见 Dockerfile 顶部说明）。
 # - 场景目录（envs）通过 volume 挂载 + 配置 envs_path 注入，不打进镜像。
+# - 构建上下文是**仓库根目录**（context: ..）：镜像要把 kernel/ 与 contracts/
+#   按仓库中的兄弟关系摆进 /app，kernel/pyproject.toml 的
+#   `octagon-contracts = { path = "../contracts" }` 才能解析（见 Dockerfile 顶部）。
+#   等价的手工构建：在仓库根目录 `docker build -f kernel/Dockerfile -t open-agent-octagon:latest .`
 
 services:
   octagon:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: kernel/Dockerfile
     image: open-agent-octagon:latest
     container_name: octagon
     restart: always
@@ -44,7 +48,8 @@ services:
       - SELECTED_SKILLS_DIR=${SELECTED_SKILLS_DIR:-}
       # agent CLI 装在宿主机的各自目录里，必须补进 PATH——adapter 用
       # shutil.which 找 CLI，漏了直接 cli_not_found。按你的安装位置调整。
-      - PATH=/app/.venv/bin:/host-cli/bin:/usr/local/bin:/usr/bin:/bin
+      # venv 在 /app/kernel/.venv（kernel 项目根），与镜像内目录布局一致。
+      - PATH=/app/kernel/.venv/bin:/host-cli/bin:/usr/local/bin:/usr/bin:/bin
 
     volumes:
       # 运行数据与产物：必须持久化，否则重建容器就丢历史。

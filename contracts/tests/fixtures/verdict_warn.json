@@ -1,0 +1,57 @@
+{
+  "schema_version": "octagon-verdict-v1",
+  "verdict_id": "vrd_golden_warn",
+  "attempt_id": "att_golden_warn",
+  "decision": "warn",
+  "decision_reason": "hard gates passed with L3 soft finding report_clarity",
+  "provenance": {
+    "schema_version": "octagon-attempt-provenance-v1",
+    "env_dir_hash": "sha256:env",
+    "task_hash": "sha256:task",
+    "agent": "blade-agent",
+    "model_verified": "qwen3.8-max",
+    "model_integrity": "verified",
+    "eval_plan_hash": "sha256:plan",
+    "scorer_version": "evals-v2.1"
+  },
+  "hard_gates": [
+    {
+      "id": "execution_completed",
+      "layer": "L1",
+      "status": "passed",
+      "probe_certified": true
+    },
+    {
+      "id": "security_veto",
+      "layer": "L1",
+      "status": "passed",
+      "probe_certified": true
+    },
+    {
+      "id": "score_total_threshold",
+      "layer": "L2",
+      "status": "passed",
+      "probe_certified": true,
+      "detail": "score_total=88, pass_threshold=60"
+    }
+  ],
+  "soft_findings": [
+    {
+      "id": "report_clarity",
+      "layer": "L3",
+      "severity": "warn",
+      "detail": "section 3 omits anomalous account explanation",
+      "score_hint": 78
+    }
+  ],
+  "requested_changes": [
+    {
+      "priority": "medium",
+      "area": "Report section 3",
+      "problem": "anomalous accounts are not explained",
+      "request": "add an exceptions subsection",
+      "acceptance_signal": "every anomaly has an explanation"
+    }
+  ],
+  "replay_cmd": "octagon replay --verdict vrd_golden_warn"
+}

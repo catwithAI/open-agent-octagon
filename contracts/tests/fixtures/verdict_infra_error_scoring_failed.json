@@ -1,0 +1,33 @@
+{
+  "schema_version": "octagon-verdict-v1",
+  "verdict_id": "vrd_golden_infra_error_scoring_failed",
+  "attempt_id": "att_golden_infra_error_scoring_failed",
+  "decision": "infra_error",
+  "decision_reason": "scoring infrastructure failed after execution completed",
+  "provenance": {
+    "schema_version": "octagon-attempt-provenance-v1",
+    "env_dir_hash": "sha256:env",
+    "task_hash": "sha256:task",
+    "agent": "blade-agent",
+    "model_verified": "qwen3.8-max",
+    "model_integrity": "verified"
+  },
+  "hard_gates": [
+    {
+      "id": "execution_completed",
+      "layer": "L1",
+      "status": "passed",
+      "probe_certified": true
+    },
+    {
+      "id": "scoring_failed",
+      "layer": "L2",
+      "status": "failed",
+      "probe_certified": false,
+      "detail": "scorer exited with code 1"
+    }
+  ],
+  "soft_findings": [],
+  "requested_changes": [],
+  "replay_cmd": "octagon replay --verdict vrd_golden_infra_error_scoring_failed"
+}

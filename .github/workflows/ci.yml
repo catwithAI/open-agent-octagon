@@ -55,6 +55,48 @@ jobs:
           fi
           exit $code
 
+  # kernel/Dockerfile 的构建上下文是仓库根，镜像内布局固定为 /app/kernel + /app/contracts
+  # （kernel/pyproject.toml 的 octagon-contracts 走 `path = "../contracts"`，PyPI 上没有该包）。
+  # 这里在临时目录复刻同一布局，把 Dockerfile 的依赖层/代码层 uv sync 真跑一遍，
+  # 防止「本地能跑、docker build 挂在 uv 解析 ../contracts」再次回归。
+  docker-image-deps:
+    name: docker-image-deps (py3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Verify container dependency layout (kernel/Dockerfile)
+        shell: bash --noprofile --norc {0}
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          mkdir -p "$stage/kernel"
+          cp -R contracts "$stage/contracts"
+          cp kernel/pyproject.toml kernel/uv.lock kernel/README.md "$stage/kernel/"
+
+          # 依赖层：只装依赖（含 editable 契约包），不装项目本体。
+          ( cd "$stage/kernel" && uv sync --frozen --no-install-project --no-dev )
+          "$stage/kernel/.venv/bin/python" -c \
+            "import octagon_contracts as c; print('contracts editable ->', c.__file__)"
+
+          # 代码层：拷 backend/ octagon/ 后全量 sync，项目本体 editable 安装。
+          cp -R kernel/backend "$stage/kernel/backend"
+          cp -R kernel/octagon "$stage/kernel/octagon"
+          ( cd "$stage/kernel" && uv sync --frozen --no-dev )
+
+          # 运行时 cwd 是 /app（compose 把 octagon.yaml 与 data/ 挂在 /app 下），
+          # 用同一 cwd 语义确认 backend / octagon 仍可从 venv 解释器 import。
+          ( cd "$stage" && ./kernel/.venv/bin/python -c \
+              "import backend.main, octagon; print('container layout imports ok')" )
+
   frontend:
     name: frontend (node 20)
     runs-on: ubuntu-latest
@@ -85,6 +127,27 @@ jobs:
       - name: Production build
         run: npm run build
 
+  contracts:
+    name: contracts (py3.12)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      # 契约包是零业务依赖的三契约单一事实来源；golden fixtures 在此守护。
+      - name: Pytest
+        run: uv run --with pytest pytest -q
+
   release-gate:
     name: release-gate (py3.12)
     runs-on: ubuntu-latest
@@ -102,10 +165,31 @@ jobs:
       - name: Set up Python 3.12
         run: uv python install 3.12
 
-      - name: Sync & Pytest
+      # 依赖解析走 [tool.uv.sources] 的本地契约包（../contracts），
+      # 这是 README 快速上手里文档化的安装路径。
+      - name: Sync dependencies
+        run: uv sync --extra dev
+
+      # 文档化入口冒烟：octagon-gate（release-gate 为兼容别名）必须可直接执行。
+      - name: Documented CLI entrypoint
         run: |
-          uv sync --extra dev
-          uv run pytest -q
+          uv run octagon-gate --help
+          uv run release-gate --help
+
+      # 第二种文档化安装路径：pip 风格安装（无 uv 项目元数据）。必须显式带上
+      # ../contracts，否则会去 PyPI 找 octagon-contracts（PyPI 上没有该包）。
+      - name: Documented pip-style install (clean venv)
+        shell: bash --noprofile --norc {0}
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/release-gate-install-check"
+          uv venv --python 3.12 "$venv"
+          uv pip install --python "$venv/bin/python" ../contracts .
+          "$venv/bin/octagon-gate" --help
+          "$venv/bin/octagon-gate" stats --help
+
+      - name: Pytest
+        run: uv run pytest -q
 
   skill-studio:
     name: skill-studio (py3.12)

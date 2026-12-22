@@ -1,0 +1,42 @@
+{
+  "schema_version": "octagon-evidence-bundle-v1",
+  "attempt_id": "att_golden_pass",
+  "run_id": "run_golden_001",
+  "execution_status": "completed",
+  "provenance": {
+    "schema_version": "octagon-attempt-provenance-v1",
+    "env_dir_hash": "sha256:env",
+    "task_hash": "sha256:task",
+    "input_snapshot_ref": "sha256:input",
+    "agent": "blade-agent",
+    "agent_cli_version": "2612.0.0b41",
+    "model_declared": "qianwen/qwen3.8-max",
+    "model_verified": "qwen3.8-max",
+    "model_integrity": "verified",
+    "task_id": "task_001",
+    "model_canonical": "qwen3.8-max",
+    "rubric_hash": "sha256:rubric",
+    "rubric_version": "evals-v2.1",
+    "manifest_ref": "sha256:manifest",
+    "provenance_complete": true
+  },
+  "evidence": {
+    "atif_uri": "file:///app/data/attempts/att_golden_pass/trajectory.atif.json",
+    "artifacts_dir": "file:///app/data/attempts/att_golden_pass/workspace_frozen",
+    "artifacts_manifest_hash": "sha256:manifest",
+    "wire_summary": {
+      "coverage": "full",
+      "claims_checked": 4,
+      "unverified_claims": 0,
+      "security_events": []
+    }
+  },
+  "cost": {
+    "source": "upstream_usage",
+    "status": "settled",
+    "total_usd": 0.142,
+    "prompt_tokens": 28400,
+    "completion_tokens": 6120,
+    "duration_seconds": 84.5
+  }
+}

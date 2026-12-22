@@ -24,6 +24,7 @@ test-kernel:
 	cd kernel/web && npx tsc -b && npm test
 
 test-services:
+	cd contracts && uv run --with pytest pytest -q
 	cd release-gate && uv run --with pytest pytest -q
 	cd skill-studio && uv run --with pytest pytest -q
 	cd evals && uv run --extra dev pytest -q
