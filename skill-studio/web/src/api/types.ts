@@ -43,6 +43,8 @@ export interface BenchmarkSummary {
   pass_rate: number | null;
   avg_decision_score: number | null;
   per_model: ModelPassSummary[];
+  /** 本次评测登记的问题汇总（P0 / P1 / P2）；旧快照可能没有该字段。 */
+  issue_counts?: IssueCounts;
 }
 
 export interface AssetSnapshotSummary {
@@ -442,6 +444,130 @@ export interface SkillPassport {
 export interface PassportList {
   items: SkillPassport[];
   count: number;
+}
+
+/* ---------- 产物对比（GET /v1/benchmarks/{id}/artifacts） ---------- */
+
+export type ArtifactCategory = "deliverable" | "auxiliary" | "noise";
+
+export type ArtifactKind =
+  | "office"
+  | "markdown"
+  | "html"
+  | "image"
+  | "text"
+  | "code"
+  | "binary";
+
+export interface ArtifactFile {
+  path: string;
+  name: string;
+  size_bytes: number | null;
+  category: ArtifactCategory;
+  kind: ArtifactKind;
+  /** 渲染 descriptor（office 逐页图片）。 */
+  preview_url: string;
+  /** 原始内容 / 下载地址。 */
+  content_url: string;
+}
+
+export interface ArtifactItem {
+  agent: string;
+  model: string;
+  repeat: number;
+  run_id: string;
+  attempt_id: string;
+  decision: string;
+  files: ArtifactFile[];
+  deliverable_count: number;
+  total_count: number;
+  error: string | null;
+}
+
+export interface BenchmarkArtifacts {
+  benchmark_id: string;
+  items: ArtifactItem[];
+}
+
+/* ---------- 运行问题登记（/v1/benchmarks/{id}/issues） ---------- */
+
+export type IssueSeverity = "P0" | "P1" | "P2";
+
+export type IssueStatus = "open" | "resolved";
+
+export interface IssueCounts {
+  P0: number;
+  P1: number;
+  P2: number;
+  total: number;
+  open: number;
+  resolved: number;
+}
+
+export interface BenchmarkIssue {
+  id: string;
+  benchmark_id: string;
+  attempt_id: string | null;
+  agent: string;
+  model: string;
+  severity: IssueSeverity;
+  title: string;
+  detail: string;
+  artifact_path: string | null;
+  status: IssueStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IssueCreateBody {
+  severity: IssueSeverity;
+  title: string;
+  detail?: string;
+  attempt_id?: string | null;
+  agent?: string;
+  model?: string;
+  artifact_path?: string | null;
+}
+
+export interface IssuePatchBody {
+  severity?: IssueSeverity;
+  title?: string;
+  detail?: string;
+  status?: IssueStatus;
+}
+
+export interface IssueList {
+  benchmark_id: string;
+  counts: IssueCounts;
+  items: BenchmarkIssue[];
+}
+
+/* ---------- 人工评定（/v1/benchmarks/{id}/reviews） ---------- */
+
+export type ReviewRating = "good" | "flawed" | "bad";
+
+export interface ReviewItem {
+  benchmark_id: string;
+  attempt_id: string;
+  agent: string;
+  model: string;
+  rating: ReviewRating;
+  score: number | null;
+  note: string;
+  updated_at: string;
+}
+
+export interface ReviewList {
+  benchmark_id: string;
+  items: ReviewItem[];
+}
+
+export interface ReviewWriteBody {
+  rating: ReviewRating;
+  score?: number | null;
+  note?: string;
+  agent?: string;
+  model?: string;
 }
 
 /* ---------- L1 诊断（前端模型，兼容服务端接口 / 本地推导） ---------- */

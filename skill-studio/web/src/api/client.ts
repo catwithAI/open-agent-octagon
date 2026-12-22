@@ -2,15 +2,23 @@ import type {
   AssetKind,
   AssetSnapshotSummary,
   Benchmark,
+  BenchmarkArtifacts,
   BenchmarkCreateBody,
+  BenchmarkIssue,
   BenchmarkSummary,
   Capabilities,
+  IssueCreateBody,
+  IssueList,
+  IssuePatchBody,
   KernelCatalog,
   KernelEnv,
   KernelModel,
   PassportList,
   RetestBody,
   RetestResponse,
+  ReviewItem,
+  ReviewList,
+  ReviewWriteBody,
   ServerDiagnosisPayload,
   SkillPassport,
   Snapshot,
@@ -219,6 +227,80 @@ export const api = {
   getBenchmarkDiagnosis(benchmarkId: string): Promise<ServerDiagnosisPayload> {
     return request<ServerDiagnosisPayload>(
       `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/diagnosis`,
+    );
+  },
+
+  /* ---------- 产物与人工评定 ---------- */
+
+  getBenchmarkArtifacts(benchmarkId: string): Promise<BenchmarkArtifacts> {
+    return request<BenchmarkArtifacts>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/artifacts`,
+    );
+  },
+
+  listReviews(benchmarkId: string): Promise<ReviewList> {
+    return request<ReviewList>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/reviews`,
+    );
+  },
+
+  putReview(
+    benchmarkId: string,
+    attemptId: string,
+    body: ReviewWriteBody,
+  ): Promise<ReviewItem> {
+    return request<ReviewItem>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/reviews/${encodeURIComponent(attemptId)}`,
+      jsonInit("PUT", body),
+    );
+  },
+
+  deleteReview(
+    benchmarkId: string,
+    attemptId: string,
+  ): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/reviews/${encodeURIComponent(attemptId)}`,
+      { method: "DELETE" },
+    );
+  },
+
+  /* ---------- 运行问题登记（Bug 清单） ---------- */
+
+  listIssues(benchmarkId: string): Promise<IssueList> {
+    return request<IssueList>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/issues`,
+    );
+  },
+
+  createIssue(
+    benchmarkId: string,
+    body: IssueCreateBody,
+  ): Promise<BenchmarkIssue> {
+    return request<BenchmarkIssue>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/issues`,
+      jsonInit("POST", body),
+    );
+  },
+
+  updateIssue(
+    benchmarkId: string,
+    issueId: string,
+    body: IssuePatchBody,
+  ): Promise<BenchmarkIssue> {
+    return request<BenchmarkIssue>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/issues/${encodeURIComponent(issueId)}`,
+      jsonInit("PATCH", body),
+    );
+  },
+
+  deleteIssue(
+    benchmarkId: string,
+    issueId: string,
+  ): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/issues/${encodeURIComponent(issueId)}`,
+      { method: "DELETE" },
     );
   },
 

@@ -14,6 +14,14 @@
     新工作台显式传 ``mode="stability", async_mode=True`` 获得异步多模型稳定性压测。
 - ``GET /v1/benchmarks/{benchmark_id}`` / ``GET /v1/benchmarks``
 - ``GET /v1/benchmarks/{benchmark_id}/diagnosis``（L1 确定性归因 + 版本纵向对比）
+- ``GET /v1/benchmarks/{benchmark_id}/reviews`` / ``PUT|DELETE .../reviews/{attempt_id}``
+  （人工评定 good/flawed/bad + 问题备注持久化）
+- ``GET|POST /v1/benchmarks/{benchmark_id}/issues``
+  / ``PATCH|DELETE .../issues/{issue_id}``
+  （P0/P1/P2 Bug 登记，按级别/状态排序并复用版本收敛统计）
+- ``GET /v1/benchmarks/{benchmark_id}/artifacts``（按观测聚合 Kernel attempt 产物）
+- ``GET /v1/kernel/runs/{run_id}/attempts/{attempt_id}/artifact-previews/{path}``
+  / ``.../artifacts/{path}``（Kernel 产物只读薄代理：预览 URL 同源重写 + XSS 降级）
 - ``POST /v1/benchmarks/{benchmark_id}/retest``（两段式复测：仅失败模型 / 全矩阵）
 - ``GET /v1/kernel/envs`` / ``GET /v1/kernel/models``（内核目录代理）
 - ``POST /v1/passports``（生成 SkillPassport）
@@ -44,10 +52,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Mapping
+from urllib.parse import quote
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -324,6 +333,43 @@ class TestCaseCreate(BaseModel):
     name: str | None = Field(default=None, max_length=300)
     prompt: str = Field(min_length=1, max_length=20000)
     expected_checks: list[str] = Field(default_factory=list, max_length=100)
+
+
+class AttemptReviewUpsert(BaseModel):
+    """人工评定：档位 + 可选分值 + 问题备注（agent/model 可留空自动补全）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rating: Literal["good", "flawed", "bad"]
+    score: int | None = Field(default=None, ge=0, le=100)
+    note: str = Field(default="", max_length=5000)
+    agent: str | None = Field(default=None, max_length=100)
+    model: str | None = Field(default=None, max_length=200)
+
+
+class BenchmarkIssueCreate(BaseModel):
+    """P0/P1/P2 Bug 登记（attempt_id 可触发 agent/model 自动补全）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    severity: Literal["P0", "P1", "P2"]
+    title: str = Field(min_length=1, max_length=500)
+    detail: str = Field(default="", max_length=20000)
+    attempt_id: str | None = Field(default=None, max_length=200)
+    agent: str = Field(default="", max_length=100)
+    model: str = Field(default="", max_length=200)
+    artifact_path: str | None = Field(default=None, max_length=2000)
+
+
+class BenchmarkIssueUpdate(BaseModel):
+    """问题局部更新：只传需要改动的字段。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    severity: Literal["P0", "P1", "P2"] | None = None
+    title: str | None = Field(default=None, max_length=500)
+    detail: str | None = Field(default=None, max_length=20000)
+    status: Literal["open", "resolved"] | None = None
 
 
 class PassportCreate(BaseModel):
@@ -1169,6 +1215,305 @@ def _execute_benchmark(
         result.update(dict(extra))
     return result
 
+# ---------- attempt reviews / artifacts helpers ----------
+
+
+def _attempt_owner_index(
+    benchmark: Mapping[str, Any],
+) -> dict[str, tuple[str, str]]:
+    """从 benchmark observations 建立 ``attempt_id -> (agent, model)`` 索引。"""
+    result = benchmark.get("result")
+    result = result if isinstance(result, Mapping) else {}
+    owners: dict[str, tuple[str, str]] = {}
+    for observation in result.get("observations") or []:
+        if not isinstance(observation, Mapping):
+            continue
+        agent = str(observation.get("agent") or "").strip()
+        model = str(observation.get("model") or "").strip()
+        # treatment 优先（人工评定针对实验组产物），control 仅作兜底。
+        for role in ("treatment", "control"):
+            entry = observation.get(role)
+            if not isinstance(entry, Mapping):
+                continue
+            attempt = entry.get("attempt_id")
+            if isinstance(attempt, str) and attempt.strip():
+                owners.setdefault(attempt.strip(), (agent, model))
+    return owners
+
+
+_ARTIFACT_CHILD_KEYS: tuple[str, ...] = (
+    "files",
+    "steps",
+    "items",
+    "artifacts",
+    "entries",
+    "dirs",
+    "directories",
+    "children",
+    "nodes",
+)
+_ARTIFACT_SIZE_KEYS: tuple[str, ...] = ("size_bytes", "size", "bytes")
+
+#: 构建噪声 / 隐藏临时目录标记（大小写不敏感，统一用 ``/`` 归一比较）。
+_ARTIFACT_NOISE_DIR_MARKERS: tuple[str, ...] = (
+    "bin/debug",
+    "bin/release",
+    "obj/",
+    "/obj/",
+    "__pycache__",
+    "node_modules",
+    ".git/",
+    ".svn/",
+    ".hg/",
+    ".idea/",
+    ".vs/",
+    ".venv/",
+    "venv/",
+)
+
+#: 构建噪声扩展名（且优先于交付物判定，防止 ``.deps.json`` 被当成 JSON 交付物）。
+_ARTIFACT_NOISE_SUFFIXES: tuple[str, ...] = (
+    ".pyc",
+    ".pyo",
+    ".pyd",
+    ".dll",
+    ".pdb",
+    ".exe",
+    ".deps.json",
+    ".runtimeconfig.json",
+    ".class",
+    ".o",
+    ".obj",
+    ".a",
+    ".lib",
+    ".so",
+    ".dylib",
+)
+
+_ARTIFACT_DELIVERABLE_SUFFIXES: tuple[str, ...] = (
+    ".docx",
+    ".pptx",
+    ".pdf",
+    ".xlsx",
+    ".md",
+    ".html",
+    ".htm",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".svg",
+    ".csv",
+    ".txt",
+    ".json",
+)
+
+_ARTIFACT_KIND_BY_SUFFIX: dict[str, str] = {
+    ".docx": "office",
+    ".pptx": "office",
+    ".pdf": "office",
+    ".xlsx": "office",
+    ".md": "markdown",
+    ".html": "html",
+    ".htm": "html",
+    ".png": "image",
+    ".jpg": "image",
+    ".jpeg": "image",
+    ".webp": "image",
+    ".svg": "image",
+    ".gif": "image",
+    ".txt": "text",
+    ".csv": "text",
+    ".json": "text",
+    ".yaml": "text",
+    ".yml": "text",
+    ".xml": "text",
+    ".log": "text",
+    ".py": "code",
+    ".sh": "code",
+    ".js": "code",
+    ".ts": "code",
+    ".tsx": "code",
+    ".css": "code",
+    ".go": "code",
+    ".rs": "code",
+}
+
+#: deliverable 内部排序：office / markdown / html / image 最前，其余交付物随后。
+_ARTIFACT_DELIVERABLE_KIND_ORDER: dict[str, int] = {
+    "office": 0,
+    "markdown": 1,
+    "html": 2,
+    "image": 3,
+    "text": 4,
+    "code": 5,
+    "binary": 6,
+}
+_ARTIFACT_CATEGORY_ORDER: dict[str, int] = {
+    "deliverable": 0,
+    "auxiliary": 1,
+    "noise": 2,
+}
+
+
+def _artifact_path_suffix(normalized_path: str) -> str:
+    for suffix in _ARTIFACT_NOISE_SUFFIXES:
+        if normalized_path.endswith(suffix):
+            return suffix
+    return ""
+
+
+def _artifact_kind(normalized_path: str) -> str:
+    for suffix, kind in _ARTIFACT_KIND_BY_SUFFIX.items():
+        if normalized_path.endswith(suffix):
+            return kind
+    return "binary"
+
+
+def _artifact_category(normalized_path: str) -> str:
+    parts = [part for part in normalized_path.split("/") if part]
+    # 隐藏目录 / 隐藏临时文件 / Office 锁文件（~$xxx.docx）一律视为噪声。
+    if any(part.startswith(".") or part.startswith("~$") for part in parts):
+        return "noise"
+    if _artifact_path_suffix(normalized_path):
+        return "noise"
+    lowered = normalized_path.lower()
+    if any(marker in lowered for marker in _ARTIFACT_NOISE_DIR_MARKERS):
+        return "noise"
+    for suffix in _ARTIFACT_DELIVERABLE_SUFFIXES:
+        if lowered.endswith(suffix):
+            return "deliverable"
+    return "auxiliary"
+
+
+def _artifact_sort_key(entry: Mapping[str, Any]) -> tuple[int, int, str]:
+    category = str(entry.get("category") or "auxiliary")
+    path = str(entry.get("path") or "").lower()
+    if category == "deliverable":
+        kind_rank = _ARTIFACT_DELIVERABLE_KIND_ORDER.get(
+            str(entry.get("kind") or "binary"), 6
+        )
+        return (0, kind_rank, path)
+    return (_ARTIFACT_CATEGORY_ORDER.get(category, 1), 0, path)
+
+
+def _artifact_size(node: Mapping[str, Any]) -> int | None:
+    for key in _ARTIFACT_SIZE_KEYS:
+        value = node.get(key)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            return value
+        if isinstance(value, float):
+            return int(value)
+        if isinstance(value, str) and value.strip().isdigit():
+            return int(value.strip())
+    return None
+
+
+def _artifact_file_nodes(payload: Any) -> list[Mapping[str, Any]]:
+    """兼容 ``{'files': [...]}`` / ``{'steps': [...]}`` / 目录树 / 裸列表。"""
+    found: list[Mapping[str, Any]] = []
+    seen: set[str] = set()
+
+    def walk(node: Any, depth: int) -> None:
+        if depth > 32:
+            return
+        if isinstance(node, list):
+            for item in node:
+                walk(item, depth + 1)
+            return
+        if not isinstance(node, Mapping):
+            return
+        has_children = False
+        for key in _ARTIFACT_CHILD_KEYS:
+            child = node.get(key)
+            if isinstance(child, (list, Mapping)):
+                has_children = True
+                walk(child, depth + 1)
+        if has_children:
+            return
+        path = node.get("path")
+        if not (isinstance(path, str) and path.strip()):
+            return
+        if not (
+            any(key in node for key in _ARTIFACT_SIZE_KEYS)
+            or "type" in node
+            or "media_type" in node
+        ):
+            return
+        key = path.strip()
+        if key in seen:
+            return
+        seen.add(key)
+        found.append(node)
+
+    walk(payload, 0)
+    return found
+
+
+def _quoted_artifact_path(path: str) -> str:
+    return quote(str(path or "").lstrip("/"), safe="/")
+
+
+def _describe_artifacts(
+    run_id: str, attempt_id: str, payload: Any
+) -> list[dict[str, Any]]:
+    """把 Kernel 产物结构归一为带 category / kind / 预览 URL 的扁平列表。"""
+    run_segment = quote(str(run_id), safe="")
+    attempt_segment = quote(str(attempt_id), safe="")
+    entries: list[dict[str, Any]] = []
+    for node in _artifact_file_nodes(payload):
+        raw_path = str(node.get("path") or "").strip().replace("\\", "/")
+        if not raw_path:
+            continue
+        normalized = raw_path.lstrip("/")
+        quoted_path = _quoted_artifact_path(normalized)
+        entries.append(
+            {
+                "path": normalized,
+                "name": normalized.rsplit("/", 1)[-1],
+                "size_bytes": _artifact_size(node),
+                "category": _artifact_category(normalized),
+                "kind": _artifact_kind(normalized.lower()),
+                "preview_url": (
+                    f"/v1/kernel/runs/{run_segment}/attempts/{attempt_segment}"
+                    f"/artifact-previews/{quoted_path}"
+                ),
+                "content_url": (
+                    f"/v1/kernel/runs/{run_segment}/attempts/{attempt_segment}"
+                    f"/artifacts/{quoted_path}"
+                ),
+            }
+        )
+    entries.sort(key=_artifact_sort_key)
+    return entries
+
+
+#: 内核站内 URL（``/api/runs/...`` 或 ``/runs/...``，可带绝对 origin）。
+_INTERNAL_KERNEL_URL_RE = re.compile(
+    r"^(?:https?://[^/\s]+)?(?:/api)?(?P<rest>/runs(?:/|$).*)$", re.S
+)
+
+
+def _rewrite_kernel_url(value: str) -> str:
+    match = _INTERNAL_KERNEL_URL_RE.match(value)
+    if match is None:
+        return value
+    return "/v1/kernel" + match.group("rest")
+
+
+def _rewrite_kernel_urls(value: Any) -> Any:
+    """递归把预览描述符里的内核站内 URL 改写为同源 ``/v1/kernel/...``。"""
+    if isinstance(value, str):
+        return _rewrite_kernel_url(value)
+    if isinstance(value, list):
+        return [_rewrite_kernel_urls(item) for item in value]
+    if isinstance(value, Mapping):
+        return {str(key): _rewrite_kernel_urls(item) for key, item in value.items()}
+    return value
+
+
 # ---------- app factory ----------
 
 
@@ -1874,6 +2219,194 @@ def create_app(
             return JSONResponse(status_code=status, content=body)
         return body
 
+    # ---------- attempt reviews（人工评定 + 问题备注） ----------
+
+    @app.get("/v1/benchmarks/{benchmark_id}/reviews")
+    def list_attempt_reviews(benchmark_id: str) -> dict[str, Any]:
+        items = database.list_attempt_reviews(benchmark_id)
+        return {"benchmark_id": benchmark_id, "items": items}
+
+    @app.put("/v1/benchmarks/{benchmark_id}/reviews/{attempt_id}")
+    def upsert_attempt_review(
+        benchmark_id: str, attempt_id: str, payload: AttemptReviewUpsert
+    ) -> dict[str, Any]:
+        record = database.get_benchmark(benchmark_id)
+        owners = _attempt_owner_index(record)
+        fallback_agent, fallback_model = owners.get(
+            attempt_id.strip(), ("", "")
+        )
+        agent = (payload.agent or "").strip() or fallback_agent
+        model = (payload.model or "").strip() or fallback_model
+        if not agent or not model:
+            raise StudioError(
+                "review_target_unknown",
+                f"无法从 benchmark {benchmark_id!r} 的观测中定位 attempt"
+                f" {attempt_id!r} 的 agent / model，请显式提供",
+                422,
+            )
+        return database.upsert_attempt_review(
+            benchmark_id,
+            attempt_id,
+            agent=agent,
+            model=model,
+            rating=payload.rating,
+            score=payload.score,
+            note=payload.note,
+        )
+
+    @app.delete("/v1/benchmarks/{benchmark_id}/reviews/{attempt_id}")
+    def delete_attempt_review(benchmark_id: str, attempt_id: str) -> dict[str, Any]:
+        return {
+            "deleted": database.delete_attempt_review(benchmark_id, attempt_id)
+        }
+
+    # ---------- benchmark issues（P0 / P1 / P2 Bug 登记） ----------
+
+    @app.get("/v1/benchmarks/{benchmark_id}/issues")
+    def list_benchmark_issues(benchmark_id: str) -> dict[str, Any]:
+        return database.list_benchmark_issues(benchmark_id)
+
+    @app.post("/v1/benchmarks/{benchmark_id}/issues", status_code=201)
+    def create_benchmark_issue(
+        benchmark_id: str, payload: BenchmarkIssueCreate
+    ) -> dict[str, Any]:
+        record = database.get_benchmark(benchmark_id)  # 不存在 → 404
+        agent = payload.agent.strip()
+        model = payload.model.strip()
+        attempt_id = (payload.attempt_id or "").strip() or None
+        if attempt_id and (not agent or not model):
+            # 只传 attempt_id 时，从 observations 里反查归属 agent / model。
+            fallback_agent, fallback_model = _attempt_owner_index(record).get(
+                attempt_id, ("", "")
+            )
+            agent = agent or fallback_agent
+            model = model or fallback_model
+        return database.create_benchmark_issue(
+            benchmark_id,
+            severity=payload.severity,
+            title=payload.title,
+            detail=payload.detail,
+            attempt_id=attempt_id,
+            agent=agent,
+            model=model,
+            artifact_path=payload.artifact_path,
+        )
+
+    @app.patch("/v1/benchmarks/{benchmark_id}/issues/{issue_id}")
+    def update_benchmark_issue(
+        benchmark_id: str, issue_id: str, payload: BenchmarkIssueUpdate
+    ) -> dict[str, Any]:
+        return database.update_benchmark_issue(
+            benchmark_id,
+            issue_id,
+            severity=payload.severity,
+            title=payload.title,
+            detail=payload.detail,
+            status=payload.status,
+        )
+
+    @app.delete("/v1/benchmarks/{benchmark_id}/issues/{issue_id}")
+    def delete_benchmark_issue(benchmark_id: str, issue_id: str) -> dict[str, Any]:
+        return {
+            "deleted": database.delete_benchmark_issue(benchmark_id, issue_id)
+        }
+
+    # ---------- attempt artifacts（只读薄代理） ----------
+
+    @app.get("/v1/benchmarks/{benchmark_id}/artifacts")
+    def list_benchmark_artifacts(benchmark_id: str) -> dict[str, Any]:
+        """按观测聚合 Kernel 侧 attempt 产物（单条失败降级为 error 字段）。"""
+        record = database.get_benchmark(benchmark_id)
+        result = record.get("result")
+        result = result if isinstance(result, Mapping) else {}
+        observations = [
+            observation
+            for observation in (result.get("observations") or [])
+            if isinstance(observation, Mapping)
+        ]
+        items: list[dict[str, Any]] = []
+        for observation in observations:
+            treatment = observation.get("treatment")
+            treatment = treatment if isinstance(treatment, Mapping) else {}
+            run_id = treatment.get("run_id")
+            attempt_id = treatment.get("attempt_id")
+            if not (
+                isinstance(run_id, str)
+                and run_id.strip()
+                and isinstance(attempt_id, str)
+                and attempt_id.strip()
+            ):
+                continue
+            entry: dict[str, Any] = {
+                "agent": observation.get("agent"),
+                "model": observation.get("model"),
+                "repeat": observation.get("repeat"),
+                "run_id": run_id,
+                "attempt_id": attempt_id,
+                "decision": observation_treatment_decision(observation),
+                "files": [],
+                "deliverable_count": 0,
+                "total_count": 0,
+                "error": None,
+            }
+            try:
+                payload = get_client().list_attempt_artifacts(run_id, attempt_id)
+                files = _describe_artifacts(run_id, attempt_id, payload)
+            except (OctagonError, StudioError) as exc:
+                entry["error"] = {
+                    "code": getattr(exc, "code", None) or exc.__class__.__name__,
+                    "message": getattr(exc, "message", None) or str(exc),
+                }
+            except Exception as exc:  # noqa: BLE001 - 单条失败不影响整体聚合
+                entry["error"] = {
+                    "code": exc.__class__.__name__,
+                    "message": str(exc),
+                }
+            else:
+                entry["files"] = files
+                entry["deliverable_count"] = sum(
+                    1 for item in files if item["category"] == "deliverable"
+                )
+                entry["total_count"] = len(files)
+            items.append(entry)
+        return {"benchmark_id": benchmark_id, "items": items}
+
+    @app.get(
+        "/v1/kernel/runs/{run_id}/attempts/{attempt_id}"
+        "/artifact-previews/{path:path}"
+    )
+    def proxy_artifact_preview(
+        run_id: str, attempt_id: str, path: str
+    ) -> Any:
+        """透传预览描述符，并把其中内核站内 URL 改写为同源 ``/v1/kernel/...``。"""
+        try:
+            payload = get_client().get_attempt_artifact_preview(
+                run_id, attempt_id, path
+            )
+        except OctagonError as exc:
+            raise _proxy_error(exc, "产物预览") from exc
+        return _rewrite_kernel_urls(payload)
+
+    @app.get(
+        "/v1/kernel/runs/{run_id}/attempts/{attempt_id}/artifacts/{path:path}"
+    )
+    def proxy_artifact_bytes(run_id: str, attempt_id: str, path: str) -> Response:
+        """透传产物字节：nosniff + ``text/html`` 降级为纯文本（防同源 XSS）。"""
+        try:
+            content, media_type, extra_headers = get_client().fetch_attempt_artifact(
+                run_id, attempt_id, path
+            )
+        except OctagonError as exc:
+            raise _proxy_error(exc, "产物") from exc
+        headers = dict(extra_headers)
+        headers["X-Content-Type-Options"] = "nosniff"
+        resolved_type = media_type or "application/octet-stream"
+        if resolved_type.split(";", 1)[0].strip().lower() == "text/html":
+            resolved_type = "text/plain; charset=utf-8"
+        return Response(
+            content=content, media_type=resolved_type, headers=headers
+        )
+
     # ---------- kernel directory proxy ----------
 
     @app.get("/v1/kernel/envs")
@@ -2025,7 +2558,10 @@ def create_app(
 __all__ = [
     "ADHOC_ENV_NAME",
     "AssetCreate",
+    "AttemptReviewUpsert",
     "BenchmarkCreate",
+    "BenchmarkIssueCreate",
+    "BenchmarkIssueUpdate",
     "BenchmarkProgressTracker",
     "PassportCreate",
     "RetestCreate",

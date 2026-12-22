@@ -4,30 +4,41 @@ import { api, readableError } from "../api/client";
 import type {
   Attribution,
   Benchmark,
+  BenchmarkIssue,
   BenchmarkObservation,
   BenchmarkSummary,
   Diagnosis,
+  IssueCounts,
   SkillPassport,
   VerdictDecision,
 } from "../api/types";
 import { Badge, decisionTone, passTone, type BadgeTone } from "../components/Badge";
+import { IssueCountBadges, IssueSeverityBadge } from "../components/IssueBadges";
 import { ErrorState, LoadingState } from "../components/States";
 import { useToast } from "../components/Toast";
+import ArtifactCompareSection, {
+  type ArtifactEditRequest,
+} from "../components/ArtifactCompareSection";
+import IssueTrackerSection from "../components/IssueTrackerSection";
+import InlineSkillEditorDrawer from "../components/InlineSkillEditorDrawer";
 import {
   CATEGORY_LABELS,
   DECISION_LABELS,
   SEVERITY_LABELS,
   decisionOf,
-  decisionScore,
   normalizeDiagnosis,
 } from "../lib/diagnosis";
+import {
+  countIssues,
+  issuesOfModel,
+  sortIssues,
+} from "../lib/issues";
 import {
   formatDateTime,
   formatSeconds,
   formatUsd,
   percent,
   scenarioDisplay,
-  score100,
   shortHash,
 } from "../lib/format";
 
@@ -73,7 +84,6 @@ interface ModelRow {
   capability: number;
   infra: number;
   passRate: number | null;
-  avgScore: number | null;
   failedGates: string[];
   avgDuration: number | null;
   avgCost: number | null;
@@ -149,10 +159,6 @@ function buildModelRows(
       }
     }
 
-    const scoreSum = capabilityDecisions.reduce(
-      (sum, entry) => sum + decisionScore(entry.decision),
-      0,
-    );
     const previousModel =
       previous?.per_model.find(
         (entry) => entry.model === group.model && entry.agent === group.agent,
@@ -166,7 +172,6 @@ function buildModelRows(
       capability: capabilityDecisions.length,
       infra: decisions.length - capabilityDecisions.length,
       passRate: capabilityDecisions.length ? passed / capabilityDecisions.length : null,
-      avgScore: capabilityDecisions.length ? scoreSum / capabilityDecisions.length : null,
       failedGates: [...failedGates].sort(),
       avgDuration: durationCount ? durationSum / durationCount : null,
       avgCost: costCount ? costSum / costCount : null,
@@ -222,6 +227,173 @@ function dotClass(decision: VerdictDecision): string {
   if (decision === "warn") return "run-dot dot-warn";
   if (decision === "block") return "run-dot dot-block";
   return "run-dot dot-infra";
+}
+
+function ProblemList({
+  issues,
+  attributions,
+  kernelBase,
+  assetId,
+  benchmarkId,
+  observationByAttempt,
+  onEditSkill,
+}: {
+  issues: BenchmarkIssue[];
+  attributions: Attribution[];
+  kernelBase: string;
+  assetId: string;
+  benchmarkId: string;
+  observationByAttempt: Map<string, BenchmarkObservation>;
+  onEditSkill: (request: ArtifactEditRequest) => void;
+}) {
+  const orderedIssues = sortIssues(issues);
+  return (
+    <div className="card problem-list" data-testid="problem-list">
+      <div className="card-header">
+        <div>
+          <div className="card-title">问题清单（登记问题 + L1 归因）</div>
+          <div className="card-sub">
+            先看模型真实产物，把人工发现的问题逐条按 P0 / P1 / P2 登记，作为改写 Skill 与复测验收依据。
+          </div>
+        </div>
+        <Badge tone={orderedIssues.length || attributions.length ? "amber" : "green"}>
+          {orderedIssues.length + attributions.length} 条问题
+        </Badge>
+      </div>
+
+      {orderedIssues.length === 0 && attributions.length === 0 ? (
+        <div className="notice">全部模型通过 L1，且尚未登记任何问题。</div>
+      ) : null}
+
+      {orderedIssues.length ? (
+        <div className="problem-group">
+          <div className="problem-group-title">本次评测登记的问题</div>
+          {orderedIssues.map((issue) => {
+            const observation = issue.attempt_id
+              ? observationByAttempt.get(issue.attempt_id)
+              : undefined;
+            return (
+              <div
+                className="suggestion"
+                key={`issue-${issue.id}`}
+                data-testid="manual-issue-item"
+              >
+                <div className="suggestion-head">
+                  <strong>
+                    <span className="mono">{issue.model}</span>
+                    <span style={{ marginLeft: 8 }}>
+                      <IssueSeverityBadge severity={issue.severity} />
+                    </span>
+                    {issue.status === "resolved" ? (
+                      <span style={{ marginLeft: 8 }}>
+                        <Badge tone="green">已处理</Badge>
+                      </span>
+                    ) : null}
+                  </strong>
+                  {issue.artifact_path ? (
+                    <span className="mono" style={{ color: "var(--text-dim)" }}>
+                      {issue.artifact_path}
+                    </span>
+                  ) : null}
+                </div>
+                <p>
+                  {issue.title}
+                  {issue.detail ? ` · ${issue.detail}` : ""}
+                </p>
+                <div className="suggestion-actions">
+                  <button
+                    className="btn btn-sm btn-primary"
+                    type="button"
+                    onClick={() =>
+                      onEditSkill({
+                        attemptId: issue.attempt_id ?? `issue:${issue.id}`,
+                        model: issue.model,
+                        agent: issue.agent,
+                        repeat: observation?.repeat ?? 0,
+                        note: `[${issue.severity}] ${issue.title}${
+                          issue.detail ? `：${issue.detail}` : ""
+                        }`,
+                      })
+                    }
+                  >
+                    针对此问题改 Skill →
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {attributions.length ? (
+        <div className="problem-group">
+          <div className="problem-group-title">L1 归因与优化建议</div>
+          {attributions.slice(0, 5).map((attribution) => (
+            <div className="suggestion" key={`problem-${attribution.id}`}>
+              <div className="suggestion-head">
+                <strong>
+                  {attribution.title}
+                  <span style={{ marginLeft: 8 }}>
+                    <Badge tone={CATEGORY_TONE[attribution.category] ?? "muted"}>
+                      {CATEGORY_LABELS[attribution.category]}
+                    </Badge>
+                  </span>
+                </strong>
+                <Badge tone={SEVERITY_TONE[attribution.severity] ?? "muted"}>
+                  {SEVERITY_LABELS[attribution.severity]}
+                </Badge>
+              </div>
+              <p>{attribution.detail}</p>
+              <div className="suggestion-signal" style={{ marginBottom: 6 }}>
+                建议：{attribution.suggestion}
+              </div>
+              <div className="suggestion-actions">
+                <button
+                  className="btn btn-sm btn-primary"
+                  type="button"
+                  onClick={() =>
+                    onEditSkill({
+                      attemptId:
+                        attribution.evidence[0]?.attempt_id ?? `attribution:${attribution.id}`,
+                      model: attribution.models[0] ?? "",
+                      agent: "",
+                      repeat: attribution.evidence[0]?.attempt_id
+                        ? observationByAttempt.get(attribution.evidence[0].attempt_id)?.repeat ?? 0
+                        : 0,
+                      note: `${attribution.title}：${attribution.detail}`,
+                    })
+                  }
+                >
+                  针对此问题改 Skill →
+                </button>
+                {assetId ? (
+                  <Link
+                    className="btn btn-sm"
+                    to={`/assets/${assetId}/edit?fromBenchmark=${benchmarkId}`}
+                  >
+                    去独立编辑页
+                  </Link>
+                ) : null}
+                {attribution.evidence[0]?.run_id ? (
+                  <a
+                    className="btn btn-sm"
+                    href={
+                      attribution.evidence[0].url ??
+                      kernelRunUrl(kernelBase, attribution.evidence[0].run_id)
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Kernel 轨迹 ↗
+                  </a>
+                ) : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function RunDot({
@@ -360,6 +532,10 @@ export default function BenchmarkMatrixPage() {
   const [passport, setPassport] = useState<SkillPassport | null>(null);
   const [passportBusy, setPassportBusy] = useState(false);
   const [passportOpen, setPassportOpen] = useState(false);
+  const [issues, setIssues] = useState<BenchmarkIssue[]>([]);
+  const [issueVersion, setIssueVersion] = useState(0);
+  const [splitMode, setSplitMode] = useState(false);
+  const [problemContext, setProblemContext] = useState<ArtifactEditRequest | null>(null);
   const [kernelBase, setKernelBase] = useState(DEFAULT_KERNEL_BASE);
   const finalized = useRef<string | null>(null);
 
@@ -376,11 +552,25 @@ export default function BenchmarkMatrixPage() {
     }
   }, [benchmarkId]);
 
+  const loadIssues = useCallback(async () => {
+    if (!benchmarkId) return;
+    try {
+      const result = await api.listIssues(benchmarkId);
+      setIssues(Array.isArray(result.items) ? result.items : []);
+    } catch {
+      // 问题登记接口不可用时保持空清单，不阻塞矩阵展示。
+    }
+  }, [benchmarkId]);
+
   useEffect(() => {
     setBenchmark(null);
     setDiagnosis(null);
     setPrevious(null);
     setPassport(null);
+    setIssues([]);
+    setIssueVersion(0);
+    setSplitMode(false);
+    setProblemContext(null);
     setError(null);
     setLoading(true);
     finalized.current = null;
@@ -458,6 +648,20 @@ export default function BenchmarkMatrixPage() {
       });
   }, [benchmark]);
 
+  useEffect(() => {
+    if (!benchmark || benchmark.status !== "completed") return;
+    void loadIssues();
+  }, [benchmark, loadIssues]);
+
+  const observationByAttempt = useMemo(() => {
+    const map = new Map<string, BenchmarkObservation>();
+    for (const observation of benchmark?.observations ?? []) {
+      const attemptId = observation.treatment?.attempt_id;
+      if (attemptId) map.set(attemptId, observation);
+    }
+    return map;
+  }, [benchmark]);
+
   const rows = useMemo(
     () => (benchmark && benchmark.status === "completed"
       ? buildModelRows(benchmark, previous)
@@ -465,14 +669,26 @@ export default function BenchmarkMatrixPage() {
     [benchmark, previous],
   );
 
+  const issueCounts = useMemo<IssueCounts>(() => countIssues(issues), [issues]);
+  const modelNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const row of rows) {
+      if (row.model) set.add(row.model);
+    }
+    for (const issue of issues) {
+      if (issue.model) set.add(issue.model);
+    }
+    return [...set].sort((left, right) => left.localeCompare(right));
+  }, [issues, rows]);
+  const prevIssueCounts = previous?.issue_counts ?? null;
+  const issueDelta =
+    prevIssueCounts !== null ? issueCounts.total - prevIssueCounts.total : null;
+  const p0Cleared =
+    prevIssueCounts !== null && prevIssueCounts.P0 > 0 && issueCounts.P0 === 0;
+
   const capabilityTotal = rows.reduce((sum, row) => sum + row.capability, 0);
   const passedTotal = rows.reduce((sum, row) => sum + row.passed, 0);
   const infraTotal = rows.reduce((sum, row) => sum + row.infra, 0);
-  const weightedScore = rows.reduce(
-    (sum, row) => sum + (row.avgScore ?? 0) * row.capability,
-    0,
-  );
-  const avgScore = capabilityTotal ? weightedScore / capabilityTotal : null;
   const durationEntries = rows.filter((row) => row.avgDuration !== null);
   const avgDuration = durationEntries.length
     ? durationEntries.reduce((sum, row) => sum + (row.avgDuration ?? 0), 0) /
@@ -549,6 +765,38 @@ export default function BenchmarkMatrixPage() {
     }
   }
 
+  function handleIssueCreated(issue: BenchmarkIssue) {
+    setIssues((current) => [...current, issue]);
+    setIssueVersion((v) => v + 1);
+    toast.show(`已登记 ${issue.severity} 问题：${issue.title}`);
+  }
+
+  function handleIssueUpdated(issue: BenchmarkIssue) {
+    setIssues((current) =>
+      current.map((item) => (item.id === issue.id ? issue : item)),
+    );
+    setIssueVersion((v) => v + 1);
+  }
+
+  function handleIssueDeleted(issueId: string) {
+    setIssues((current) => current.filter((item) => item.id !== issueId));
+    setIssueVersion((v) => v + 1);
+    toast.show("已删除该条问题");
+  }
+
+  function handleDrawerIssuesChanged() {
+    void loadIssues();
+  }
+
+  function openEditor(request: ArtifactEditRequest) {
+    setProblemContext(request);
+    setSplitMode(true);
+  }
+
+  function toggleSplit() {
+    setSplitMode((value) => !value);
+  }
+
   if (loading) {
     return <LoadingState label="正在读取稳定性矩阵…" />;
   }
@@ -599,14 +847,7 @@ export default function BenchmarkMatrixPage() {
           <p>
             场景：
             {envScenario.adhoc ? (
-              <span
-                data-testid="adhoc-prompt"
-                title={envScenario.prompt ?? undefined}
-                style={{ marginLeft: 4 }}
-              >
-                <Badge tone="green">自定义 Prompt</Badge>{" "}
-                <strong>“{envScenario.label}”</strong>
-              </span>
+              <Badge tone="green">自定义 Prompt</Badge>
             ) : (
               <span className="mono">{envName}</span>
             )}{" "}
@@ -630,11 +871,40 @@ export default function BenchmarkMatrixPage() {
               </>
             ) : null}
           </p>
+          {envScenario.adhoc ? (
+            <div
+              data-testid="adhoc-prompt"
+              style={{
+                marginTop: 8,
+                padding: "8px 12px",
+                borderRadius: 8,
+                background: "var(--bg-subtle)",
+                border: "1px solid var(--border)",
+                fontSize: 13,
+                lineHeight: 1.6,
+                color: "var(--text)",
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+              }}
+            >
+              {envScenario.prompt ?? envScenario.label}
+            </div>
+          ) : null}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {benchmark.status === "completed" ? (
+            <button
+              className={`btn btn-sm${splitMode ? "" : " btn-primary"}`}
+              type="button"
+              onClick={toggleSplit}
+              aria-pressed={splitMode}
+            >
+              {splitMode ? "退出对照编辑" : "对照问题编辑 Skill"}
+            </button>
+          ) : null}
           {assetId ? (
             <Link
-              className="btn btn-sm btn-primary"
+              className="btn btn-sm"
               to={`/assets/${assetId}/edit?fromBenchmark=${benchmark.benchmark_id}`}
             >
               编辑 SKILL.md 并复测
@@ -827,20 +1097,44 @@ export default function BenchmarkMatrixPage() {
               </div>
             </div>
 
-            <div className="kpi">
-              <div className="kpi-label">平均质量得分（硬门禁 + 软评分）</div>
-              <div className="kpi-val">
-                {score100(avgScore)}{" "}
-                <span style={{ fontSize: 14, color: "var(--text-muted)" }}>/ 100</span>
+            <div className="kpi" data-testid="issues-kpi">
+              <div className="kpi-label">登记问题（P0 / P1 / P2）</div>
+              <div
+                className="kpi-val"
+                style={{
+                  color:
+                    issueCounts.total === 0
+                      ? "var(--green)"
+                      : issueCounts.P0 > 0
+                        ? "var(--red)"
+                        : "var(--amber)",
+                }}
+              >
+                {issueCounts.total} 个问题
               </div>
-              <div className="kpi-sub" style={{ color: "var(--text-muted)" }}>
-                {previous?.avg_decision_score !== null &&
-                previous?.avg_decision_score !== undefined &&
-                avgScore !== null
-                  ? `较上一版 ${
-                      (avgScore - previous.avg_decision_score) * 100 >= 0 ? "+" : ""
-                    }${((avgScore - previous.avg_decision_score) * 100).toFixed(1)} 分`
-                  : "按 pass=100 / warn=50 / block=0 归一"}
+              <div style={{ marginTop: 4, marginBottom: 4 }}>
+                <IssueCountBadges counts={issueCounts} always />
+              </div>
+              <div
+                className="kpi-sub"
+                style={{
+                  color:
+                    issueDelta === null
+                      ? "var(--text-muted)"
+                      : issueDelta <= 0
+                        ? "var(--green)"
+                        : "var(--red)",
+                }}
+              >
+                {prevIssueCounts !== null && issueDelta !== null
+                  ? `较上一版：${prevIssueCounts.total} → ${issueCounts.total}（${
+                      issueDelta < 0
+                        ? `减少 ${Math.abs(issueDelta)} 个`
+                        : issueDelta > 0
+                          ? `新增 ${issueDelta} 个`
+                          : "持平"
+                    }${p0Cleared ? " · P0 清零" : ""}）`
+                  : "暂无上一版基线，随着迭代期望问题越来越少"}
               </div>
             </div>
 
@@ -888,7 +1182,7 @@ export default function BenchmarkMatrixPage() {
                       <th>模型（层级）</th>
                       <th>兼容状态</th>
                       <th>逐次执行结果（点击跳 Kernel ↗）</th>
-                      <th>均分</th>
+                      <th>登记问题</th>
                       <th>较上一版变化</th>
                       <th>主要失败点 / 风险</th>
                       <th>平均耗时 · 成本</th>
@@ -932,7 +1226,9 @@ export default function BenchmarkMatrixPage() {
                             </div>
                           </td>
                           <td>
-                            <strong>{score100(row.avgScore)}</strong>
+                            <IssueCountBadges
+                              counts={countIssues(issuesOfModel(issues, row.model))}
+                            />
                           </td>
                           <td>
                             <DeltaBadge row={row} />
@@ -964,19 +1260,90 @@ export default function BenchmarkMatrixPage() {
             )}
           </div>
 
-          <div className="two-col">
+          {splitMode ? (
+            <div className="matrix-split" data-testid="matrix-split">
+              <div className="matrix-split-left">
+                <ArtifactCompareSection
+                  benchmarkId={benchmark.benchmark_id}
+                  kernelBase={kernelBase}
+                  issues={issues}
+                  onIssueCreated={handleIssueCreated}
+                  onIssueUpdated={handleIssueUpdated}
+                  onIssueDeleted={handleIssueDeleted}
+                  onEditSkill={openEditor}
+                />
+                <IssueTrackerSection
+                  benchmarkId={benchmark.benchmark_id}
+                  issues={issues}
+                  models={modelNames}
+                  onIssueCreated={handleIssueCreated}
+                  onIssueUpdated={handleIssueUpdated}
+                  onIssueDeleted={handleIssueDeleted}
+                  onEditSkill={openEditor}
+                />
+                <ProblemList
+                  issues={issues}
+                  attributions={diagnosis?.attributions ?? []}
+                  kernelBase={kernelBase}
+                  assetId={assetId}
+                  benchmarkId={benchmark.benchmark_id}
+                  observationByAttempt={observationByAttempt}
+                  onEditSkill={openEditor}
+                />
+              </div>
+              <div className="matrix-split-right">
+                {assetId ? (
+                  <InlineSkillEditorDrawer
+                    key={problemContext?.attemptId ?? "blank"}
+                    assetId={assetId}
+                    benchmarkId={benchmark.benchmark_id}
+                    snapshotHash={benchmark.snapshot_hash}
+                    problemNote={problemContext?.note ?? ""}
+                    problemModel={problemContext?.model ?? ""}
+                    issuesVersion={issueVersion}
+                    onIssuesChanged={handleDrawerIssuesChanged}
+                    onClose={() => setSplitMode(false)}
+                  />
+                ) : (
+                  <div className="notice">缺少资产 ID，无法打开对照编辑器。</div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
+              <ArtifactCompareSection
+                benchmarkId={benchmark.benchmark_id}
+                kernelBase={kernelBase}
+                issues={issues}
+                onIssueCreated={handleIssueCreated}
+                onIssueUpdated={handleIssueUpdated}
+                onIssueDeleted={handleIssueDeleted}
+                onEditSkill={openEditor}
+              />
+
+              <IssueTrackerSection
+                benchmarkId={benchmark.benchmark_id}
+                issues={issues}
+                models={modelNames}
+                onIssueCreated={handleIssueCreated}
+                onIssueUpdated={handleIssueUpdated}
+                onIssueDeleted={handleIssueDeleted}
+                onEditSkill={openEditor}
+              />
+
+              <div className="two-col">
             <div className="card">
               <div className="card-header">
                 <div>
-                  <div className="card-title">L1 归因与优化建议</div>
+                  <div className="card-title">L1 自动归因与优化建议</div>
                   <div className="card-sub">
-                    零模型成本，从失败 Attempt 的 Verdict、硬门禁与执行轨迹自动聚合
+                    L1 硬门禁归因；人工发现的问题在上方 Issue Tracker 统一管理
                   </div>
                 </div>
                 <Badge tone={diagnosis?.attributions.length ? "amber" : "green"}>
                   {diagnosis?.attributions.length
-                    ? `${diagnosis.attributions.length} 条建议`
-                    : "未检测到能力性失败"}
+                    ? `${diagnosis.attributions.length} 条归因 · ${issues.length} 个登记问题`
+                    : "0 条归因"}
                 </Badge>
               </div>
 
@@ -984,7 +1351,9 @@ export default function BenchmarkMatrixPage() {
                 <div className="notice">正在生成确定性归因…</div>
               ) : diagnosis.attributions.length === 0 ? (
                 <div className="notice">
-                  全部能力观测均通过硬门禁，暂无可执行改写建议。建议保持快照不变并签发证书。
+                  {issues.length
+                    ? "L1 未检测到能力性失败，但已登记人工发现的问题，请对照上方 Issue Tracker 改写 Skill。"
+                    : "全部能力观测均通过硬门禁且 0 个登记问题，建议保持快照不变并签发证书。"}
                 </div>
               ) : (
                 diagnosis.attributions.map((attribution) => (
@@ -1096,6 +1465,8 @@ export default function BenchmarkMatrixPage() {
               )}
             </div>
           </div>
+            </>
+          )}
         </>
       ) : null}
 

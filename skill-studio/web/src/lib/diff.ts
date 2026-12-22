@@ -87,6 +87,29 @@ export function hasLocalChanges(
   return changedPaths(baseFiles, files).length > 0;
 }
 
+export type FileChangeStatus = "M" | "A" | "D";
+
+/**
+ * 逐文件变更状态：M=修改、A=新增、D=删除，供 IDE 文件树 / 变更面板 / Tab 使用。
+ */
+export function changeStatusMap(
+  baseFiles: SnapshotFile[],
+  files: SnapshotFile[],
+): Record<string, FileChangeStatus> {
+  const base = filesToMap(baseFiles);
+  const current = filesToMap(files);
+  const status: Record<string, FileChangeStatus> = {};
+  for (const [path, file] of current) {
+    const previous = base.get(path);
+    if (!previous) status[path] = "A";
+    else if (previous.content !== file.content) status[path] = "M";
+  }
+  for (const path of base.keys()) {
+    if (!current.has(path)) status[path] = "D";
+  }
+  return status;
+}
+
 export function buildLocalDiff(
   baseFiles: SnapshotFile[],
   files: SnapshotFile[],
@@ -125,4 +148,55 @@ export function buildLocalDiff(
     }
   }
   return output;
+}
+
+export type DualDiffKind = "same" | "changed" | "added" | "removed";
+
+export interface DualDiffRow {
+  kind: DualDiffKind;
+  left: string | null;
+  right: string | null;
+}
+
+/**
+ * 双栏 Diff：把 LCS 行差异配对成「左基准 / 右当前」两列，
+ * 用于编辑器内「并排 Diff」模式（不依赖浏览器的布局测量，jsdom 下也安全）。
+ */
+export function buildDualDiff(
+  leftText: string,
+  rightText: string,
+  limit = 1200,
+): DualDiffRow[] {
+  const ops = diffLines(splitLines(leftText), splitLines(rightText));
+  const rows: DualDiffRow[] = [];
+  let index = 0;
+
+  while (index < ops.length) {
+    if (ops[index].kind === "ctx") {
+      const text = ops[index].text.slice(1);
+      rows.push({ kind: "same", left: text, right: text });
+      index += 1;
+      continue;
+    }
+    const removals: string[] = [];
+    const additions: string[] = [];
+    while (index < ops.length && ops[index].kind !== "ctx") {
+      if (ops[index].kind === "del") removals.push(ops[index].text.slice(1));
+      else if (ops[index].kind === "add") additions.push(ops[index].text.slice(1));
+      index += 1;
+    }
+    const size = Math.max(removals.length, additions.length);
+    for (let cursor = 0; cursor < size; cursor += 1) {
+      const left = removals[cursor] ?? null;
+      const right = additions[cursor] ?? null;
+      rows.push({
+        kind: left === null ? "added" : right === null ? "removed" : "changed",
+        left,
+        right,
+      });
+    }
+    if (rows.length >= limit) break;
+  }
+
+  return rows.slice(0, limit);
 }

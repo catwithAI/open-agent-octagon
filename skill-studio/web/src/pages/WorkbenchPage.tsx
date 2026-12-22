@@ -16,6 +16,7 @@ import type {
   TestCase,
 } from "../api/types";
 import { Badge, passTone } from "../components/Badge";
+import { IssueCountBadges } from "../components/IssueBadges";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { useToast } from "../components/Toast";
 import {
@@ -26,7 +27,6 @@ import {
   percent,
   promptSnippet,
   scenarioDisplay,
-  score100,
   shortHash,
   slugFromFilename,
   versionLabel,
@@ -366,6 +366,7 @@ function VersionEvolutionTable({
             {modelColumns.map((model) => (
               <th key={model}>{model}</th>
             ))}
+            <th>登记问题</th>
             <th>整体稳定性</th>
             <th>操作</th>
           </tr>
@@ -434,13 +435,17 @@ function VersionEvolutionTable({
                     <td key={model}>
                       <Badge tone={passTone(entry.pass_rate)}>
                         {entry.passed_runs}/{entry.capability_runs}
-                        {entry.avg_decision_score !== null
-                          ? ` · ${score100(entry.avg_decision_score)}分`
-                          : ""}
                       </Badge>
                     </td>
                   );
                 })}
+                <td>
+                  {summary ? (
+                    <IssueCountBadges counts={summary.issue_counts} />
+                  ) : (
+                    <span style={{ color: "var(--text-dim)", fontSize: 12 }}>—</span>
+                  )}
+                </td>
                 <td style={{ minWidth: 140 }}>
                   {summary ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
