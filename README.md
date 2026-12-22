@@ -32,6 +32,7 @@ All core services live side-by-side at the repository root — logically decoupl
 | [`release-gate/`](release-gate/) | **CI release gate CLI** (consumes `Verdict` API; tiered exit codes, shadow ledger, audited overrides) | `cd release-gate && uv sync --extra dev && uv run pytest -q` |
 | [`skill-studio/`](skill-studio/) | **Standalone Skill Studio service** (isolated SQLite, HTTP-only calls to any kernel, issues `SkillPassport`) | `cd skill-studio && uv sync --extra dev && uv run pytest -q` |
 | [`evals/`](evals/) | **Standalone scoring & judge service** (formerly `open-octagon-evals`) | `cd evals && pytest` |
+| [`contracts/`](contracts/) | **Shared v1 contract models** (`octagon-contracts`: zero-dependency Python models for `RunSpec` / `EvidenceBundle` / `Verdict`) | `cd contracts && uv run --with pytest pytest -q` |
 | [`envs/`](envs/) | Shared example scenarios (real production scenario suites stay in separate private repos) | — |
 | [`docker/`](docker/) | Shared agent runtime sandbox image (`docker/agent-runtime`) | `make sandbox-image` |
 | [`docs/`](docs/) | Shared architecture, v1 contract specs, and evolution reports | — |
@@ -125,10 +126,8 @@ cd kernel
 uv run uvicorn backend.main:create_app --factory --host 0.0.0.0 --port 8100
 ```
 
-> **Kernel API boundary:** By default only the execution & collection kernel routes
-> (`/api/v1/*`, `/api/runs/*`, `/api/envs*`, `/api/agents`, Wire proxy, Env Attempt Server)
-> are mounted. Legacy non-kernel routes (`skill_eval`, `research_api`, `decision_fork`, etc.)
-> are disabled by default and can be re-enabled with `OCTAGON_LEGACY_API=1`.
+> **Kernel API boundary:** The kernel mounts only the core execution & collection routes
+> (`/api/v1/*`, `/api/runs/*`, `/api/envs*`, `/api/agents`, Wire proxy, Env Attempt Server).
 
 ### Credential-free smoke test & contract conformance
 
@@ -247,6 +246,7 @@ Octagon 让 Blade Agent 或任意受支持模型运行在内置场景或 Skill �
 | [`release-gate/`](release-gate/) | **CI 发版门禁 CLI**（消费 `Verdict` API，支持红黄灯退出码、影子模式账本、带审计例外放行） | `cd release-gate && uv sync --extra dev && uv run pytest -q` |
 | [`skill-studio/`](skill-studio/) | **独立 Skill Studio 服务**（独立 SQLite、HTTP 调任意内核、生成含对照组净增益的 `SkillPassport`） | `cd skill-studio && uv sync --extra dev && uv run pytest -q` |
 | [`evals/`](evals/) | **独立评分与裁决服务**（原 `open-octagon-evals`） | `cd evals && pytest` |
+| [`contracts/`](contracts/) | **共享 v1 契约模型**（`octagon-contracts`：零依赖 Python 模型，定义 `RunSpec` / `EvidenceBundle` / `Verdict`） | `cd contracts && uv run --with pytest pytest -q` |
 | [`envs/`](envs/) | 共享示例评测场景（真实业务场景库保持独立私仓挂载） | — |
 | [`docker/`](docker/) | 共享 Agent 运行时沙盒镜像（`docker/agent-runtime`） | `make sandbox-image` |
 | [`docs/`](docs/) | 共享架构、契约规格与调研报告 | — |
@@ -335,9 +335,8 @@ cd kernel
 uv run uvicorn backend.main:create_app --factory --host 0.0.0.0 --port 8100
 ```
 
-> **内核接口边界**：默认仅挂载执行与采集内核面（`/api/v1/*`、`/api/runs/*`、`/api/envs*`、
-> `/api/agents`、Wire 反代与 Env Attempt Server）。非内核历史路由（`skill_eval`、
-> `research_api`、`decision_fork` 等）默认关闭，如需兼容可设置环境变量 `OCTAGON_LEGACY_API=1`。
+> **内核接口边界**：内核仅挂载核心执行与采集路由（`/api/v1/*`、`/api/runs/*`、`/api/envs*`、
+> `/api/agents`、Wire 反代与 Env Attempt Server）。
 
 ### 无凭据冒烟与契约一致性测试
 
