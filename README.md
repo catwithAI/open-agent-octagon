@@ -2,27 +2,25 @@
 
 **English** | [中文](#openagentoctagon-中文)
 
-**A same-task, multi-agent comparison harness.** Give the same batch of tasks to several
-coding / model agents, and compare their execution, reasoning, and final artifacts
-side by side in one UI.
+**An execution, evidence-collection, and multi-model evaluation platform for Blade Agent (BA) + arbitrary models.**
 
-> Octagon (the UFC cage) — agents compete on the same stage, differences laid bare.
+Octagon runs Blade Agent or any supported model against your built-in scenarios or Skills,
+faithfully captures the full execution history (ATIF / Wire / trace) and final artifacts, and
+keeps scoring and release gating decoupled from the execution path. **Same-task, multi-model
+comparison** is the primary use case; side-by-side comparison of different agents is *not* the goal.
 
-<p align="center">
-  <img src="docs/images/en-01-scores.png" alt="Run detail — 7 agents on the same task, scores side by side" width="100%">
-  <br>
-  <em>One run, seven agents on the same SWE-bench task — scores, cost, and behavior compared column by column.</em>
-</p>
+> Octagon (the UFC cage) — every model on the same stage, evidence laid bare.
 
-OpenAgentOctagon is a **comparison tool**, not a leaderboard. Its core output is
-"the visualized difference between several agents doing the same thing"; scoring is only
-a quantitative anchor for locating those differences. Each comparison captures three things:
+## Product pillars
 
-1. **Execution** — tool calls, errors, retries, timing
-2. **Reasoning** — task understanding, planning, decision forks, self-correction
-3. **Final artifacts** — business state, code files, test results, scores
+| Layer | Responsibility |
+| :--- | :--- |
+| **Kernel** ([`kernel/`](kernel/)) | **Stable execution & collection plane.** Runs BA + any model on scenarios or Skills, reliably captures execution history (ATIF / Wire / trace) and final artifacts, and exposes the v1 `RunSpec` / `EvidenceBundle` / `Verdict` APIs. Same-task multi-model comparison is a core use case; multi-agent side-by-side comparison is not the primary goal. |
+| **Skill Studio** ([`skill-studio/`](skill-studio/)) | **Skill evaluation & iteration workbench.** Standalone Skill evaluation, multi-model matrix comparison, failure diagnosis, and `SKILL.md` iteration. |
+| **Evals** ([`evals/`](evals/)) | **Decoupled scoring & judge service.** Consumes completed runs and produces dimension-level scores; scoring is decoupled from the execution kernel. |
+| **Release Gate** ([`release-gate/`](release-gate/)) | **CI/CD release gate CLI.** Consumes `Verdict` and enforces tiered exit codes: `0` = pass/warn, `2` = block, `3` = infra_error. |
 
-Stack: Python 3.12+ / FastAPI / SQLite / uv (`kernel/`), React + Vite + TypeScript (`kernel/web/`), Go (`octagon-go/`).
+Stack: Python 3.12+ / FastAPI / SQLite / uv (`kernel/`), React + Vite + TypeScript (`kernel/web/`).
 
 ## Monorepo layout
 
@@ -31,7 +29,6 @@ All core services live side-by-side at the repository root — logically decoupl
 | Directory | Role | Independent test command |
 | :--- | :--- | :--- |
 | [`kernel/`](kernel/) | **Python execution & collection kernel** (FastAPI backend `backend/` + minimal Chinese console `web/` + scenario SDK `octagon/`) | `cd kernel && uv run pytest -q` / `cd kernel/web && npx tsc -b && npm test` |
-| [`octagon-go/`](octagon-go/) | **Go lightweight execution plane** (passes language-agnostic v1 HTTP contract conformance tests) | `cd octagon-go && go test ./...` |
 | [`release-gate/`](release-gate/) | **CI release gate CLI** (consumes `Verdict` API; tiered exit codes, shadow ledger, audited overrides) | `cd release-gate && uv sync --extra dev && uv run pytest -q` |
 | [`skill-studio/`](skill-studio/) | **Standalone Skill Studio service** (isolated SQLite, HTTP-only calls to any kernel, issues `SkillPassport`) | `cd skill-studio && uv sync --extra dev && uv run pytest -q` |
 | [`evals/`](evals/) | **Standalone scoring & judge service** (formerly `open-octagon-evals`) | `cd evals && pytest` |
@@ -44,7 +41,7 @@ Run all kernel + service tests from the repo root:
 ```bash
 make test-all       # test-kernel + test-services
 make test-kernel    # kernel backend pytest + kernel/web tsc & vitest
-make test-services  # release-gate + skill-studio + octagon-go
+make test-services  # standalone service test suites
 ```
 
 ---
@@ -73,35 +70,25 @@ The full contract for writing scenarios is in [docs/environments.md](docs/enviro
 
 ---
 
-## Screenshots
+## Supported agents & models
 
-Every screenshot below is **one run** — the same SWE-bench task (`sphinx-class-property`) handed to
-seven agents (`blade-agent`, `claude-code`, `codex`, `kimi-code`, `opencode`, `mimo-code`, `dsh`) —
-read column by column.
-
-| | |
-|---|---|
-| **Tokens & cost + behavior diff** — per-agent token breakdown, cost, and a side-by-side read of proactive parameters, error recovery, and execution efficiency.<br><img src="docs/images/en-02-tokens-cost.png" alt="Tokens, cost and behavioral difference analysis"> | **Final artifacts** — the full output file tree per agent, aligned so you can spot which files each one touched.<br><img src="docs/images/en-03-artifacts.png" alt="Final artifacts file tree per agent"> |
-| **Step-by-step calls** — each agent's full tool-call sequence, business steps vs. helper commands marked.<br><img src="docs/images/en-05-steps.png" alt="Step-by-step tool calls"> | **Conversation flow** — planning, decision forks, and self-correction, laid out per agent.<br><img src="docs/images/en-06-conversation.png" alt="Conversation and reasoning flow"> |
-| **Wire timeline** — raw LLM-call timeline captured at the wire level (calls, spans, tokens per call).<br><img src="docs/images/en-07-wire.png" alt="Wire-level call timeline"> | |
-
----
-
-## Supported agents
+The kernel runs Blade Agent (`blade-agent`) together with arbitrary models, and also supports
+these agent harnesses:
 
 | agent | integration | required besides an API key |
 |---|---|---|
+| `blade-agent` | REST + Socket.IO | a running blade-agent server (`pip install open-agent-octagon[blade]`) |
 | `claude-code` | CLI subprocess | `claude` on PATH |
 | `codex` | CLI subprocess | `codex` on PATH |
 | `kimi-code` | CLI subprocess | `kimi` on PATH |
 | `opencode` / `mimo-code` | CLI subprocess | the corresponding CLI on PATH |
-| `blade-agent` | REST + Socket.IO | a running blade-agent server (`pip install open-agent-octagon[blade]`) |
 | `dsh` | Python SDK | `pip install open-agent-octagon[dsh]` |
 | `fake` | in-process | none — a deterministic example agent for credential-free smoke/CI |
 
-Each agent competes with its **full native capabilities**: the framework does not trim an
-agent's tools, skills, or task-decomposition to "level the field". Faced with the same task,
-different agents pick different paths — and those differences are themselves the result.
+Each agent runs with its **full native capabilities**: the framework does not trim an agent's
+tools, skills, or task-decomposition to "level the field". Fairness means the same task, inputs,
+time budget, and external resource boundary — not the same toolset. The observed differences
+are themselves part of the evidence.
 
 ---
 
@@ -212,7 +199,7 @@ framework changes for those envs; judge anchors depend on `judge_result.json` su
 - [docs/scoring-principles.md](docs/scoring-principles.md) — scoring principles
 - [docs/wire-observability.md](docs/wire-observability.md) — Wire observability (capture tiers, redaction boundary, threat model)
 - [docs/wire-observability-demo.md](docs/wire-observability-demo.md) — Wire end-to-end demo
-- [docs/comparison.md](docs/comparison.md) — multi-agent comparison design
+- [docs/comparison.md](docs/comparison.md) — multi-model comparison & evidence diff design
 
 ---
 
@@ -231,25 +218,24 @@ MIT — see [LICENSE](LICENSE).
 
 [English](#openagentoctagon) | **中文**
 
-**同任务、多 agent 的对比评测框架。** 把同一批任务分别交给多个 coding / model agent 去做，
-在同一套前端里逐列对比它们的执行过程、思考差异和最终产物。
+**面向 Blade Agent（BA）+ 任意模型的执行、证据采集与多模型评测平台。**
 
-> Octagon（八角笼，UFC 场地）—— 让 agent 同台较量，差异一目了然。
+Octagon 让 Blade Agent 或任意受支持模型运行在内置场景或 Skill 上，完整采集执行历史
+（ATIF / Wire / trace）与最终产物，并把评分与发版门禁从执行链路中解耦出来。
+**同一任务、多模型对比**是核心用例；多 agent 并排对比*不是*目标。
 
-<p align="center">
-  <img src="docs/images/01-scores.png" alt="运行详情 —— 7 个 agent 做同一任务，评分逐列对比" width="100%">
-  <br>
-  <em>一次运行、七个 agent 做同一个 SWE-bench 任务 —— 评分、成本、行为逐列对比。</em>
-</p>
+> Octagon（八角笼，UFC 场地）—— 让模型同台较量，证据一目了然。
 
-OpenAgentOctagon 是**对比分析工具**，不是打分排行榜。核心输出是「多个 agent 做同一件事的差异
-可视化」，评分只是帮助定位差异的量化锚点。每次对比采集三件事：
+## 产品分层
 
-1. **执行过程** —— 工具调用、错误、重试、耗时
-2. **思考差异** —— 任务理解、计划、决策分叉、修正方式
-3. **最终产物** —— 业务状态、代码文件、测试结果、评分
+| 层 | 职责 |
+| :--- | :--- |
+| **执行内核**（[`kernel/`](kernel/)） | **稳定的执行与采集平面。** 运行 BA + 任意模型跑场景或 Skill，可靠采集执行历史（ATIF / Wire / trace）与最终产物，并暴露 v1 `RunSpec` / `EvidenceBundle` / `Verdict` 接口。同任务多模型对比是核心用例；多 agent 并排对比不是主要目标。 |
+| **Skill Studio**（[`skill-studio/`](skill-studio/)） | **Skill 评测与迭代工作台。** 独立完成 Skill 评测、多模型矩阵对比、失败诊断与 `SKILL.md` 迭代。 |
+| **Evals**（[`evals/`](evals/)） | **解耦的评分与裁决服务。** 消费已完成的 run 并产出维度级评分；评分与执行内核解耦。 |
+| **Release Gate**（[`release-gate/`](release-gate/)） | **CI/CD 发版门禁 CLI。** 消费 `Verdict`，按分层退出码执行：`0` = 放行/告警，`2` = 阻断，`3` = 基础设施错误（infra_error）。 |
 
-技术栈：Python 3.12+ / FastAPI / SQLite / uv（`kernel/`）、React + Vite + TypeScript（`kernel/web/`）、Go（`octagon-go/`）。
+技术栈：Python 3.12+ / FastAPI / SQLite / uv（`kernel/`）、React + Vite + TypeScript（`kernel/web/`）。
 
 ## Monorepo 目录结构
 
@@ -258,10 +244,9 @@ OpenAgentOctagon 是**对比分析工具**，不是打分排行榜。核心输�
 | 目录 | 定位 | 独立测试命令 |
 | :--- | :--- | :--- |
 | [`kernel/`](kernel/) | **Python 执行与采集内核**（FastAPI 后端 `backend/` + 极简中文控制台 `web/` + 场景运行时 `octagon/`） | `cd kernel && uv run pytest -q` / `cd kernel/web && npx tsc -b && npm test` |
-| [`octagon-go/`](octagon-go/) | **Go 轻量执行面参考实现**（已通过跨语言 v1 契约一致性测试） | `cd octagon-go && go test ./...` |
 | [`release-gate/`](release-gate/) | **CI 发版门禁 CLI**（消费 `Verdict` API，支持红黄灯退出码、影子模式账本、带审计例外放行） | `cd release-gate && uv sync --extra dev && uv run pytest -q` |
 | [`skill-studio/`](skill-studio/) | **独立 Skill Studio 服务**（独立 SQLite、HTTP 调任意内核、生成含对照组净增益的 `SkillPassport`） | `cd skill-studio && uv sync --extra dev && uv run pytest -q` |
-| [`evals/`](evals/) | **独立裁决与评分服务**（原 `open-octagon-evals`） | `cd evals && pytest` |
+| [`evals/`](evals/) | **独立评分与裁决服务**（原 `open-octagon-evals`） | `cd evals && pytest` |
 | [`envs/`](envs/) | 共享示例评测场景（真实业务场景库保持独立私仓挂载） | — |
 | [`docker/`](docker/) | 共享 Agent 运行时沙盒镜像（`docker/agent-runtime`） | `make sandbox-image` |
 | [`docs/`](docs/) | 共享架构、契约规格与调研报告 | — |
@@ -271,7 +256,7 @@ OpenAgentOctagon 是**对比分析工具**，不是打分排行榜。核心输�
 ```bash
 make test-all       # test-kernel + test-services
 make test-kernel    # kernel 后端 pytest + kernel/web 类型检查与单测
-make test-services  # release-gate + skill-studio + octagon-go
+make test-services  # 独立服务测试套件
 ```
 
 ---
@@ -297,35 +282,23 @@ make test-services  # release-gate + skill-studio + octagon-go
 
 ---
 
-## 产品截图
+## 支持的 Agent 与模型
 
-下面每张图都是**同一次运行** —— 同一个 SWE-bench 任务（`sphinx-class-property`）分别交给七个
-agent（`blade-agent`、`claude-code`、`codex`、`kimi-code`、`opencode`、`mimo-code`、`dsh`）——
-逐列对比着看。
-
-| | |
-|---|---|
-| **令牌与成本 + 行为差异** —— 每个 agent 的令牌拆解、成本，以及主动参数决策、错误恢复、执行效率的并排解读。<br><img src="docs/images/02-tokens-cost.png" alt="令牌、成本与行为差异分析"> | **最终产物** —— 每个 agent 的完整产物文件树，对齐排列，一眼看出各自动过哪些文件。<br><img src="docs/images/03-artifacts.png" alt="每个 agent 的产物文件树"> |
-| **逐步调用** —— 每个 agent 的完整工具调用序列，区分「业务步骤」与「辅助命令」。<br><img src="docs/images/05-steps.png" alt="逐步工具调用"> | **对话流** —— 计划、决策分叉、自我修正，逐个 agent 铺开。<br><img src="docs/images/06-conversation.png" alt="对话与思考流"> |
-| **通信时序** —— 在通信层捕获的原始 LLM 调用时间轴（每次调用的次数、跨度、令牌）。<br><img src="docs/images/07-wire.png" alt="通信层调用时间轴"> | |
-
----
-
-## 支持的 agent
+内核以 Blade Agent（`blade-agent`）为核心，搭配任意模型运行，同时支持以下 Agent harness：
 
 | agent | 接入方式 | 除 API key 外的前置 |
 |---|---|---|
+| `blade-agent` | REST + Socket.IO | 一个运行中的 blade-agent server（装 `open-agent-octagon[blade]`） |
 | `claude-code` | CLI 子进程 | 本机 PATH 有 `claude` |
 | `codex` | CLI 子进程 | 本机 PATH 有 `codex` |
 | `kimi-code` | CLI 子进程 | 本机 PATH 有 `kimi` |
 | `opencode` / `mimo-code` | CLI 子进程 | 本机 PATH 有对应 CLI |
-| `blade-agent` | REST + Socket.IO | 一个运行中的 blade-agent server（装 `open-agent-octagon[blade]`） |
 | `dsh` | Python SDK | 装 `open-agent-octagon[dsh]` |
 | `fake` | 进程内 | 无——确定性示例 agent，供无凭据的冒烟/CI |
 
-各 agent 使用其**完整原生能力**参与对比：框架不为「拉平能力」而裁剪 agent 的工具、
-skills 或任务分解方式。面对同一个任务，不同 agent 选择不同的求解路径，这些差异本身
-就是评测结果。
+各 agent 使用其**完整原生能力**运行：框架不为「拉平能力」而裁剪 agent 的工具、
+skills 或任务分解方式。公平指相同任务、输入材料、时间预算与外部资源边界，而不是相同
+工具集；这些差异本身就是证据的一部分。
 
 ---
 
@@ -392,6 +365,27 @@ docker compose up -d --build
 
 ---
 
+## 数据治理（attempt_provenance）
+
+新产生的每次 attempt 都会写入一行 `attempt_provenance`，固定四个版本锚点，供后续统计
+（注册表 / 作品集决策）可信追溯：
+
+- **env** —— 场景评分契约的内容哈希（`meta.yaml`/`core.py`/`scorer.py`/`tasks/`/`private/`/judge 资产）
+- **task** —— 规范化 task JSON 哈希
+- **agent** —— agent 名称 + 宿主 CLI 版本（`claude --version` / `codex --version`，尽力而为）+ 规范化模型 id
+- **judge** —— judge 模型 + prompt 版本（从 `scoring-work/<job>/judge_result.json` 回读）+ rubric 哈希/版本
+
+写入分两个幂等阶段：attempt 创建时（`runner._create_attempt_sync`）写入 env/task/agent/input
+锚点（`provenance_complete=0`）；评分提交时（`scoring_queue`）补齐 judge/manifest/cli 锚点并置
+`provenance_complete=1`。两步都是尽力而为，绝不阻塞执行。
+
+**存量 attempt 没有 provenance 行**——视为「治理前」数据，统计时须排除（过滤
+`provenance_complete=1`），或在使用时接受版本锚点未冻结这一前提。schema 变更为纯增量，
+不改动任何既有表或列。
+
+已知局限：有 5 个场景 import 框架的 `backend.*`，因此 `env_dir_hash` 对它们无法捕获框架变更；
+judge 锚点依赖 `scoring-work` 中保留的 `judge_result.json`。
+
 ## 文档
 
 - [docs/architecture.md](docs/architecture.md) — 架构与数据流
@@ -405,7 +399,7 @@ docker compose up -d --build
 - [docs/scoring-principles.md](docs/scoring-principles.md) — 评分原则
 - [docs/wire-observability.md](docs/wire-observability.md) — Wire 通信观测（采集档位、脱敏边界、威胁模型）
 - [docs/wire-observability-demo.md](docs/wire-observability-demo.md) — Wire 观测端到端演示
-- [docs/comparison.md](docs/comparison.md) — 多 agent 对比方案设计
+- [docs/comparison.md](docs/comparison.md) — 多模型对比与证据差异分析设计
 
 ---
 
