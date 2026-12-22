@@ -43,6 +43,8 @@ export interface BenchmarkSummary {
   pass_rate: number | null;
   avg_decision_score: number | null;
   per_model: ModelPassSummary[];
+  /** 本次评测登记的问题汇总（P0 / P1 / P2）；旧快照可能没有该字段。 */
+  issue_counts?: IssueCounts;
 }
 
 export interface AssetSnapshotSummary {
@@ -485,6 +487,59 @@ export interface ArtifactItem {
 export interface BenchmarkArtifacts {
   benchmark_id: string;
   items: ArtifactItem[];
+}
+
+/* ---------- 运行问题登记（/v1/benchmarks/{id}/issues） ---------- */
+
+export type IssueSeverity = "P0" | "P1" | "P2";
+
+export type IssueStatus = "open" | "resolved";
+
+export interface IssueCounts {
+  P0: number;
+  P1: number;
+  P2: number;
+  total: number;
+  open: number;
+  resolved: number;
+}
+
+export interface BenchmarkIssue {
+  id: string;
+  benchmark_id: string;
+  attempt_id: string | null;
+  agent: string;
+  model: string;
+  severity: IssueSeverity;
+  title: string;
+  detail: string;
+  artifact_path: string | null;
+  status: IssueStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IssueCreateBody {
+  severity: IssueSeverity;
+  title: string;
+  detail?: string;
+  attempt_id?: string | null;
+  agent?: string;
+  model?: string;
+  artifact_path?: string | null;
+}
+
+export interface IssuePatchBody {
+  severity?: IssueSeverity;
+  title?: string;
+  detail?: string;
+  status?: IssueStatus;
+}
+
+export interface IssueList {
+  benchmark_id: string;
+  counts: IssueCounts;
+  items: BenchmarkIssue[];
 }
 
 /* ---------- 人工评定（/v1/benchmarks/{id}/reviews） ---------- */

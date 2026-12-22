@@ -4,20 +4,19 @@ import type {
   ArtifactFile,
   ArtifactItem,
   BenchmarkArtifacts,
-  ReviewItem,
-  ReviewRating,
+  BenchmarkIssue,
+  IssueSeverity,
 } from "../api/types";
-import { Badge, decisionTone, type BadgeTone } from "./Badge";
-import { REVIEW_LABELS, REVIEW_RATING_OPTIONS, reviewScore } from "../lib/diagnosis";
-import { score100 } from "../lib/format";
+import { Badge, decisionTone } from "./Badge";
+import { IssueCountBadges, IssueSeverityBadge } from "./IssueBadges";
+import {
+  ISSUE_SEVERITIES,
+  ISSUE_SEVERITY_LABELS,
+  countIssues,
+  issuesOfModel,
+} from "../lib/issues";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-
-export const REVIEW_TONE: Record<string, BadgeTone> = {
-  good: "green",
-  flawed: "amber",
-  bad: "red",
-};
 
 const KIND_ICONS: Record<string, string> = {
   office: "📊",
@@ -810,8 +809,10 @@ export interface ArtifactEditRequest {
 export interface ArtifactCompareSectionProps {
   benchmarkId: string;
   kernelBase: string;
-  reviews: ReviewItem[];
-  onReviewSaved: (review: ReviewItem) => void;
+  issues: BenchmarkIssue[];
+  onIssueCreated: (issue: BenchmarkIssue) => void;
+  onIssueUpdated: (issue: BenchmarkIssue) => void;
+  onIssueDeleted: (issueId: string) => void;
   onEditSkill: (request: ArtifactEditRequest) => void;
 }
 
@@ -819,23 +820,28 @@ function ModelCard({
   group,
   kernelBase,
   benchmarkId,
-  reviews,
-  onReviewSaved,
+  issues,
+  onIssueCreated,
+  onIssueUpdated,
+  onIssueDeleted,
   onEditSkill,
 }: {
   group: ModelGroup;
   kernelBase: string;
   benchmarkId: string;
-  reviews: ReviewItem[];
-  onReviewSaved: (review: ReviewItem) => void;
+  issues: BenchmarkIssue[];
+  onIssueCreated: (issue: BenchmarkIssue) => void;
+  onIssueUpdated: (issue: BenchmarkIssue) => void;
+  onIssueDeleted: (issueId: string) => void;
   onEditSkill: (request: ArtifactEditRequest) => void;
 }) {
   const latestRepeat = group.items[group.items.length - 1]?.repeat ?? 0;
   const [repeat, setRepeat] = useState(latestRepeat);
   const [selectedPath, setSelectedPath] = useState<string>("");
   const [showNoise, setShowNoise] = useState(false);
-  const [rating, setRating] = useState<ReviewRating | "">("");
-  const [note, setNote] = useState("");
+  const [severity, setSeverity] = useState<IssueSeverity>("P1");
+  const [title, setTitle] = useState("");
+  const [detail, setDetail] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -846,16 +852,11 @@ function ModelCard({
   }, [group.items, latestRepeat]);
 
   const item = group.items.find((entry) => entry.repeat === repeat) ?? group.items[0];
-  const review = useMemo(
-    () => reviews.find((entry) => entry.attempt_id === item?.attempt_id) ?? null,
-    [reviews, item?.attempt_id],
+  const modelIssues = useMemo(
+    () => issuesOfModel(issues, group.model, item?.attempt_id),
+    [issues, group.model, item?.attempt_id],
   );
-
-  useEffect(() => {
-    setRating(review?.rating ?? "");
-    setNote(review?.note ?? "");
-    setSaveError(null);
-  }, [item?.attempt_id, review?.rating, review?.note, review?.updated_at]);
+  const modelCounts = useMemo(() => countIssues(modelIssues), [modelIssues]);
 
   const selected = useMemo(() => {
     const files = item?.files ?? [];
@@ -869,22 +870,51 @@ function ModelCard({
     return null;
   }
 
-  async function saveReview() {
-    if (!rating) return;
+  async function submitIssue(event?: { preventDefault: () => void }) {
+    event?.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed || saving) return;
     setSaving(true);
     setSaveError(null);
     try {
-      const saved = await api.putReview(benchmarkId, item.attempt_id, {
-        rating,
-        note,
+      const created = await api.createIssue(benchmarkId, {
+        severity,
+        title: trimmed,
+        detail: detail.trim(),
+        attempt_id: item.attempt_id,
         agent: item.agent,
         model: item.model,
+        artifact_path: selected?.path ?? null,
       });
-      onReviewSaved(saved);
+      onIssueCreated(created);
+      setTitle("");
+      setDetail("");
     } catch (cause) {
       setSaveError(readableError(cause));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function toggleIssue(issue: BenchmarkIssue) {
+    setSaveError(null);
+    try {
+      const updated = await api.updateIssue(benchmarkId, issue.id, {
+        status: issue.status === "resolved" ? "open" : "resolved",
+      });
+      onIssueUpdated(updated);
+    } catch (cause) {
+      setSaveError(readableError(cause));
+    }
+  }
+
+  async function removeIssue(issue: BenchmarkIssue) {
+    setSaveError(null);
+    try {
+      await api.deleteIssue(benchmarkId, issue.id);
+      onIssueDeleted(issue.id);
+    } catch (cause) {
+      setSaveError(readableError(cause));
     }
   }
 
@@ -979,50 +1009,14 @@ function ModelCard({
         <ArtifactPreview file={selected} />
       </section>
 
-      <section className="artifact-review" aria-label={`${group.model} 人工评定`}>
-        <div className="artifact-review-head">
-          <strong>人工评定</strong>
-          {review ? (
-            <span className="artifact-review-current">
-              <Badge tone={REVIEW_TONE[review.rating] ?? "muted"}>
-                {REVIEW_LABELS[review.rating] ?? review.rating}
-              </Badge>
-              <span className="mono">{score100(reviewScore(review))}</span>
-            </span>
-          ) : (
-            <Badge tone="muted">尚未评定</Badge>
-          )}
-        </div>
-        <div className="artifact-rating">
-          {REVIEW_RATING_OPTIONS.map((option) => (
-            <button
-              key={option.rating}
-              type="button"
-              className={`btn btn-sm${rating === option.rating ? " btn-primary" : ""}`}
-              aria-pressed={rating === option.rating}
-              onClick={() => setRating(option.rating)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <textarea
-          className="field-input artifact-note"
-          rows={2}
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-          placeholder="记录具体问题，例如「第 3 篇作文缺失 / 排版错乱」"
-          aria-label={`问题备注 ${group.model} 第 ${item.repeat + 1} 次`}
-        />
-        <div className="artifact-review-actions">
-          <button
-            className="btn btn-sm btn-green"
-            type="button"
-            onClick={() => void saveReview()}
-            disabled={!rating || saving}
-          >
-            {saving ? "正在保存…" : "保存评定"}
-          </button>
+      <section
+        className="bug-panel"
+        aria-label={`${group.model} 登记问题`}
+        data-testid={`issue-panel-${group.model}`}
+      >
+        <div className="bug-panel-head">
+          <strong>登记问题（Bug 列表）</strong>
+          <IssueCountBadges counts={modelCounts} />
           <button
             className="btn btn-sm"
             type="button"
@@ -1032,18 +1026,124 @@ function ModelCard({
                 model: group.model,
                 agent: item.agent,
                 repeat: item.repeat,
-                note: note.trim() || review?.note || "",
+                note: modelIssues.length
+                  ? modelIssues
+                      .map((issue) => `[${issue.severity}] ${issue.title}`)
+                      .join("\n")
+                  : "",
               })
             }
           >
             针对此问题改 Skill →
           </button>
-          <span className="card-sub">
-            good=100 / flawed=60 / bad=20
-          </span>
         </div>
+
+        {modelIssues.length ? (
+          <ul className="bug-list" data-testid={`issue-list-${group.model}`}>
+            {modelIssues.map((issue) => (
+              <li
+                key={issue.id}
+                className={`bug-item${issue.status === "resolved" ? " bug-item-resolved" : ""}`}
+                data-testid={`issue-item-${issue.id}`}
+              >
+                <IssueSeverityBadge severity={issue.severity} />
+                <div className="bug-item-main">
+                  <div className="bug-item-title">
+                    {issue.status === "resolved" ? (
+                      <span className="bug-check" aria-label="已处理">
+                        ✓
+                      </span>
+                    ) : null}
+                    <span>{issue.title}</span>
+                  </div>
+                  {issue.artifact_path ? (
+                    <span className="bug-item-artifact mono">{issue.artifact_path}</span>
+                  ) : null}
+                  {issue.detail ? (
+                    <p className="bug-item-detail">{issue.detail}</p>
+                  ) : null}
+                </div>
+                <div className="bug-item-actions">
+                  <button
+                    className="btn btn-sm"
+                    type="button"
+                    onClick={() => void toggleIssue(issue)}
+                    aria-label={
+                      issue.status === "resolved"
+                        ? `标记待修 ${issue.title}`
+                        : `标记已处理 ${issue.title}`
+                    }
+                  >
+                    {issue.status === "resolved" ? "标记待修" : "标记已处理"}
+                  </button>
+                  <button
+                    className="btn btn-sm bug-delete"
+                    type="button"
+                    onClick={() => void removeIssue(issue)}
+                    aria-label={`删除问题 ${issue.title}`}
+                  >
+                    删除
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="bug-empty">还没有登记问题；发现几条就记几条，迭代后逐条划掉。</div>
+        )}
+
+        <form className="bug-form" onSubmit={(event) => void submitIssue(event)}>
+          <div className="bug-sev-row" role="group" aria-label={`${group.model} 问题分级`}>
+            {ISSUE_SEVERITIES.map((option) => (
+              <button
+                key={option}
+                type="button"
+                className={`bug-sev-btn bug-sev-${option.toLowerCase()}${
+                  severity === option ? " bug-sev-active" : ""
+                }`}
+                aria-pressed={severity === option}
+                onClick={() => setSeverity(option)}
+              >
+                {ISSUE_SEVERITY_LABELS[option]}
+              </button>
+            ))}
+          </div>
+          <input
+            className="field-input bug-input"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void submitIssue();
+              }
+            }}
+            placeholder="描述发现的问题，例如：漏写第 3 篇策论文 / 标题字号不统一"
+            aria-label={`问题标题 ${group.model}`}
+          />
+          <div className="bug-form-row">
+            <input
+              className="field-input bug-input"
+              value={detail}
+              onChange={(event) => setDetail(event.target.value)}
+              placeholder={
+                selected
+                  ? `补充详情（可选，自动关联 ${selected.path}）`
+                  : "补充详情（可选）"
+              }
+              aria-label={`问题详情 ${group.model}`}
+            />
+            <button
+              className="btn btn-sm btn-primary"
+              type="submit"
+              disabled={!title.trim() || saving}
+            >
+              {saving ? "正在登记…" : "+ 登记问题"}
+            </button>
+          </div>
+        </form>
         {saveError ? (
-          <div style={{ color: "var(--red)", fontSize: 11.5 }} role="alert">
+          <div className="bug-error" role="alert">
             {saveError}
           </div>
         ) : null}
@@ -1055,8 +1155,10 @@ function ModelCard({
 export default function ArtifactCompareSection({
   benchmarkId,
   kernelBase,
-  reviews,
-  onReviewSaved,
+  issues,
+  onIssueCreated,
+  onIssueUpdated,
+  onIssueDeleted,
   onEditSkill,
 }: ArtifactCompareSectionProps) {
   const [data, setData] = useState<BenchmarkArtifacts | null>(null);
@@ -1096,9 +1198,9 @@ export default function ArtifactCompareSection({
     <div className="card artifact-compare" data-testid="artifact-compare">
       <div className="card-header">
         <div>
-          <div className="card-title">产物并排对比（人工抽检）</div>
+          <div className="card-title">产物并排对比 · Bug 登记</div>
           <div className="card-sub">
-            直接对照各模型真实产物：先看交付物，再评定质量；L1 只代表跑通，质量由人工抽检补位。
+            直接对照各模型真实产物，把发现的问题按 P0 / P1 / P2 逐条登记；下次复测对比问题数量是否收敛。
           </div>
         </div>
         <div className="artifact-compare-head">
@@ -1163,8 +1265,10 @@ export default function ArtifactCompareSection({
                   group={group}
                   kernelBase={kernelBase}
                   benchmarkId={benchmarkId}
-                  reviews={reviews}
-                  onReviewSaved={onReviewSaved}
+                  issues={issues}
+                  onIssueCreated={onIssueCreated}
+                  onIssueUpdated={onIssueUpdated}
+                  onIssueDeleted={onIssueDeleted}
                   onEditSkill={onEditSkill}
                 />
               ))}

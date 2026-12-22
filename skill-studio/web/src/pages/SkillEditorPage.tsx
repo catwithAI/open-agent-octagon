@@ -3,8 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { api, readableError } from "../api/client";
 import type {
   AssetSnapshotSummary,
+  BenchmarkIssue,
   Diagnosis,
-  ReviewItem,
   Snapshot,
   SnapshotFile,
   StudioAsset,
@@ -14,6 +14,7 @@ import FileTree, {
   FileTypeGlyph,
   type FileTreeHandle,
 } from "../components/FileTree";
+import { IssueSeverityBadge } from "../components/IssueBadges";
 import SkillCodeEditor, {
   isMarkdownPath,
   languageLabel,
@@ -23,20 +24,14 @@ import SkillCodeEditor, {
 } from "../components/SkillCodeEditor";
 import { ErrorState, LoadingState } from "../components/States";
 import { useToast } from "../components/Toast";
-import { REVIEW_LABELS, normalizeDiagnosis, reviewScore } from "../lib/diagnosis";
+import { normalizeDiagnosis } from "../lib/diagnosis";
 import { changeStatusMap, type FileChangeStatus } from "../lib/diff";
 import {
   chronologicalVersions,
-  score100,
   shortHash,
   versionLabel,
 } from "../lib/format";
-
-const REVIEW_TONE: Record<string, "green" | "amber" | "red" | "muted"> = {
-  good: "green",
-  flawed: "amber",
-  bad: "red",
-};
+import { issueTodoSnippet, openIssueSummary, sortIssues } from "../lib/issues";
 
 type ActivityView = "explorer" | "search" | "changes";
 
@@ -248,7 +243,8 @@ export default function SkillEditorPage() {
   const [openTabs, setOpenTabs] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
-  const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [issues, setIssues] = useState<BenchmarkIssue[]>([]);
+  const [issueBusyId, setIssueBusyId] = useState<string | null>(null);
   const [retestBenchmarkId, setRetestBenchmarkId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -309,10 +305,10 @@ export default function SkillEditorPage() {
               setDiagnosis(normalizeDiagnosis(null, benchmark));
             }
             try {
-              const reviewList = await api.listReviews(benchmark.benchmark_id);
-              setReviews(Array.isArray(reviewList.items) ? reviewList.items : []);
+              const issueList = await api.listIssues(benchmark.benchmark_id);
+              setIssues(Array.isArray(issueList.items) ? issueList.items : []);
             } catch {
-              // 人工评定接口不可用时仍可基于 L1 归因改写。
+              // 问题清单接口不可用时仍可基于 L1 归因改写。
             }
           }
         } catch {
@@ -350,11 +346,35 @@ export default function SkillEditorPage() {
       ),
     [diagnosis],
   );
-  const manualIssues = useMemo(
-    () => reviews.filter((review) => review.rating !== "good" || review.note.trim().length > 0),
-    [reviews],
+  const sortedIssues = useMemo(() => sortIssues(issues), [issues]);
+  const openIssues = useMemo(
+    () => sortedIssues.filter((issue) => issue.status === "open"),
+    [sortedIssues],
   );
-  const issueCount = failedModels.length + manualIssues.length;
+  const statusIssueLabel = useMemo(() => openIssueSummary(issues), [issues]);
+
+  async function handleToggleIssue(issue: BenchmarkIssue) {
+    if (!retestBenchmarkId) return;
+    const nextStatus = issue.status === "resolved" ? "open" : "resolved";
+    setIssueBusyId(issue.id);
+    try {
+      const updated = await api.updateIssue(retestBenchmarkId, issue.id, {
+        status: nextStatus,
+      });
+      setIssues((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      toast.show(
+        nextStatus === "resolved"
+          ? `已标记处理完成：${issue.title}`
+          : `已重新打开：${issue.title}`,
+      );
+    } catch (cause) {
+      toast.show(readableError(cause), "error");
+    } finally {
+      setIssueBusyId(null);
+    }
+  }
 
   const changeEntries = useMemo(
     () =>
@@ -1073,45 +1093,73 @@ export default function SkillEditorPage() {
                   ))}
                 </div>
 
-                {reviews.length ? (
-                  <div className="wb-issue-group" data-testid="editor-review-notes">
+                {sortedIssues.length ? (
+                  <div className="wb-issue-group" data-testid="editor-issues-list">
                     <div className="wb-issue-title">
-                      人工评定问题备注
-                      <span className="wb-issue-count">{manualIssues.length}</span>
+                      已登记问题（P0 → P1 → P2）
+                      <span className="wb-issue-count">
+                        {openIssues.length}/{sortedIssues.length}
+                      </span>
                     </div>
-                    {reviews.map((review) => (
-                      <div className="wb-issue" key={`review-${review.attempt_id}`}>
-                        <div className="wb-issue-head">
-                          <span className="mono wb-issue-model" title={review.model}>
-                            {review.model}
-                          </span>
-                          <Badge tone={REVIEW_TONE[review.rating] ?? "muted"}>
-                            {REVIEW_LABELS[review.rating] ?? review.rating}
-                          </Badge>
-                          <span className="wb-issue-score">
-                            {score100(reviewScore(review))} 分
-                          </span>
-                        </div>
-                        <p className="wb-issue-text">
-                          {review.note.trim() || "未填写具体问题备注。"}
-                        </p>
-                        <div className="wb-issue-actions">
-                          <button
-                            type="button"
-                            className="wb-link-btn"
-                            onClick={() => insertTodo(`人工抽检问题：${review.note}`)}
+                    {sortedIssues.map((issue) => {
+                      const resolved = issue.status === "resolved";
+                      return (
+                        <div
+                          className={`wb-issue${resolved ? " wb-issue-resolved" : ""}`}
+                          key={`issue-${issue.id}`}
+                        >
+                          <div className="wb-issue-head">
+                            <IssueSeverityBadge severity={issue.severity} />
+                            {issue.model ? (
+                              <span className="mono wb-issue-model" title={issue.model}>
+                                {issue.model}
+                              </span>
+                            ) : null}
+                            {issue.artifact_path ? (
+                              <span className="mono" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                                {issue.artifact_path}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p
+                            className="wb-issue-text"
+                            style={resolved ? { textDecoration: "line-through", opacity: 0.65 } : undefined}
                           >
-                            插入待办注释
-                          </button>
-                          <Link
-                            className="wb-link-btn"
-                            to={`/benchmarks/${review.benchmark_id}`}
-                          >
-                            查看评测矩阵
-                          </Link>
+                            {issue.title}
+                            {issue.detail ? ` — ${issue.detail}` : ""}
+                          </p>
+                          <div className="wb-issue-actions">
+                            <button
+                              type="button"
+                              className="wb-link-btn"
+                              disabled={issueBusyId === issue.id}
+                              onClick={() => void handleToggleIssue(issue)}
+                            >
+                              {resolved ? "重新打开" : "✓ 标记已处理"}
+                            </button>
+                            <button
+                              type="button"
+                              className="wb-link-btn"
+                              onClick={() => {
+                                if (!currentFile) return;
+                                updateContent(
+                                  `${currentFile.content ?? ""}${issueTodoSnippet(currentFile.path, issue)}`,
+                                );
+                                toast.show(`已插入 [${issue.severity}] 待办注释`);
+                              }}
+                            >
+                              插入待办注释
+                            </button>
+                            <Link
+                              className="wb-link-btn"
+                              to={`/benchmarks/${issue.benchmark_id}`}
+                            >
+                              查看评测矩阵
+                            </Link>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : null}
 
@@ -1262,7 +1310,7 @@ export default function SkillEditorPage() {
             title={auxOpen ? "收起问题辅助栏" : "展开问题辅助栏"}
             onClick={() => setAuxOpen((value) => !value)}
           >
-            {issueCount} 个问题
+            {statusIssueLabel}
           </button>
         </div>
         <div className="wb-status-right">

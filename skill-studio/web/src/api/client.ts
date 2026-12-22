@@ -4,8 +4,12 @@ import type {
   Benchmark,
   BenchmarkArtifacts,
   BenchmarkCreateBody,
+  BenchmarkIssue,
   BenchmarkSummary,
   Capabilities,
+  IssueCreateBody,
+  IssueList,
+  IssuePatchBody,
   KernelCatalog,
   KernelEnv,
   KernelModel,
@@ -257,6 +261,45 @@ export const api = {
   ): Promise<{ deleted: boolean }> {
     return request<{ deleted: boolean }>(
       `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/reviews/${encodeURIComponent(attemptId)}`,
+      { method: "DELETE" },
+    );
+  },
+
+  /* ---------- 运行问题登记（Bug 清单） ---------- */
+
+  listIssues(benchmarkId: string): Promise<IssueList> {
+    return request<IssueList>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/issues`,
+    );
+  },
+
+  createIssue(
+    benchmarkId: string,
+    body: IssueCreateBody,
+  ): Promise<BenchmarkIssue> {
+    return request<BenchmarkIssue>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/issues`,
+      jsonInit("POST", body),
+    );
+  },
+
+  updateIssue(
+    benchmarkId: string,
+    issueId: string,
+    body: IssuePatchBody,
+  ): Promise<BenchmarkIssue> {
+    return request<BenchmarkIssue>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/issues/${encodeURIComponent(issueId)}`,
+      jsonInit("PATCH", body),
+    );
+  },
+
+  deleteIssue(
+    benchmarkId: string,
+    issueId: string,
+  ): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(
+      `/v1/benchmarks/${encodeURIComponent(benchmarkId)}/issues/${encodeURIComponent(issueId)}`,
       { method: "DELETE" },
     );
   },

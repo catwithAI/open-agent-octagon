@@ -4,38 +4,40 @@ import { api, readableError } from "../api/client";
 import type {
   Attribution,
   Benchmark,
+  BenchmarkIssue,
   BenchmarkObservation,
   BenchmarkSummary,
   Diagnosis,
-  ReviewItem,
+  IssueCounts,
   SkillPassport,
   VerdictDecision,
 } from "../api/types";
 import { Badge, decisionTone, passTone, type BadgeTone } from "../components/Badge";
+import { IssueCountBadges, IssueSeverityBadge } from "../components/IssueBadges";
 import { ErrorState, LoadingState } from "../components/States";
 import { useToast } from "../components/Toast";
 import ArtifactCompareSection, {
-  REVIEW_TONE,
   type ArtifactEditRequest,
 } from "../components/ArtifactCompareSection";
 import InlineSkillEditorDrawer from "../components/InlineSkillEditorDrawer";
 import {
   CATEGORY_LABELS,
   DECISION_LABELS,
-  REVIEW_LABELS,
   SEVERITY_LABELS,
   decisionOf,
   normalizeDiagnosis,
-  reviewScore,
-  summarizeQuality,
 } from "../lib/diagnosis";
+import {
+  countIssues,
+  issuesOfModel,
+  sortIssues,
+} from "../lib/issues";
 import {
   formatDateTime,
   formatSeconds,
   formatUsd,
   percent,
   scenarioDisplay,
-  score100,
   shortHash,
 } from "../lib/format";
 
@@ -77,16 +79,10 @@ interface ModelRow {
     runId: string | null;
     attemptId: string | null;
   }[];
-  attemptIds: string[];
   passed: number;
   capability: number;
   infra: number;
   passRate: number | null;
-  /** 仅真实自动质量分（软评分 / L2 硬门禁）；仅有 L1 时为 null。 */
-  autoScore: number | null;
-  qualityScored: number;
-  qualityTotal: number;
-  onlyL1: boolean;
   failedGates: string[];
   avgDuration: number | null;
   avgCost: number | null;
@@ -167,23 +163,14 @@ function buildModelRows(
         (entry) => entry.model === group.model && entry.agent === group.agent,
       ) ?? previous?.per_model.find((entry) => entry.model === group.model);
 
-    const quality = summarizeQuality(sorted);
-
     rows.push({
       agent: group.agent,
       model: group.model,
       decisions,
-      attemptIds: decisions
-        .map((entry) => entry.attemptId)
-        .filter((value): value is string => Boolean(value)),
       passed,
       capability: capabilityDecisions.length,
       infra: decisions.length - capabilityDecisions.length,
       passRate: capabilityDecisions.length ? passed / capabilityDecisions.length : null,
-      autoScore: quality.autoScore,
-      qualityScored: quality.scored,
-      qualityTotal: quality.total,
-      onlyL1: quality.onlyL1,
       failedGates: [...failedGates].sort(),
       avgDuration: durationCount ? durationSum / durationCount : null,
       avgCost: costCount ? costSum / costCount : null,
@@ -241,59 +228,8 @@ function dotClass(decision: VerdictDecision): string {
   return "run-dot dot-infra";
 }
 
-function latestReviewFor(
-  attemptIds: string[],
-  reviewMap: Map<string, ReviewItem>,
-): ReviewItem | null {
-  let latest: ReviewItem | null = null;
-  for (const attemptId of attemptIds) {
-    const review = reviewMap.get(attemptId);
-    if (!review) continue;
-    if (!latest || review.updated_at > latest.updated_at) latest = review;
-  }
-  return latest;
-}
-
-function QualityCell({
-  row,
-  review,
-}: {
-  row: ModelRow;
-  review: ReviewItem | null;
-}) {
-  if (review) {
-    return (
-      <div className="quality-cell" data-testid="quality-review">
-        <Badge tone={REVIEW_TONE[review.rating] ?? "muted"}>
-          {REVIEW_LABELS[review.rating] ?? review.rating}
-        </Badge>
-        <strong>{score100(reviewScore(review))}</strong>
-        <span className="quality-note">人工抽检</span>
-      </div>
-    );
-  }
-  if (row.autoScore !== null) {
-    return (
-      <div className="quality-cell" data-testid="quality-auto">
-        <strong>{score100(row.autoScore)}</strong>
-        <span className="quality-note">
-          自动评分 · {row.qualityScored}/{row.qualityTotal}
-        </span>
-      </div>
-    );
-  }
-  return (
-    <div className="quality-cell" data-testid="quality-pending">
-      <span className="quality-pending-label">
-        {row.onlyL1 ? "待评定（仅 L1 跑通）" : "待评定"}
-      </span>
-      <span className="quality-note">请在下方对照产物抽检评定</span>
-    </div>
-  );
-}
-
 function ProblemList({
-  reviews,
+  issues,
   attributions,
   kernelBase,
   assetId,
@@ -301,7 +237,7 @@ function ProblemList({
   observationByAttempt,
   onEditSkill,
 }: {
-  reviews: ReviewItem[];
+  issues: BenchmarkIssue[];
   attributions: Attribution[];
   kernelBase: string;
   assetId: string;
@@ -309,61 +245,73 @@ function ProblemList({
   observationByAttempt: Map<string, BenchmarkObservation>;
   onEditSkill: (request: ArtifactEditRequest) => void;
 }) {
-  const manualProblems = reviews.filter(
-    (review) => review.rating !== "good" || review.note.trim().length > 0,
-  );
+  const orderedIssues = sortIssues(issues);
   return (
     <div className="card problem-list" data-testid="problem-list">
       <div className="card-header">
         <div>
-          <div className="card-title">问题清单（L1 归因 + 人工抽检）</div>
+          <div className="card-title">问题清单（登记问题 + L1 归因）</div>
           <div className="card-sub">
-            先看模型真实产物，再把人工发现的问题和 L1 失败一起作为改写依据。
+            先看模型真实产物，把人工发现的问题逐条按 P0 / P1 / P2 登记，作为改写 Skill 与复测验收依据。
           </div>
         </div>
-        <Badge tone={manualProblems.length || attributions.length ? "amber" : "green"}>
-          {manualProblems.length + attributions.length} 条问题
+        <Badge tone={orderedIssues.length || attributions.length ? "amber" : "green"}>
+          {orderedIssues.length + attributions.length} 条问题
         </Badge>
       </div>
 
-      {manualProblems.length === 0 && attributions.length === 0 ? (
-        <div className="notice">全部模型通过 L1，且尚未记录人工抽检问题。</div>
+      {orderedIssues.length === 0 && attributions.length === 0 ? (
+        <div className="notice">全部模型通过 L1，且尚未登记任何问题。</div>
       ) : null}
 
-      {manualProblems.length ? (
+      {orderedIssues.length ? (
         <div className="problem-group">
-          <div className="problem-group-title">人工抽检问题备注</div>
-          {manualProblems.map((review) => {
-            const observation = observationByAttempt.get(review.attempt_id);
+          <div className="problem-group-title">本次评测登记的问题</div>
+          {orderedIssues.map((issue) => {
+            const observation = issue.attempt_id
+              ? observationByAttempt.get(issue.attempt_id)
+              : undefined;
             return (
               <div
                 className="suggestion"
-                key={`review-${review.attempt_id}`}
-                data-testid="manual-review-item"
+                key={`issue-${issue.id}`}
+                data-testid="manual-issue-item"
               >
                 <div className="suggestion-head">
                   <strong>
-                    <span className="mono">{review.model}</span>
+                    <span className="mono">{issue.model}</span>
                     <span style={{ marginLeft: 8 }}>
-                      <Badge tone={REVIEW_TONE[review.rating] ?? "muted"}>
-                        {REVIEW_LABELS[review.rating] ?? review.rating}
-                      </Badge>
+                      <IssueSeverityBadge severity={issue.severity} />
                     </span>
+                    {issue.status === "resolved" ? (
+                      <span style={{ marginLeft: 8 }}>
+                        <Badge tone="green">已处理</Badge>
+                      </span>
+                    ) : null}
                   </strong>
-                  <Badge tone="muted">{score100(reviewScore(review))} 分</Badge>
+                  {issue.artifact_path ? (
+                    <span className="mono" style={{ color: "var(--text-dim)" }}>
+                      {issue.artifact_path}
+                    </span>
+                  ) : null}
                 </div>
-                <p>{review.note.trim() || "未填写具体问题备注。"}</p>
+                <p>
+                  {issue.title}
+                  {issue.detail ? ` · ${issue.detail}` : ""}
+                </p>
                 <div className="suggestion-actions">
                   <button
                     className="btn btn-sm btn-primary"
                     type="button"
                     onClick={() =>
                       onEditSkill({
-                        attemptId: review.attempt_id,
-                        model: review.model,
-                        agent: review.agent,
+                        attemptId: issue.attempt_id ?? `issue:${issue.id}`,
+                        model: issue.model,
+                        agent: issue.agent,
                         repeat: observation?.repeat ?? 0,
-                        note: review.note,
+                        note: `[${issue.severity}] ${issue.title}${
+                          issue.detail ? `：${issue.detail}` : ""
+                        }`,
                       })
                     }
                   >
@@ -583,7 +531,8 @@ export default function BenchmarkMatrixPage() {
   const [passport, setPassport] = useState<SkillPassport | null>(null);
   const [passportBusy, setPassportBusy] = useState(false);
   const [passportOpen, setPassportOpen] = useState(false);
-  const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [issues, setIssues] = useState<BenchmarkIssue[]>([]);
+  const [issueVersion, setIssueVersion] = useState(0);
   const [splitMode, setSplitMode] = useState(false);
   const [problemContext, setProblemContext] = useState<ArtifactEditRequest | null>(null);
   const [kernelBase, setKernelBase] = useState(DEFAULT_KERNEL_BASE);
@@ -602,12 +551,23 @@ export default function BenchmarkMatrixPage() {
     }
   }, [benchmarkId]);
 
+  const loadIssues = useCallback(async () => {
+    if (!benchmarkId) return;
+    try {
+      const result = await api.listIssues(benchmarkId);
+      setIssues(Array.isArray(result.items) ? result.items : []);
+    } catch {
+      // 问题登记接口不可用时保持空清单，不阻塞矩阵展示。
+    }
+  }, [benchmarkId]);
+
   useEffect(() => {
     setBenchmark(null);
     setDiagnosis(null);
     setPrevious(null);
     setPassport(null);
-    setReviews([]);
+    setIssues([]);
+    setIssueVersion(0);
     setSplitMode(false);
     setProblemContext(null);
     setError(null);
@@ -689,25 +649,8 @@ export default function BenchmarkMatrixPage() {
 
   useEffect(() => {
     if (!benchmark || benchmark.status !== "completed") return;
-    let cancelled = false;
-    api
-      .listReviews(benchmark.benchmark_id)
-      .then((result) => {
-        if (!cancelled) setReviews(Array.isArray(result.items) ? result.items : []);
-      })
-      .catch(() => {
-        // 人工评定接口尚未就绪时，质量列保持「待评定」，不阻塞矩阵展示。
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [benchmark]);
-
-  const reviewMap = useMemo(() => {
-    const map = new Map<string, ReviewItem>();
-    for (const review of reviews) map.set(review.attempt_id, review);
-    return map;
-  }, [reviews]);
+    void loadIssues();
+  }, [benchmark, loadIssues]);
 
   const observationByAttempt = useMemo(() => {
     const map = new Map<string, BenchmarkObservation>();
@@ -725,23 +668,16 @@ export default function BenchmarkMatrixPage() {
     [benchmark, previous],
   );
 
+  const issueCounts = useMemo<IssueCounts>(() => countIssues(issues), [issues]);
+  const prevIssueCounts = previous?.issue_counts ?? null;
+  const issueDelta =
+    prevIssueCounts !== null ? issueCounts.total - prevIssueCounts.total : null;
+  const p0Cleared =
+    prevIssueCounts !== null && prevIssueCounts.P0 > 0 && issueCounts.P0 === 0;
+
   const capabilityTotal = rows.reduce((sum, row) => sum + row.capability, 0);
   const passedTotal = rows.reduce((sum, row) => sum + row.passed, 0);
   const infraTotal = rows.reduce((sum, row) => sum + row.infra, 0);
-  const autoScoredTotal = rows.reduce((sum, row) => sum + row.qualityScored, 0);
-  const weightedScore = rows.reduce(
-    (sum, row) => sum + (row.autoScore ?? 0) * row.qualityScored,
-    0,
-  );
-  /** 只有真实自动质量分（软评分 / L2 硬门禁）才算 avgScore；仅 L1 时保持 null。 */
-  const avgScore = autoScoredTotal ? weightedScore / autoScoredTotal : null;
-  const reviewedCount = reviews.length;
-  const reviewAverage = reviewedCount
-    ? reviews.reduce((sum, review) => sum + reviewScore(review), 0) / reviewedCount
-    : null;
-  const totalAttempts =
-    benchmark?.observations?.length ?? rows.reduce((sum, row) => sum + row.qualityTotal, 0);
-  const qualityPending = reviewedCount === 0 && avgScore === null;
   const durationEntries = rows.filter((row) => row.avgDuration !== null);
   const avgDuration = durationEntries.length
     ? durationEntries.reduce((sum, row) => sum + (row.avgDuration ?? 0), 0) /
@@ -818,13 +754,27 @@ export default function BenchmarkMatrixPage() {
     }
   }
 
-  function handleReviewSaved(review: ReviewItem) {
-    setReviews((current) => {
-      const next = current.filter((item) => item.attempt_id !== review.attempt_id);
-      next.push(review);
-      return next;
-    });
-    toast.show(`已保存 ${review.model} 的人工评定（${REVIEW_LABELS[review.rating] ?? review.rating}）`);
+  function handleIssueCreated(issue: BenchmarkIssue) {
+    setIssues((current) => [...current, issue]);
+    setIssueVersion((v) => v + 1);
+    toast.show(`已登记 ${issue.severity} 问题：${issue.title}`);
+  }
+
+  function handleIssueUpdated(issue: BenchmarkIssue) {
+    setIssues((current) =>
+      current.map((item) => (item.id === issue.id ? issue : item)),
+    );
+    setIssueVersion((v) => v + 1);
+  }
+
+  function handleIssueDeleted(issueId: string) {
+    setIssues((current) => current.filter((item) => item.id !== issueId));
+    setIssueVersion((v) => v + 1);
+    toast.show("已删除该条问题");
+  }
+
+  function handleDrawerIssuesChanged() {
+    void loadIssues();
   }
 
   function openEditor(request: ArtifactEditRequest) {
@@ -1124,37 +1074,45 @@ export default function BenchmarkMatrixPage() {
               </div>
             </div>
 
-            <div className="kpi" data-testid="quality-kpi">
-              <div className="kpi-label">产物质量评定</div>
-              {qualityPending ? (
-                <>
-                  <div className="kpi-val quality-pending-label">待评定</div>
-                  <div className="kpi-sub" style={{ color: "var(--amber)" }}>
-                    仅完成 L1 执行门禁校验；请在下方对照产物抽检评定
-                  </div>
-                </>
-              ) : reviewAverage !== null ? (
-                <>
-                  <div className="kpi-val">
-                    {score100(reviewAverage)}{" "}
-                    <span style={{ fontSize: 14, color: "var(--text-muted)" }}>/ 100</span>
-                  </div>
-                  <div className="kpi-sub" style={{ color: "var(--text-muted)" }}>
-                    人工抽检 · 已评 {reviewedCount}/{totalAttempts}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="kpi-val">
-                    {score100(avgScore)}{" "}
-                    <span style={{ fontSize: 14, color: "var(--text-muted)" }}>/ 100</span>
-                  </div>
-                  <div className="kpi-sub" style={{ color: "var(--text-muted)" }}>
-                    真实自动质量分（软评分 / L2 硬门禁）· {autoScoredTotal}/
-                    {totalAttempts} 次有自动分
-                  </div>
-                </>
-              )}
+            <div className="kpi" data-testid="issues-kpi">
+              <div className="kpi-label">登记问题（P0 / P1 / P2）</div>
+              <div
+                className="kpi-val"
+                style={{
+                  color:
+                    issueCounts.total === 0
+                      ? "var(--green)"
+                      : issueCounts.P0 > 0
+                        ? "var(--red)"
+                        : "var(--amber)",
+                }}
+              >
+                {issueCounts.total} 个问题
+              </div>
+              <div style={{ marginTop: 4, marginBottom: 4 }}>
+                <IssueCountBadges counts={issueCounts} always />
+              </div>
+              <div
+                className="kpi-sub"
+                style={{
+                  color:
+                    issueDelta === null
+                      ? "var(--text-muted)"
+                      : issueDelta <= 0
+                        ? "var(--green)"
+                        : "var(--red)",
+                }}
+              >
+                {prevIssueCounts !== null && issueDelta !== null
+                  ? `较上一版：${prevIssueCounts.total} → ${issueCounts.total}（${
+                      issueDelta < 0
+                        ? `减少 ${Math.abs(issueDelta)} 个`
+                        : issueDelta > 0
+                          ? `新增 ${issueDelta} 个`
+                          : "持平"
+                    }${p0Cleared ? " · P0 清零" : ""}）`
+                  : "暂无上一版基线，随着迭代期望问题越来越少"}
+              </div>
             </div>
 
             <div className="kpi">
@@ -1201,7 +1159,7 @@ export default function BenchmarkMatrixPage() {
                       <th>模型（层级）</th>
                       <th>兼容状态</th>
                       <th>逐次执行结果（点击跳 Kernel ↗）</th>
-                      <th>质量评定</th>
+                      <th>登记问题</th>
                       <th>较上一版变化</th>
                       <th>主要失败点 / 风险</th>
                       <th>平均耗时 · 成本</th>
@@ -1245,9 +1203,8 @@ export default function BenchmarkMatrixPage() {
                             </div>
                           </td>
                           <td>
-                            <QualityCell
-                              row={row}
-                              review={latestReviewFor(row.attemptIds, reviewMap)}
+                            <IssueCountBadges
+                              counts={countIssues(issuesOfModel(issues, row.model))}
                             />
                           </td>
                           <td>
@@ -1286,12 +1243,14 @@ export default function BenchmarkMatrixPage() {
                 <ArtifactCompareSection
                   benchmarkId={benchmark.benchmark_id}
                   kernelBase={kernelBase}
-                  reviews={reviews}
-                  onReviewSaved={handleReviewSaved}
+                  issues={issues}
+                  onIssueCreated={handleIssueCreated}
+                  onIssueUpdated={handleIssueUpdated}
+                  onIssueDeleted={handleIssueDeleted}
                   onEditSkill={openEditor}
                 />
                 <ProblemList
-                  reviews={reviews}
+                  issues={issues}
                   attributions={diagnosis?.attributions ?? []}
                   kernelBase={kernelBase}
                   assetId={assetId}
@@ -1309,6 +1268,8 @@ export default function BenchmarkMatrixPage() {
                     snapshotHash={benchmark.snapshot_hash}
                     problemNote={problemContext?.note ?? ""}
                     problemModel={problemContext?.model ?? ""}
+                    issuesVersion={issueVersion}
+                    onIssuesChanged={handleDrawerIssuesChanged}
                     onClose={() => setSplitMode(false)}
                   />
                 ) : (
@@ -1321,8 +1282,10 @@ export default function BenchmarkMatrixPage() {
               <ArtifactCompareSection
                 benchmarkId={benchmark.benchmark_id}
                 kernelBase={kernelBase}
-                reviews={reviews}
-                onReviewSaved={handleReviewSaved}
+                issues={issues}
+                onIssueCreated={handleIssueCreated}
+                onIssueUpdated={handleIssueUpdated}
+                onIssueDeleted={handleIssueDeleted}
                 onEditSkill={openEditor}
               />
 
@@ -1330,59 +1293,34 @@ export default function BenchmarkMatrixPage() {
             <div className="card">
               <div className="card-header">
                 <div>
-                  <div className="card-title">L1 归因与优化建议</div>
+                  <div className="card-title">L1 归因与已登记问题</div>
                   <div className="card-sub">
-                    零模型成本，从失败 Attempt 的 Verdict、硬门禁与执行轨迹自动聚合
+                    汇集 L1 自动归因与本次评测登记的 P0 / P1 / P2 问题清单
                   </div>
                 </div>
                 <Badge
                   tone={
-                    (diagnosis?.attributions.length ?? 0) + reviews.length ? "amber" : "green"
+                    (diagnosis?.attributions.length ?? 0) + issues.length ? "amber" : "green"
                   }
                 >
-                  {(diagnosis?.attributions.length ?? 0) + reviews.length
-                    ? `${(diagnosis?.attributions.length ?? 0) + reviews.length} 条建议与问题`
-                    : "未检测到能力性失败"}
+                  {(diagnosis?.attributions.length ?? 0) + issues.length
+                    ? `${issues.length} 个登记问题 · ${diagnosis?.attributions.length ?? 0} 条归因`
+                    : "0 个问题"}
                 </Badge>
               </div>
 
-              {reviews.length ? (
-                <div className="problem-group" data-testid="review-notes">
-                  <div className="problem-group-title">人工抽检问题备注</div>
-                  {reviews.map((review) => (
-                    <div className="suggestion" key={`inline-review-${review.attempt_id}`}>
-                      <div className="suggestion-head">
-                        <strong>
-                          <span className="mono">{review.model}</span>
-                          <span style={{ marginLeft: 8 }}>
-                            <Badge tone={REVIEW_TONE[review.rating] ?? "muted"}>
-                              {REVIEW_LABELS[review.rating] ?? review.rating}
-                            </Badge>
-                          </span>
-                        </strong>
-                        <Badge tone="muted">{score100(reviewScore(review))} 分</Badge>
-                      </div>
-                      <p>{review.note.trim() || "未填写具体问题备注。"}</p>
-                      <div className="suggestion-actions">
-                        <button
-                          className="btn btn-sm btn-primary"
-                          type="button"
-                          onClick={() =>
-                            openEditor({
-                              attemptId: review.attempt_id,
-                              model: review.model,
-                              agent: review.agent,
-                              repeat:
-                                observationByAttempt.get(review.attempt_id)?.repeat ?? 0,
-                              note: review.note,
-                            })
-                          }
-                        >
-                          针对此问题改 Skill →
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+              {issues.length ? (
+                <div className="problem-group" data-testid="registered-issues">
+                  <div className="problem-group-title">本次运行已登记问题（P0 → P1 → P2）</div>
+                  <ProblemList
+                    issues={issues}
+                    attributions={[]}
+                    kernelBase={kernelBase}
+                    assetId={assetId}
+                    benchmarkId={benchmark.benchmark_id}
+                    observationByAttempt={observationByAttempt}
+                    onEditSkill={openEditor}
+                  />
                 </div>
               ) : null}
 
@@ -1390,9 +1328,9 @@ export default function BenchmarkMatrixPage() {
                 <div className="notice">正在生成确定性归因…</div>
               ) : diagnosis.attributions.length === 0 ? (
                 <div className="notice">
-                  {reviews.length
-                    ? "L1 未检测到能力性失败，但人工抽检已记录问题备注，请对照上方问题清单改写。"
-                    : "全部能力观测均通过硬门禁，暂无可执行改写建议。建议保持快照不变并签发证书。"}
+                  {issues.length
+                    ? "L1 未检测到能力性失败，但已登记人工发现的问题，请对照上方问题清单改写 Skill。"
+                    : "全部能力观测均通过硬门禁且 0 个登记问题，建议保持快照不变并签发证书。"}
                 </div>
               ) : (
                 diagnosis.attributions.map((attribution) => (

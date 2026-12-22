@@ -17,7 +17,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Mapping
+from typing import Any, Iterator, Mapping, Sequence
 
 ASSET_KINDS: tuple[str, ...] = ("skill", "solution", "plugin", "miniapp")
 SNAPSHOT_SCHEMA_VERSION = "studio-snapshot-v1"
@@ -25,6 +25,10 @@ SNAPSHOT_SCHEMA_VERSION = "studio-snapshot-v1"
 #: 人工评定的合法档位，以及未显式给分时的默认分值。
 ATTEMPT_REVIEW_RATINGS: tuple[str, ...] = ("good", "flawed", "bad")
 DEFAULT_ATTEMPT_REVIEW_SCORES: dict[str, int] = {"good": 100, "flawed": 60, "bad": 20}
+
+#: P0/P1/P2 Bug 登记的合法级别与状态。
+ISSUE_SEVERITIES: tuple[str, ...] = ("P0", "P1", "P2")
+ISSUE_STATUSES: tuple[str, ...] = ("open", "resolved")
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -89,6 +93,21 @@ CREATE TABLE IF NOT EXISTS attempt_reviews (
     PRIMARY KEY (benchmark_id, attempt_id)
 );
 
+CREATE TABLE IF NOT EXISTS benchmark_issues (
+    id TEXT PRIMARY KEY,
+    benchmark_id TEXT NOT NULL REFERENCES benchmarks(id),
+    attempt_id TEXT,
+    agent TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    severity TEXT NOT NULL CHECK (severity IN ('P0', 'P1', 'P2')),
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    artifact_path TEXT,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS test_cases (
     id TEXT PRIMARY KEY,
     asset_pk TEXT NOT NULL REFERENCES assets(id),
@@ -121,6 +140,8 @@ CREATE INDEX IF NOT EXISTS idx_benchmarks_asset
     ON benchmarks (asset_pk, snapshot_hash, created_at);
 CREATE INDEX IF NOT EXISTS idx_attempt_reviews_benchmark
     ON attempt_reviews (benchmark_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_benchmark_issues_benchmark
+    ON benchmark_issues (benchmark_id, severity, created_at);
 CREATE INDEX IF NOT EXISTS idx_test_cases_asset
     ON test_cases (asset_pk, created_at);
 CREATE INDEX IF NOT EXISTS idx_passports_asset
@@ -382,6 +403,28 @@ def _attempt_review_row(row: sqlite3.Row) -> dict[str, Any]:
         "note": row["note"],
         "updated_at": row["updated_at"],
     }
+
+
+def _benchmark_issue_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "benchmark_id": row["benchmark_id"],
+        "attempt_id": row["attempt_id"],
+        "agent": row["agent"],
+        "model": row["model"],
+        "severity": row["severity"],
+        "title": row["title"],
+        "detail": row["detail"],
+        "artifact_path": row["artifact_path"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _empty_issue_counts() -> dict[str, int]:
+    """计数骨架：固定键顺序，缺省为 0，避免调用方 KeyError。"""
+    return {"P0": 0, "P1": 0, "P2": 0, "total": 0, "open": 0, "resolved": 0}
 
 
 def _test_case_row(row: sqlite3.Row) -> dict[str, Any]:
@@ -1050,6 +1093,186 @@ class StudioDB:
             )
         return cursor.rowcount > 0
 
+    # ---------- benchmark issues（P0 / P1 / P2 Bug 登记） ----------
+
+    def create_benchmark_issue(
+        self,
+        benchmark_id: str,
+        *,
+        severity: str,
+        title: str,
+        detail: str = "",
+        attempt_id: str | None = None,
+        agent: str = "",
+        model: str = "",
+        artifact_path: str | None = None,
+    ) -> dict[str, Any]:
+        """登记一条 P0/P1/P2 问题（绑定 benchmark，可选 attempt / 产物路径）。"""
+        if severity not in ISSUE_SEVERITIES:
+            raise StudioError(
+                "invalid_issue_severity",
+                f"severity 必须是 {' / '.join(ISSUE_SEVERITIES)} 之一",
+                422,
+            )
+        title_text = str(title or "").strip()
+        if not title_text:
+            raise StudioError("invalid_issue_title", "问题标题不能为空", 422)
+        self._ensure_benchmark(benchmark_id)
+        issue_id = f"iss_{uuid.uuid4().hex[:12]}"
+        now = utc_now()
+        attempt_text = str(attempt_id or "").strip() or None
+        artifact_text = str(artifact_path or "").strip() or None
+        with self.connection() as conn, conn:
+            conn.execute(
+                "INSERT INTO benchmark_issues(id, benchmark_id, attempt_id, agent,"
+                " model, severity, title, detail, artifact_path, status,"
+                " created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    issue_id,
+                    benchmark_id,
+                    attempt_text,
+                    str(agent or "").strip(),
+                    str(model or "").strip(),
+                    severity,
+                    title_text,
+                    str(detail or ""),
+                    artifact_text,
+                    "open",
+                    now,
+                    now,
+                ),
+            )
+        return self.get_benchmark_issue(benchmark_id, issue_id)
+
+    def get_benchmark_issue(
+        self, benchmark_id: str, issue_id: str
+    ) -> dict[str, Any]:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM benchmark_issues WHERE benchmark_id = ? AND id = ?",
+                (benchmark_id, issue_id),
+            ).fetchone()
+        if row is None:
+            raise StudioError(
+                "benchmark_issue_not_found",
+                f"benchmark {benchmark_id!r} 下的问题 {issue_id!r} 不存在",
+                404,
+            )
+        return _benchmark_issue_row(row)
+
+    def list_benchmark_issues(self, benchmark_id: str) -> dict[str, Any]:
+        """列出问题并按 P0→P2 / open→resolved / created_at ASC 排序。"""
+        self._ensure_benchmark(benchmark_id)
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM benchmark_issues WHERE benchmark_id = ?"
+                " ORDER BY CASE severity"
+                " WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 ELSE 2 END,"
+                " CASE status WHEN 'open' THEN 0 ELSE 1 END,"
+                " created_at ASC, id ASC",
+                (benchmark_id,),
+            ).fetchall()
+        items = [_benchmark_issue_row(row) for row in rows]
+        counts = _empty_issue_counts()
+        for item in items:
+            counts[item["severity"]] += 1
+            counts[item["status"]] += 1
+        counts["total"] = len(items)
+        return {"benchmark_id": benchmark_id, "counts": counts, "items": items}
+
+    def update_benchmark_issue(
+        self,
+        benchmark_id: str,
+        issue_id: str,
+        *,
+        severity: str | None = None,
+        title: str | None = None,
+        detail: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        """局部更新问题（severity / title / detail / status 均可选）。"""
+        self.get_benchmark_issue(benchmark_id, issue_id)  # 不存在 → 404
+        assignments: list[str] = []
+        params: list[Any] = []
+        if severity is not None:
+            if severity not in ISSUE_SEVERITIES:
+                raise StudioError(
+                    "invalid_issue_severity",
+                    f"severity 必须是 {' / '.join(ISSUE_SEVERITIES)} 之一",
+                    422,
+                )
+            assignments.append("severity = ?")
+            params.append(severity)
+        if status is not None:
+            if status not in ISSUE_STATUSES:
+                raise StudioError(
+                    "invalid_issue_status",
+                    f"status 必须是 {' / '.join(ISSUE_STATUSES)} 之一",
+                    422,
+                )
+            assignments.append("status = ?")
+            params.append(status)
+        if title is not None:
+            title_text = str(title).strip()
+            if not title_text:
+                raise StudioError("invalid_issue_title", "问题标题不能为空", 422)
+            assignments.append("title = ?")
+            params.append(title_text)
+        if detail is not None:
+            assignments.append("detail = ?")
+            params.append(str(detail))
+        if not assignments:
+            return self.get_benchmark_issue(benchmark_id, issue_id)
+        now = utc_now()
+        assignments.append("updated_at = ?")
+        params.extend([now, benchmark_id, issue_id])
+        with self.connection() as conn, conn:
+            conn.execute(
+                f"UPDATE benchmark_issues SET {', '.join(assignments)}"
+                " WHERE benchmark_id = ? AND id = ?",
+                params,
+            )
+        return self.get_benchmark_issue(benchmark_id, issue_id)
+
+    def delete_benchmark_issue(self, benchmark_id: str, issue_id: str) -> bool:
+        with self.connection() as conn, conn:
+            cursor = conn.execute(
+                "DELETE FROM benchmark_issues WHERE benchmark_id = ? AND id = ?",
+                (benchmark_id, issue_id),
+            )
+        return cursor.rowcount > 0
+
+    def get_issue_counts_by_benchmarks(
+        self, benchmark_ids: Sequence[str]
+    ) -> dict[str, dict[str, int]]:
+        """批量聚合每个 benchmark 的 P0/P1/P2 + open/resolved 计数。"""
+        unique_ids = list(dict.fromkeys(str(item) for item in benchmark_ids if item))
+        if not unique_ids:
+            return {}
+        counts_by_benchmark: dict[str, dict[str, int]] = {
+            benchmark_id: _empty_issue_counts() for benchmark_id in unique_ids
+        }
+        placeholders = ",".join("?" for _ in unique_ids)
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT benchmark_id, severity, status, COUNT(*) AS n"
+                " FROM benchmark_issues"
+                f" WHERE benchmark_id IN ({placeholders})"
+                " GROUP BY benchmark_id, severity, status",
+                unique_ids,
+            ).fetchall()
+        for row in rows:
+            bucket = counts_by_benchmark.get(str(row["benchmark_id"]))
+            if bucket is None:
+                continue
+            count = int(row["n"])
+            if row["severity"] in ISSUE_SEVERITIES:
+                bucket[str(row["severity"])] += count
+            if row["status"] in ISSUE_STATUSES:
+                bucket[str(row["status"])] += count
+            bucket["total"] += count
+        return counts_by_benchmark
+
     # ---------- version summaries（版本演进概览） ----------
 
     def list_asset_version_summaries(self, asset_pk: str) -> list[dict[str, Any]]:
@@ -1061,11 +1284,23 @@ class StudioDB:
         latest_by_snapshot: dict[str, dict[str, Any]] = {}
         for record in complete:  # 已按 created_at DESC 排序
             latest_by_snapshot.setdefault(record["snapshot_hash"], record)
+        issue_counts = self.get_issue_counts_by_benchmarks(
+            [
+                record["benchmark_id"]
+                for record in latest_by_snapshot.values()
+                if record is not None
+            ]
+        )
         for snapshot in snapshots:
             record = latest_by_snapshot.get(snapshot["snapshot_hash"])
             snapshot["latest_benchmark"] = (
                 summarize_benchmark_result(record) if record is not None else None
             )
+            if snapshot["latest_benchmark"] is not None:
+                # 版本演进视图直接携带该版本的问题收敛统计（P0/P1/P2 + open/resolved）。
+                snapshot["latest_benchmark"]["issue_counts"] = issue_counts.get(
+                    record["benchmark_id"], _empty_issue_counts()
+                )
             snapshot["latest_benchmark_id"] = (
                 record["benchmark_id"] if record is not None else None
             )
@@ -1218,6 +1453,8 @@ __all__ = [
     "ASSET_KINDS",
     "ATTEMPT_REVIEW_RATINGS",
     "DEFAULT_ATTEMPT_REVIEW_SCORES",
+    "ISSUE_SEVERITIES",
+    "ISSUE_STATUSES",
     "MIGRATION_COLUMNS",
     "SNAPSHOT_SCHEMA_VERSION",
     "StudioDB",

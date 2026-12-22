@@ -16,6 +16,9 @@
 - ``GET /v1/benchmarks/{benchmark_id}/diagnosis``（L1 确定性归因 + 版本纵向对比）
 - ``GET /v1/benchmarks/{benchmark_id}/reviews`` / ``PUT|DELETE .../reviews/{attempt_id}``
   （人工评定 good/flawed/bad + 问题备注持久化）
+- ``GET|POST /v1/benchmarks/{benchmark_id}/issues``
+  / ``PATCH|DELETE .../issues/{issue_id}``
+  （P0/P1/P2 Bug 登记，按级别/状态排序并复用版本收敛统计）
 - ``GET /v1/benchmarks/{benchmark_id}/artifacts``（按观测聚合 Kernel attempt 产物）
 - ``GET /v1/kernel/runs/{run_id}/attempts/{attempt_id}/artifact-previews/{path}``
   / ``.../artifacts/{path}``（Kernel 产物只读薄代理：预览 URL 同源重写 + XSS 降级）
@@ -342,6 +345,31 @@ class AttemptReviewUpsert(BaseModel):
     note: str = Field(default="", max_length=5000)
     agent: str | None = Field(default=None, max_length=100)
     model: str | None = Field(default=None, max_length=200)
+
+
+class BenchmarkIssueCreate(BaseModel):
+    """P0/P1/P2 Bug 登记（attempt_id 可触发 agent/model 自动补全）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    severity: Literal["P0", "P1", "P2"]
+    title: str = Field(min_length=1, max_length=500)
+    detail: str = Field(default="", max_length=20000)
+    attempt_id: str | None = Field(default=None, max_length=200)
+    agent: str = Field(default="", max_length=100)
+    model: str = Field(default="", max_length=200)
+    artifact_path: str | None = Field(default=None, max_length=2000)
+
+
+class BenchmarkIssueUpdate(BaseModel):
+    """问题局部更新：只传需要改动的字段。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    severity: Literal["P0", "P1", "P2"] | None = None
+    title: str | None = Field(default=None, max_length=500)
+    detail: str | None = Field(default=None, max_length=20000)
+    status: Literal["open", "resolved"] | None = None
 
 
 class PassportCreate(BaseModel):
@@ -2232,6 +2260,57 @@ def create_app(
             "deleted": database.delete_attempt_review(benchmark_id, attempt_id)
         }
 
+    # ---------- benchmark issues（P0 / P1 / P2 Bug 登记） ----------
+
+    @app.get("/v1/benchmarks/{benchmark_id}/issues")
+    def list_benchmark_issues(benchmark_id: str) -> dict[str, Any]:
+        return database.list_benchmark_issues(benchmark_id)
+
+    @app.post("/v1/benchmarks/{benchmark_id}/issues", status_code=201)
+    def create_benchmark_issue(
+        benchmark_id: str, payload: BenchmarkIssueCreate
+    ) -> dict[str, Any]:
+        record = database.get_benchmark(benchmark_id)  # 不存在 → 404
+        agent = payload.agent.strip()
+        model = payload.model.strip()
+        attempt_id = (payload.attempt_id or "").strip() or None
+        if attempt_id and (not agent or not model):
+            # 只传 attempt_id 时，从 observations 里反查归属 agent / model。
+            fallback_agent, fallback_model = _attempt_owner_index(record).get(
+                attempt_id, ("", "")
+            )
+            agent = agent or fallback_agent
+            model = model or fallback_model
+        return database.create_benchmark_issue(
+            benchmark_id,
+            severity=payload.severity,
+            title=payload.title,
+            detail=payload.detail,
+            attempt_id=attempt_id,
+            agent=agent,
+            model=model,
+            artifact_path=payload.artifact_path,
+        )
+
+    @app.patch("/v1/benchmarks/{benchmark_id}/issues/{issue_id}")
+    def update_benchmark_issue(
+        benchmark_id: str, issue_id: str, payload: BenchmarkIssueUpdate
+    ) -> dict[str, Any]:
+        return database.update_benchmark_issue(
+            benchmark_id,
+            issue_id,
+            severity=payload.severity,
+            title=payload.title,
+            detail=payload.detail,
+            status=payload.status,
+        )
+
+    @app.delete("/v1/benchmarks/{benchmark_id}/issues/{issue_id}")
+    def delete_benchmark_issue(benchmark_id: str, issue_id: str) -> dict[str, Any]:
+        return {
+            "deleted": database.delete_benchmark_issue(benchmark_id, issue_id)
+        }
+
     # ---------- attempt artifacts（只读薄代理） ----------
 
     @app.get("/v1/benchmarks/{benchmark_id}/artifacts")
@@ -2481,6 +2560,8 @@ __all__ = [
     "AssetCreate",
     "AttemptReviewUpsert",
     "BenchmarkCreate",
+    "BenchmarkIssueCreate",
+    "BenchmarkIssueUpdate",
     "BenchmarkProgressTracker",
     "PassportCreate",
     "RetestCreate",

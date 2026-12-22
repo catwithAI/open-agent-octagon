@@ -1047,15 +1047,38 @@ describe("稳定性矩阵与诊断", () => {
 });
 
 describe("改写与复测", () => {
-  it("编辑页展示目录树 / CodeMirror / 人工问题备注，保存快照并仅复测失败模型", async () => {
+  it("编辑页展示目录树 / CodeMirror / P0-P2 问题清单并支持勾选已处理与复测", async () => {
+    const sampleIssues = [
+      {
+        id: "iss_001",
+        benchmark_id: "bch_done",
+        attempt_id: "att_fl_3",
+        agent: "blade-agent",
+        model: "qwen/deepseek-v4.1-flash",
+        severity: "P0" as const,
+        title: "第 3 篇作文缺失 / 排版错乱",
+        detail: "输出文档漏写第 3 篇",
+        artifact_path: "story.md",
+        status: "open" as const,
+        created_at: "2026-12-21T09:40:00+00:00",
+        updated_at: "2026-12-21T09:40:00+00:00",
+      },
+    ];
     const calls = installFetch({
       "GET /v1/capabilities": { body: capabilities },
       "GET /v1/benchmarks/bch_done/diagnosis": {
         status: 404,
         body: { error: { code: "not_found", message: "诊断接口尚未实现" } },
       },
-      "GET /v1/benchmarks/bch_done/reviews": {
-        body: { benchmark_id: "bch_done", items: [flashReview] },
+      "GET /v1/benchmarks/bch_done/issues": {
+        body: {
+          benchmark_id: "bch_done",
+          counts: { P0: 1, P1: 0, P2: 0, total: 1, open: 1, resolved: 0 },
+          items: sampleIssues,
+        },
+      },
+      "PATCH /v1/benchmarks/bch_done/issues/iss_001": {
+        body: { ...sampleIssues[0], status: "resolved" },
       },
       "GET /v1/benchmarks/bch_done": { body: completedBenchmark },
       "GET /v1/benchmarks/bch_retest": {
@@ -1091,9 +1114,20 @@ describe("改写与复测", () => {
       (await screen.findAllByText("qwen/deepseek-v4.1-flash")).length,
     ).toBeGreaterThan(0);
 
-    const reviewNotes = await screen.findByTestId("editor-review-notes");
-    expect(reviewNotes).toHaveTextContent("第 3 篇作文缺失 / 排版错乱");
-    expect(reviewNotes).toHaveTextContent("⚠️ 有瑕疵");
+    const issuesList = await screen.findByTestId("editor-issues-list");
+    expect(issuesList).toHaveTextContent("第 3 篇作文缺失 / 排版错乱");
+    expect(issuesList).toHaveTextContent("P0");
+
+    fireEvent.click(within(issuesList).getByRole("button", { name: "✓ 标记已处理" }));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.method === "PATCH" &&
+            call.path === "/v1/benchmarks/bch_done/issues/iss_001",
+        ),
+      ).toBe(true),
+    );
 
     fireEvent.click(screen.getByRole("tab", { name: "Markdown 预览" }));
     expect(screen.getByTestId("markdown-preview")).toHaveTextContent("核心约束");
@@ -1173,16 +1207,20 @@ const artifactRoutes = {
   "GET /v1/files/fl_tmp.log": { body: "build done" },
 };
 
-describe("产物质量评定与人工抽检", () => {
-  it("只有 L1 执行门禁且未人工评定时，绝不显示虚假 100 / 100", async () => {
+describe("P0/P1/P2 问题登记与收敛视图", () => {
+  it("矩阵页不展示任何无意义质量评分/100分，展示 P0/P1/P2 问题统计", async () => {
     installFetch({
       "GET /v1/capabilities": { body: capabilities },
       "GET /v1/benchmarks/bch_l1/diagnosis": {
         status: 404,
         body: { error: { code: "not_found", message: "无诊断" } },
       },
-      "GET /v1/benchmarks/bch_l1/reviews": {
-        body: { benchmark_id: "bch_l1", items: [] },
+      "GET /v1/benchmarks/bch_l1/issues": {
+        body: {
+          benchmark_id: "bch_l1",
+          counts: { P0: 0, P1: 0, P2: 0, total: 0, open: 0, resolved: 0 },
+          items: [],
+        },
       },
       "GET /v1/benchmarks/bch_l1": { body: adhocL1Benchmark },
       "GET /v1/assets/ast_ppt": { body: assetDetail },
@@ -1191,46 +1229,51 @@ describe("产物质量评定与人工抽检", () => {
 
     renderAt("/benchmarks/bch_l1");
 
-    const kpi = await screen.findByTestId("quality-kpi");
-    expect(within(kpi).getByText("产物质量评定")).toBeInTheDocument();
-    expect(within(kpi).getByText("待评定")).toBeInTheDocument();
+    const kpi = await screen.findByTestId("issues-kpi");
+    expect(within(kpi).getByText("登记问题（P0 / P1 / P2）")).toBeInTheDocument();
+    expect(within(kpi).getByText("0 个问题")).toBeInTheDocument();
     expect(within(kpi).queryByText(/100/)).toBeNull();
-    expect(
-      within(kpi).getByText(/仅完成 L1 执行门禁校验；请在下方对照产物抽检评定/),
-    ).toBeInTheDocument();
-
-    await waitFor(() =>
-      expect(screen.getAllByTestId("quality-pending")).toHaveLength(3),
-    );
-    for (const cell of screen.getAllByTestId("quality-pending")) {
-      expect(cell).toHaveTextContent("待评定（仅 L1 跑通）");
-      expect(cell).not.toHaveTextContent("100");
-    }
     expect(screen.queryByText("100 / 100")).toBeNull();
-    expect(screen.queryByText("100.0")).toBeNull();
+    expect(screen.queryByText("平均质量得分")).toBeNull();
+    expect(screen.queryByText("good=100")).toBeNull();
   });
 
-  it("产物并排对比预览 Office 逐页与 Markdown，并提交人工评定即时更新评分", async () => {
+  it("产物并排对比预览 Office 逐页与 Markdown，并可连续登记多条 P0/P1 问题即时更新矩阵", async () => {
+    let seq = 0;
     const calls = installFetch({
       "GET /v1/capabilities": { body: capabilities },
       "GET /v1/benchmarks/bch_done/diagnosis": { body: serverDiagnosis },
-      "GET /v1/benchmarks/bch_done/reviews": {
-        body: { benchmark_id: "bch_done", items: [] },
+      "GET /v1/benchmarks/bch_done/issues": {
+        body: {
+          benchmark_id: "bch_done",
+          counts: { P0: 0, P1: 0, P2: 0, total: 0, open: 0, resolved: 0 },
+          items: [],
+        },
       },
-      "PUT /v1/benchmarks/bch_done/reviews/att_fl_3": (init?: RequestInit) => {
+      "POST /v1/benchmarks/bch_done/issues": (init?: RequestInit) => {
+        seq += 1;
         const body = JSON.parse(String(init?.body ?? "{}")) as {
-          rating: string;
-          note?: string;
+          severity: "P0" | "P1" | "P2";
+          title: string;
+          model?: string;
+          agent?: string;
+          attempt_id?: string | null;
+          artifact_path?: string | null;
         };
         return {
+          status: 201,
           body: {
+            id: `iss_new_${seq}`,
             benchmark_id: "bch_done",
-            attempt_id: "att_fl_3",
-            agent: "blade-agent",
-            model: "qwen/deepseek-v4.1-flash",
-            rating: body.rating,
-            score: null,
-            note: body.note ?? "",
+            attempt_id: body.attempt_id ?? "att_fl_3",
+            agent: body.agent ?? "blade-agent",
+            model: body.model ?? "qwen/deepseek-v4.1-flash",
+            severity: body.severity,
+            title: body.title,
+            detail: "",
+            artifact_path: body.artifact_path ?? null,
+            status: "open",
+            created_at: "2026-12-21T09:40:00+00:00",
             updated_at: "2026-12-21T09:40:00+00:00",
           },
         };
@@ -1244,7 +1287,7 @@ describe("产物质量评定与人工抽检", () => {
     renderAt("/benchmarks/bch_done");
 
     const section = await screen.findByTestId("artifact-compare");
-    expect(within(section).getByText("产物并排对比（人工抽检）")).toBeInTheDocument();
+    expect(within(section).getByText(/产物并排对比/)).toBeInTheDocument();
 
     const opusCard = await screen.findByTestId("artifact-card-claude-opus-4.6");
     expect(await within(opusCard).findByText("第 1 / 2 页")).toBeInTheDocument();
@@ -1260,50 +1303,62 @@ describe("产物质量评定与人工抽检", () => {
     const flashCard = screen.getByTestId("artifact-card-qwen/deepseek-v4.1-flash");
     expect(await within(flashCard).findByText("第 1 篇作文")).toBeInTheDocument();
 
-    fireEvent.click(
-      within(flashCard).getByRole("button", { name: "⚠️ 有瑕疵" }),
-    );
-    fireEvent.change(within(flashCard).getByLabelText(/问题备注/), {
-      target: { value: "第 3 篇作文缺失 / 排版错乱" },
+    // 连续登记 P0 与 P1 两条问题
+    fireEvent.click(within(flashCard).getByRole("button", { name: "P0 阻断" }));
+    const titleInput = within(flashCard).getByPlaceholderText(/描述发现的问题/);
+    fireEvent.change(titleInput, {
+      target: { value: "第 3 篇作文缺失" },
     });
-    fireEvent.click(
-      within(flashCard).getByRole("button", { name: "保存评定" }),
-    );
+    fireEvent.click(within(flashCard).getByRole("button", { name: "+ 登记问题" }));
 
     await waitFor(() =>
       expect(
         calls.some(
           (call) =>
-            call.method === "PUT" &&
-            call.path === "/v1/benchmarks/bch_done/reviews/att_fl_3",
+            call.method === "POST" &&
+            call.path === "/v1/benchmarks/bch_done/issues",
         ),
       ).toBe(true),
     );
-    const reviewCall = calls.find(
-      (call) =>
-        call.method === "PUT" &&
-        call.path === "/v1/benchmarks/bch_done/reviews/att_fl_3",
-    );
-    expect(reviewCall?.body).toMatchObject({
-      rating: "flawed",
-      note: "第 3 篇作文缺失 / 排版错乱",
-      model: "qwen/deepseek-v4.1-flash",
+
+    fireEvent.click(within(flashCard).getByRole("button", { name: "P1 主要" }));
+    fireEvent.change(titleInput, {
+      target: { value: "二级标题字号不统一" },
     });
+    fireEvent.click(within(flashCard).getByRole("button", { name: "+ 登记问题" }));
 
     await waitFor(() => {
-      const kpi = screen.getByTestId("quality-kpi");
-      expect(within(kpi).getByText("60.0")).toBeInTheDocument();
-      expect(within(kpi).getByText(/人工抽检 · 已评 1\/9/)).toBeInTheDocument();
+      const kpi = screen.getByTestId("issues-kpi");
+      expect(within(kpi).getByText("2 个问题")).toBeInTheDocument();
+      expect(within(kpi).getByTestId("issue-count-P0")).toHaveTextContent("P0×1");
+      expect(within(kpi).getByTestId("issue-count-P1")).toHaveTextContent("P1×1");
     });
-    expect(screen.getAllByText("⚠️ 有瑕疵").length).toBeGreaterThan(0);
   });
 
-  it("矩阵页一键展开对照编辑分屏，并把问题插入 SKILL.md 保存新快照", async () => {
+  it("矩阵页一键展开对照编辑分屏，并把已登记问题插入 SKILL.md 保存新快照", async () => {
+    const existingIssue = {
+      id: "iss_split_1",
+      benchmark_id: "bch_done",
+      attempt_id: "att_fl_3",
+      agent: "blade-agent",
+      model: "qwen/deepseek-v4.1-flash",
+      severity: "P0" as const,
+      title: "第 3 篇作文缺失 / 排版错乱",
+      detail: "",
+      artifact_path: "story.md",
+      status: "open" as const,
+      created_at: "2026-12-21T09:40:00+00:00",
+      updated_at: "2026-12-21T09:40:00+00:00",
+    };
     const calls = installFetch({
       "GET /v1/capabilities": { body: capabilities },
       "GET /v1/benchmarks/bch_done/diagnosis": { body: serverDiagnosis },
-      "GET /v1/benchmarks/bch_done/reviews": {
-        body: { benchmark_id: "bch_done", items: [flashReview] },
+      "GET /v1/benchmarks/bch_done/issues": {
+        body: {
+          benchmark_id: "bch_done",
+          counts: { P0: 1, P1: 0, P2: 0, total: 1, open: 1, resolved: 0 },
+          items: [existingIssue],
+        },
       },
       ...artifactRoutes,
       "GET /v1/benchmarks/bch_done": { body: completedBenchmark },
@@ -1371,10 +1426,8 @@ describe("产物质量评定与人工抽检", () => {
     const savedSkill = snapshotBody.content.files.find(
       (file) => file.path === "SKILL.md",
     );
-    expect(savedSkill?.content).toContain("本次验收条款（来自人工抽检）");
     expect(savedSkill?.content).toContain("第 3 篇作文缺失 / 排版错乱");
     expect(snapshotBody.parent_snapshot_hash).toBe(HASH2);
-    expect(snapshotBody.note).toContain("人工抽检问题");
   });
 });
 
