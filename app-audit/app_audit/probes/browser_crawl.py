@@ -216,9 +216,13 @@ def run_browser_crawl_probe(
                 if msg.type != "error":
                     return
                 txt = msg.text or ""
-                if "favicon.ico" in txt:
+                loc_url = ""
+                try:
+                    loc_url = (msg.location or {}).get("url", "") or ""
+                except Exception:
+                    pass
+                if "favicon.ico" in txt or "favicon.ico" in loc_url:
                     return
-                # Ignore Chrome's generic "Failed to load resource: ... 404" when it only came from /favicon.ico
                 if "status of 404" in txt and favicon_404_urls and not any(e["status"] == 404 for e in http_errors):
                     return
                 console_errors.append(
@@ -266,6 +270,9 @@ def run_browser_crawl_probe(
                 screenshot=landing_shot,
             )
             current_trail = [landing_step]
+            for ce in console_errors:
+                if not ce.get("trail"):
+                    ce["trail"] = [landing_step]
 
             landing_text = (page.inner_text("body") or "").strip()
             if len(landing_text) < 5:
