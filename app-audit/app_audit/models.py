@@ -150,6 +150,8 @@ class DimensionScore(BaseModel):
     score: int
     deductions: int
     finding_count: int
+    coverage: Literal["full", "partial", "not_tested"] = "full"
+    coverage_note: str = ""
 
 
 class ProbeSummary(BaseModel):

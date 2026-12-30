@@ -517,3 +517,59 @@ def test_resolver_raw_list_ports_and_shared_password_extraction(tmp_path: Path) 
     assert result.target.source_dir is None
     # Unauthenticated mode sends no Authorization header.
     assert result.target.gateway_cookie == ""
+
+
+def test_resolver_recurses_ba_is_dir_project_subdirectory_and_infers_title(tmp_path: Path) -> None:
+    """Real BA /ls returns flat ListEntry arrays with is_dir=True and places apps in project-xxx/."""
+    ls_tree = {
+        "/api/sessions/sess-1/ls": [
+            {"name": "project-0c882517e6d2", "path": "project-0c882517e6d2", "is_dir": True},
+        ],
+        "/api/sessions/sess-1/ls/project-0c882517e6d2": [
+            {"name": "index.html", "path": "project-0c882517e6d2/index.html", "is_dir": False},
+            {"name": "generated", "path": "project-0c882517e6d2/generated", "is_dir": True},
+            {"name": "src", "path": "project-0c882517e6d2/src", "is_dir": True},
+            {"name": "node_modules", "path": "project-0c882517e6d2/node_modules", "is_dir": True},
+        ],
+        "/api/sessions/sess-1/ls/project-0c882517e6d2/generated": [
+            {"name": "client.ts", "path": "project-0c882517e6d2/generated/client.ts", "is_dir": False},
+        ],
+        "/api/sessions/sess-1/ls/project-0c882517e6d2/src": [
+            {"name": "App.tsx", "path": "project-0c882517e6d2/src/App.tsx", "is_dir": False},
+        ],
+    }
+    files = {
+        "/api/sessions/sess-1/files/project-0c882517e6d2/index.html": b"<html><head><title>\xe6\xb4\x97\xe8\xbd\xa6\xe8\xa1\x8c\xe6\xa0\xb8\xe9\x94\x80\xe5\x8f\xb0</title></head></html>",
+        "/api/sessions/sess-1/files/project-0c882517e6d2/generated/client.ts": b"export const actions = {};",
+        "/api/sessions/sess-1/files/project-0c882517e6d2/src/App.tsx": b"pb.send('/api/actions/freezeCard');",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/sessions/sess-1":
+            return httpx.Response(200, json={"model": "local/Qwen4-35B-A3B-FP8", "mode": "app-dev"})
+        if path == "/api/sessions/sess-1/ports":
+            return httpx.Response(200, json={"ports": [{"port": 21000, "preview_url": "https://21000-test.alpha.bladeai.site", "listening": True}]})
+        if path == "/api/sessions/sess-1/messages":
+            return httpx.Response(200, json={"messages": [{"role": "user", "content": "洗车行次卡"}]})
+        if path in ls_tree:
+            return httpx.Response(200, json=ls_tree[path])
+        if path in files:
+            return httpx.Response(200, content=files[path])
+        return httpx.Response(404, json={"detail": "not found"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = resolve_blade_agent_chat(
+        "https://agent-zt.alpha.bladeai.com.cn/p/3/chat/sess-1",
+        "blade_token=tok123",
+        client=client,
+        snapshots_root=tmp_path / "snapshots",
+    )
+    assert result.snapshot_file_count == 3
+    snap_dir = tmp_path / "snapshots" / "sess-1"
+    # Project prefix is stripped so static_source finds generated/client.ts and src/ directly.
+    assert (snap_dir / "generated" / "client.ts").is_file()
+    assert (snap_dir / "src" / "App.tsx").is_file()
+    assert (snap_dir / "index.html").is_file()
+    # Generic session fallback name is upgraded from index.html <title>.
+    assert result.target.name == "洗车行核销台"

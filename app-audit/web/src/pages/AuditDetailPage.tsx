@@ -405,11 +405,30 @@ export default function AuditDetailPage() {
             const pct =
               dim.max_score > 0 ? Math.round((dim.score / dim.max_score) * 100) : 0;
             const color =
-              pct >= 80 ? "var(--green)" : pct >= 50 ? "var(--amber)" : "var(--red)";
+              dim.coverage === "not_tested"
+                ? "var(--border-strong)"
+                : pct >= 80
+                  ? "var(--green)"
+                  : pct >= 50
+                    ? "var(--amber)"
+                    : "var(--red)";
+            const covBadge =
+              dim.coverage === "partial" ? (
+                <span className="tag amber" style={{ fontSize: 10.5, padding: "1px 6px", marginLeft: 6 }}>
+                  仅只读巡检
+                </span>
+              ) : dim.coverage === "not_tested" ? (
+                <span className="tag" style={{ fontSize: 10.5, padding: "1px 6px", marginLeft: 6 }}>
+                  未覆盖
+                </span>
+              ) : null;
             return (
               <div className="bar-item" key={dim.key}>
                 <div className="bar-head">
-                  <span>{dim.label}</span>
+                  <span>
+                    {dim.label}
+                    {covBadge}
+                  </span>
                   <span>
                     <b>{dim.score}</b> / {dim.max_score}（扣 {dim.deductions}，
                     {dim.finding_count} 项）
@@ -421,6 +440,11 @@ export default function AuditDetailPage() {
                     style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: color }}
                   />
                 </div>
+                {dim.coverage_note ? (
+                  <div className="card-sub" style={{ marginTop: 3, fontSize: 11.5 }}>
+                    {dim.coverage_note}
+                  </div>
+                ) : null}
               </div>
             );
           })}

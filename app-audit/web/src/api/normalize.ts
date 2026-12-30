@@ -695,6 +695,11 @@ function normalizeDimension(raw: Dict, index: number): DimensionScore {
   const max_score = pickNum(raw, ["max_score", "max", "maxScore"]) ?? fallback?.[2] ?? 0;
   const deductions = pickNum(raw, ["deductions", "ded", "deduction"]) ?? 0;
   const score = pickNum(raw, ["score", "value"]) ?? Math.max(0, max_score - deductions);
+  const rawCov = pickText(raw, ["coverage"]).toLowerCase();
+  const coverage: DimensionScore["coverage"] =
+    rawCov === "partial" || rawCov === "not_tested" || rawCov === "full"
+      ? rawCov
+      : undefined;
   return {
     key,
     label: pickText(raw, ["label", "name", "title"]) || fallback?.[1] || key,
@@ -702,6 +707,10 @@ function normalizeDimension(raw: Dict, index: number): DimensionScore {
     score,
     deductions: pickNum(raw, ["deductions", "ded", "deduction"]) ?? Math.max(0, max_score - score),
     finding_count: pickNum(raw, ["finding_count", "count", "findings"]) ?? 0,
+    ...(coverage ? { coverage } : {}),
+    ...(pickText(raw, ["coverage_note", "coverageNote"])
+      ? { coverage_note: pickText(raw, ["coverage_note", "coverageNote"]) }
+      : {}),
   };
 }
 

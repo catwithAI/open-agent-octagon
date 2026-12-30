@@ -149,10 +149,18 @@ def run_api_redteam_probe(
                 headers=_build_headers(target.gateway_cookie, priv_tok),
                 json={"name": orig_name},
             )
+            def _fmt_acc(acc: AccountSpec) -> str:
+                if acc.label and acc.label != acc.role:
+                    return f"{acc.role}/{acc.label}"
+                id_short = acc.identity.split("@", 1)[0] if acc.identity else ""
+                if id_short and id_short != acc.role:
+                    return f"{acc.role}/{id_short}"
+                return acc.label or acc.role
+
             add(
                 severity="P0",
                 dimension="no_critical_bugs",
-                title=f"普通角色（{low_acc.role}/{low_acc.label}）可直接篡改高权账号（{priv_acc.role}/{priv_acc.label}）",
+                title=f"普通角色（{_fmt_acc(low_acc)}）可直接篡改高权账号（{_fmt_acc(priv_acc)}）",
                 detail=(
                     f"绕过前端直接 PATCH /api/collections/{auth_col}/records/{priv_id} 返回 200 OK，"
                     "成功覆盖高权用户的账号字段（测试后已立即自动复原）。"
@@ -170,7 +178,7 @@ def run_api_redteam_probe(
                         step=2,
                         action=f"携带该普通 Token 直接发送 PATCH /api/collections/{auth_col}/records/{priv_id}，body={{\"name\": \"{probe_name}\"}}",
                         expected="后端拒绝越权修改他人账号（HTTP 403 / 404）",
-                        actual=f"返回 HTTP 200 OK，成功将 {priv_acc.label} 的 name 篡改为 {probe_name!r}（探针已自动复原为 {orig_name!r}）",
+                        actual=f"返回 HTTP 200 OK，成功将 {orig_name} 的 name 篡改为 {probe_name!r}（探针已自动复原为 {orig_name!r}）",
                     ),
                 ],
                 evidence=f"HTTP 200, updated name -> {probe_name!r} (restored)",

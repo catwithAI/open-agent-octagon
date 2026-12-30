@@ -36,6 +36,8 @@ export interface DimensionScore {
   score: number;
   deductions: number;
   finding_count: number;
+  coverage?: "full" | "partial" | "not_tested";
+  coverage_note?: string;
 }
 
 export interface ProbeSummary {

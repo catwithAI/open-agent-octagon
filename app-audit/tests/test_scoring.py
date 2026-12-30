@@ -94,3 +94,38 @@ def test_probe_error_yields_grade_err_and_infra_error_verdict() -> None:
     assert report.total_score == 0
     verdict = report_to_verdict(report)
     assert verdict.decision == "infra_error"
+
+
+def test_dimension_coverage_distinguishes_layer1_only_from_full_audit() -> None:
+    layer1_report = evaluate_findings(
+        audit_id="t-cov-1",
+        target_name="Wash",
+        base_url="http://localhost:5173",
+        findings=[],
+        probes=[
+            ProbeSummary(name="browser_crawl", status="ok", detail="ok"),
+            ProbeSummary(name="api_redteam", status="ok", detail="ok"),
+            ProbeSummary(name="static_source", status="skipped", detail="no source"),
+        ],
+    )
+    by_key = {d.key: d for d in layer1_report.dimensions}
+    assert by_key["core_flow"].coverage == "partial"
+    assert "写入" in by_key["core_flow"].coverage_note
+    assert by_key["zero_basic_errors"].coverage == "partial"
+    assert by_key["no_critical_bugs"].coverage == "full"
+    assert by_key["zero_invented_friction"].coverage == "not_tested"
+    assert by_key["no_overbuilding"].coverage == "not_tested"
+
+    full_report = evaluate_findings(
+        audit_id="t-cov-2",
+        target_name="Wash",
+        base_url="http://localhost:5173",
+        findings=[],
+        probes=[
+            ProbeSummary(name="browser_crawl", status="ok", detail="ok"),
+            ProbeSummary(name="api_redteam", status="ok", detail="ok"),
+            ProbeSummary(name="static_source", status="ok", detail="ok"),
+            ProbeSummary(name="manual_or_scenario", status="ok", detail="ok"),
+        ],
+    )
+    assert all(d.coverage == "full" for d in full_report.dimensions)

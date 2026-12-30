@@ -852,65 +852,168 @@ def _extract_urls_from_text(text: str) -> list[str]:
     return urls
 
 
-def _collect_ls_paths(data: Any) -> list[str]:
-    paths: list[str] = []
+_SKIPPED_DIRS = {
+    "node_modules",
+    "dist",
+    ".git",
+    ".next",
+    "build",
+    "coverage",
+    "pb_data",
+    ".blade",
+    ".venv",
+    "__pycache__",
+    ".cache",
+}
+_SOURCE_DIRS = {"src", "generated", "blueprint"}
+
+
+def _parse_ls_response(
+    data: Any, prefix: str = ""
+) -> tuple[list[str], list[str], dict[str, int]]:
+    """Parse a BA /ls response into (file_paths, dir_paths, sizes).
+
+    Handles both real BA flat ``ListEntry`` arrays (``{name, path, is_dir}``)
+    and nested tree fixtures (``{path, type, children}``).
+    """
+    files: list[str] = []
+    dirs: list[str] = []
     sizes: dict[str, int] = {}
 
-    def walk(obj: Any, prefix: str = "") -> None:
+    def _join(base: str, raw: str) -> str:
+        raw_clean = raw.replace("\\", "/").lstrip("./").lstrip("/")
+        if not raw_clean:
+            return ""
+        base_clean = base.replace("\\", "/").strip("/")
+        if not base_clean:
+            return raw_clean
+        if raw_clean == base_clean or raw_clean.startswith(base_clean + "/"):
+            return raw_clean
+        return f"{base_clean}/{raw_clean}"
+
+    def walk(obj: Any, cur_prefix: str = "") -> None:
         if isinstance(obj, str):
-            p = obj.strip()
-            if p:
-                full = p if (not prefix or p.startswith(prefix)) else f"{prefix.rstrip('/')}/{p}"
-                paths.append(full)
+            full = _join(cur_prefix, obj.strip())
+            if full:
+                files.append(full)
             return
         if isinstance(obj, list):
             for item in obj:
-                walk(item, prefix)
+                walk(item, cur_prefix)
             return
         if not isinstance(obj, dict):
             return
-        # Container object without its own path/name.
         if not any(k in obj for k in ("path", "name")):
             for key in ("files", "entries", "items", "children", "tree", "paths", "data", "result"):
                 if key in obj:
-                    walk(obj[key], prefix)
+                    walk(obj[key], cur_prefix)
             return
-        raw_path = obj.get("path") or obj.get("name") or ""
-        raw_path = str(raw_path).strip()
-        if prefix and raw_path and not raw_path.startswith(prefix.rstrip("/") + "/"):
-            full = f"{prefix.rstrip('/')}/{raw_path.lstrip('/')}"
-        else:
-            full = raw_path.lstrip("/")
+        raw_path = str(obj.get("path") or obj.get("name") or "").strip()
+        full = _join(cur_prefix, raw_path)
         children = obj.get("children") or obj.get("files") or obj.get("entries")
         entry_type = str(obj.get("type") or "").lower()
-        if children and (entry_type in ("dir", "directory", "folder", "") or isinstance(children, (list, dict))):
-            if full:
-                walk(children, full)
-            else:
-                walk(children, prefix)
+        is_dir = bool(obj.get("is_dir") or obj.get("isDirectory")) or entry_type in (
+            "dir",
+            "directory",
+            "folder",
+        )
+        if children and (is_dir or entry_type == "" or isinstance(children, (list, dict))):
+            walk(children, full or cur_prefix)
             return
-        if entry_type in ("dir", "directory", "folder"):
+        if is_dir:
+            if full:
+                dirs.append(full)
             return
         if full:
-            path = full.lstrip("/")
-            paths.append(path)
+            files.append(full)
             size_val = obj.get("size")
             if isinstance(size_val, (int, float)):
-                sizes[path] = int(size_val)
+                sizes[full] = int(size_val)
 
-    walk(data)
-    # Deduplicate while preserving order.
-    seen: set[str] = set()
-    deduped: list[str] = []
-    for p in paths:
-        norm = p.replace("\\", "/").lstrip("./").lstrip("/")
-        if not norm or norm in seen:
-            continue
-        seen.add(norm)
-        deduped.append(norm)
-    # Store sizes on a private attribute-ish global not needed; returned via closure below.
+    walk(data, prefix)
+
+    def _dedupe(items: list[str]) -> list[str]:
+        seen: set[str] = set()
+        out: list[str] = []
+        for p in items:
+            norm = p.replace("\\", "/").lstrip("./").lstrip("/").rstrip("/")
+            if not norm or norm in seen:
+                continue
+            seen.add(norm)
+            out.append(norm)
+        return out
+
+    return _dedupe(files), _dedupe(dirs), sizes
+
+
+def _collect_ls_paths(data: Any) -> list[str]:
+    files, _dirs, sizes = _parse_ls_response(data)
     _collect_ls_paths.last_sizes = sizes  # type: ignore[attr-defined]
-    return deduped
+    return files
+
+
+def _should_descend_dir(dir_path: str) -> bool:
+    parts = PurePosixPath(dir_path).parts
+    if not parts or any(part in {"", ".", ".."} for part in parts):
+        return False
+    if any(part in _SKIPPED_DIRS or part.startswith(".") for part in parts):
+        return False
+    if len(parts) > 5:
+        return False
+    # Always descend into depth-1 project folders (e.g. project-0c882517e6d2, web, app)
+    # and anywhere inside src/generated/blueprint.
+    if len(parts) == 1:
+        return True
+    if parts[0] in _SOURCE_DIRS:
+        return True
+    if len(parts) >= 2 and parts[1] in _SOURCE_DIRS:
+        return True
+    return False
+
+
+def _discover_ls_files(
+    http: httpx.Client,
+    origin: str,
+    session_id: str,
+    headers: dict[str, str],
+) -> tuple[bool, int, list[str], dict[str, int]]:
+    """List workspace files via BA /ls, recursively descending into project & source dirs."""
+    root_resp = http.get(f"{origin}/api/sessions/{session_id}/ls", headers=headers)
+    if root_resp.status_code != 200:
+        return False, root_resp.status_code, [], {}
+
+    files, dirs, sizes = _parse_ls_response(root_resp.json())
+    all_files: list[str] = list(files)
+    all_sizes: dict[str, int] = dict(sizes)
+    seen_files: set[str] = set(all_files)
+    queue: list[str] = [d for d in dirs if _should_descend_dir(d)]
+    visited_dirs: set[str] = set(queue)
+    ls_calls = 1
+
+    while queue and ls_calls < 40 and len(all_files) < 200:
+        cur_dir = queue.pop(0)
+        ls_calls += 1
+        try:
+            sub_resp = http.get(
+                f"{origin}/api/sessions/{session_id}/ls/{quote(cur_dir, safe='/')}",
+                headers=headers,
+            )
+            if sub_resp.status_code != 200:
+                continue
+            sub_files, sub_dirs, sub_sizes = _parse_ls_response(sub_resp.json(), prefix=cur_dir)
+        except Exception:  # noqa: BLE001
+            continue
+        all_sizes.update(sub_sizes)
+        for fp in sub_files:
+            if fp not in seen_files:
+                seen_files.add(fp)
+                all_files.append(fp)
+        for sd in sub_dirs:
+            if sd not in visited_dirs and _should_descend_dir(sd):
+                visited_dirs.add(sd)
+                queue.append(sd)
+
+    return True, 200, all_files, all_sizes
 
 
 def _snapshot_candidate(path: str) -> bool:
@@ -918,23 +1021,55 @@ def _snapshot_candidate(path: str) -> bool:
     parts = p.parts
     if not parts or any(part in {"", ".", ".."} for part in parts):
         return False
-    skipped = {"node_modules", "dist", ".git", ".next", "build", "coverage"}
-    if any(part in skipped for part in parts):
+    if any(part in _SKIPPED_DIRS for part in parts):
         return False
-    if len(parts) == 1:
-        name = parts[0]
-        lower = name.lower()
-        if name in {"index.html", "package.json"}:
-            return True
-        if lower == "readme.md":
-            return True
-        if lower.startswith("seed"):
-            return True
-        return False
-    first = parts[0]
-    if first in {"src", "generated", "blueprint"}:
+
+    def _matches_project_rel(rel_parts: tuple[str, ...]) -> bool:
+        if not rel_parts:
+            return False
+        if len(rel_parts) == 1:
+            name = rel_parts[0]
+            lower = name.lower()
+            return (
+                name in {"index.html", "package.json"}
+                or lower == "readme.md"
+                or lower.startswith("seed")
+            )
+        return rel_parts[0] in _SOURCE_DIRS
+
+    # Match either workspace root OR inside a single leading project subdirectory (e.g. project-xxx/src/...).
+    if _matches_project_rel(parts):
+        return True
+    if len(parts) >= 2 and not parts[0].startswith(".") and _matches_project_rel(parts[1:]):
         return True
     return False
+
+
+def _strip_single_project_prefix(paths: list[str]) -> str:
+    """If all candidate source files live inside one project folder (e.g. project-abc/), return that prefix."""
+    prefixes: set[str] = set()
+    for path in paths:
+        parts = PurePosixPath(path).parts
+        if len(parts) >= 2 and parts[0] not in _SOURCE_DIRS:
+            prefixes.add(parts[0])
+        else:
+            return ""
+    return next(iter(prefixes)) if len(prefixes) == 1 else ""
+
+
+_HTML_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_GENERIC_TITLES = {"vite + react", "vite + react + ts", "vite app", "react app", "document", "app"}
+
+
+def _infer_name_from_snapshot(downloaded_texts: dict[str, str]) -> str:
+    for rel, text in downloaded_texts.items():
+        if PurePosixPath(rel).name.lower() == "index.html":
+            m = _HTML_TITLE_RE.search(text)
+            if m:
+                title = re.sub(r"\s+", " ", m.group(1)).strip()
+                if title and title.lower() not in _GENERIC_TITLES and len(title) <= 60:
+                    return title
+    return ""
 
 
 def _looks_binary(content: bytes) -> bool:
@@ -1354,29 +1489,37 @@ def resolve_blade_agent_chat(
             else:
                 warnings.append("未发现可用预览 URL")
 
-        # 4. Source snapshot (/ls + /files/{path})
+        # 4. Source snapshot (/ls recursive + /files/{path})
         try:
-            resp = http.get(f"{origin}/api/sessions/{session_id}/ls", headers=headers)
-            if resp.status_code == 200:
-                all_paths = _collect_ls_paths(resp.json())
-                sizes: dict[str, int] = getattr(_collect_ls_paths, "last_sizes", {}) or {}
+            ls_ok, ls_status, all_paths, sizes = _discover_ls_files(
+                http, origin, session_id, headers
+            )
+            if ls_ok:
                 candidates = [p for p in all_paths if _snapshot_candidate(p)]
+                project_prefix = _strip_single_project_prefix(candidates)
+
+                def _rel_path(path: str) -> str:
+                    if project_prefix and path.startswith(project_prefix + "/"):
+                        return path[len(project_prefix) + 1 :]
+                    return path
+
                 # Prioritize files most useful for static_source and account fallback.
                 def priority(path: str) -> tuple[int, str]:
-                    lower = path.lower()
-                    if path == "index.html":
-                        return (0, path)
-                    if path == "generated/client.ts":
-                        return (1, path)
-                    if path == "package.json":
-                        return (2, path)
-                    if lower == "readme.md" or PurePosixPath(path).name.lower().startswith("seed"):
-                        return (3, path)
+                    rel = _rel_path(path)
+                    lower = rel.lower()
+                    if rel == "index.html":
+                        return (0, rel)
+                    if rel == "generated/client.ts":
+                        return (1, rel)
+                    if rel == "package.json":
+                        return (2, rel)
+                    if lower == "readme.md" or PurePosixPath(rel).name.lower().startswith("seed"):
+                        return (3, rel)
                     if lower.startswith("src/"):
-                        return (4, path)
+                        return (4, rel)
                     if lower.startswith("generated/"):
-                        return (5, path)
-                    return (6, path)
+                        return (5, rel)
+                    return (6, rel)
 
                 candidates.sort(key=priority)
                 if snapshot_dir.exists():
@@ -1406,7 +1549,8 @@ def resolve_blade_agent_chat(
                         text_content = content.decode("utf-8")
                     except UnicodeDecodeError:
                         continue
-                    dest = snapshot_dir / path
+                    rel_dest = _rel_path(path)
+                    dest = snapshot_dir / rel_dest
                     # Guard against path traversal from a malicious /ls response.
                     try:
                         dest.resolve().relative_to(snapshot_dir.resolve())
@@ -1414,9 +1558,10 @@ def resolve_blade_agent_chat(
                         continue
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_text(text_content, encoding="utf-8")
-                    downloaded_texts[path] = text_content
+                    downloaded_texts[rel_dest] = text_content
                     snapshot_count += 1
-                detail = f"下载 {snapshot_count} 个源码/蓝图文本文件到 {snapshot_dir}"
+                prefix_note = f"（已自动识别子项目目录 {project_prefix}/）" if project_prefix else ""
+                detail = f"下载 {snapshot_count} 个源码/蓝图文本文件到 {snapshot_dir}{prefix_note}"
                 if failed_downloads:
                     detail += f"（{failed_downloads} 个文件拉取失败）"
                     warnings.append(f"源码快照有 {failed_downloads} 个文件拉取失败")
@@ -1424,13 +1569,19 @@ def resolve_blade_agent_chat(
                     warnings.append("源码快照为空，Layer 1c 静态扫描将跳过")
                 add_step("snapshot", "ok" if snapshot_count else "skipped", detail)
             else:
-                detail = f"GET /api/sessions/{session_id}/ls 返回 HTTP {resp.status_code}"
+                detail = f"GET /api/sessions/{session_id}/ls 返回 HTTP {ls_status}"
                 warnings.append(detail)
                 add_step("snapshot", "error", detail)
         except Exception as exc:  # noqa: BLE001
             detail = f"拉取源码快照失败：{exc}"
             warnings.append(detail)
             add_step("snapshot", "error", detail)
+
+        # Improve generic fallback name (e.g. "Blade Agent 2026-1229-09") using index.html <title>.
+        if name.startswith("Blade Agent ") or name == session_id:
+            inferred_name = _infer_name_from_snapshot(downloaded_texts)
+            if inferred_name:
+                name = inferred_name
 
         # Fallback account extraction from Login / seed / README files.
         if len(accounts) < 2:

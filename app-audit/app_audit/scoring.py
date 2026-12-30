@@ -32,7 +32,53 @@ DEFAULT_DEDUCTION: dict[str, int] = {
 }
 
 
-def compute_dimensions(findings: list[Finding]) -> tuple[list[DimensionScore], int]:
+def _dimension_coverage(
+    key: DimensionKey,
+    probes: list[ProbeSummary] | None,
+) -> tuple[str, str]:
+    """Classify how thoroughly a dimension was actually exercised by executed probes."""
+    if not probes:
+        return ("full", "")
+    ok_names = {p.name for p in probes if p.status == "ok"}
+    has_manual = "manual_or_scenario" in ok_names
+    has_browser = "browser_crawl" in ok_names
+    has_redteam = "api_redteam" in ok_names
+    has_static = "static_source" in ok_names
+
+    if key == "core_flow":
+        if has_manual:
+            return ("full", "")
+        if has_browser:
+            return ("partial", "仅覆盖登录、刷新与页面加载，未执行业务写入与对账闭环")
+        return ("not_tested", "未执行浏览器或业务闭环验证")
+
+    if key == "zero_basic_errors":
+        if has_browser and has_static:
+            return ("full", "")
+        if has_browser or has_static:
+            missing = "源码静态扫描" if not has_static else "浏览器爬点"
+            return ("partial", f"已覆盖部分检测，缺少{missing}")
+        return ("not_tested", "未执行浏览器与静态扫描")
+
+    if key == "no_critical_bugs":
+        if has_redteam:
+            return ("full", "")
+        if has_browser or has_static:
+            return ("partial", "未执行跨角色 API 越权红队探针")
+        return ("not_tested", "未执行安全红队或静态扫描")
+
+    if key in ("zero_invented_friction", "no_overbuilding"):
+        if has_manual:
+            return ("full", "")
+        return ("not_tested", "仅 Layer 1 自动巡检，未做需求减法与卡点审查")
+
+    return ("full", "")
+
+
+def compute_dimensions(
+    findings: list[Finding],
+    probes: list[ProbeSummary] | None = None,
+) -> tuple[list[DimensionScore], int]:
     """Compute per-dimension remaining score (floored at 0) and total score (0..100)."""
     deductions_by_dim: dict[DimensionKey, int] = {k: 0 for k in DIMENSION_META}
     counts_by_dim: dict[DimensionKey, int] = {k: 0 for k in DIMENSION_META}
@@ -47,6 +93,7 @@ def compute_dimensions(findings: list[Finding]) -> tuple[list[DimensionScore], i
         ded = deductions_by_dim[key]
         score = max(0, max_score - ded)
         total += score
+        cov, cov_note = _dimension_coverage(key, probes)
         dims.append(
             DimensionScore(
                 key=key,
@@ -55,6 +102,8 @@ def compute_dimensions(findings: list[Finding]) -> tuple[list[DimensionScore], i
                 score=score,
                 deductions=ded,
                 finding_count=counts_by_dim[key],
+                coverage=cov,  # type: ignore[arg-type]
+                coverage_note=cov_note,
             )
         )
     return dims, total
@@ -121,7 +170,7 @@ def evaluate_findings(
     token_usage: TokenUsage | None = None,
 ) -> AuditReport:
     """Build a complete AuditReport from collected findings."""
-    dims, total_score = compute_dimensions(findings)
+    dims, total_score = compute_dimensions(findings, probes=probes)
     grade, grade_reason = determine_grade(findings, total_score, probes=probes)
     if grade == "ERR":
         total_score = 0

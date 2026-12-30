@@ -49,7 +49,33 @@ DESTRUCTIVE_WORDS = (
     "登录",
 )
 
-SAFE_OPEN_WORDS = ("查看", "详情", "的卡", "办卡", "新增", "新建", "编辑")
+SAFE_OPEN_WORDS = (
+    "查看",
+    "详情",
+    "的卡",
+    "办卡",
+    "充值",
+    "新增",
+    "新建",
+    "编辑",
+    "明细",
+    "记录",
+    "历史",
+    "日志",
+    "设置",
+    "展开",
+)
+
+
+def _dismiss_preview_banner(page) -> None:
+    """Dismiss Blade Agent preview environment floating notice if present."""
+    try:
+        btn = page.locator("button:has-text('我知道了')").first
+        if btn.count() > 0 and btn.is_visible():
+            btn.click()
+            page.wait_for_timeout(200)
+    except Exception:
+        pass
 
 
 def _parse_cookies(cookie_header: str, base_url: str) -> list[dict]:
@@ -257,6 +283,7 @@ def run_browser_crawl_probe(
                     detail=f"入口地址返回 HTTP {landing_resp.status}，被测应用未就绪或已休眠",
                 )
             page.wait_for_timeout(600)
+            _dismiss_preview_banner(page)
             landing_shot = str(screens_dir / "00-landing.png")
             page.screenshot(path=landing_shot)
             screenshots.append(landing_shot)
@@ -366,6 +393,7 @@ def run_browser_crawl_probe(
                     _try_logout(page)
 
                 login_ok = _login_as(page, acc)
+                _dismiss_preview_banner(page)
                 login_shot = str(screens_dir / f"{acc_i:02d}-{acc.role}-after-login.png")
                 page.screenshot(path=login_shot)
                 screenshots.append(login_shot)
@@ -484,37 +512,50 @@ def run_browser_crawl_probe(
 
                     inspect_current_screen(current_context_label, shot, nav_trail)
 
-                    # Click up to 3 safe detail/modal triggers on this page
-                    triggers = page.locator("main button, table button")
+                    # Click up to 4 distinct safe detail/modal triggers on this page (both buttons and inline table links)
+                    triggers = page.locator(
+                        "main button, main a, table button, table a, [role='button']"
+                    )
                     clicked_triggers = 0
-                    for ti in range(min(triggers.count(), 25)):
-                        if clicked_triggers >= 3:
+                    seen_trigger_texts: set[str] = set()
+                    for ti in range(min(triggers.count(), 40)):
+                        if clicked_triggers >= 4:
                             break
                         tb = triggers.nth(ti)
                         try:
                             if not tb.is_visible():
                                 continue
-                            ttxt = (tb.inner_text() or "").strip()
+                            # Skip sidebar/nav items already crawled above
+                            in_nav = tb.evaluate("el => Boolean(el.closest('aside, nav'))")
+                            if in_nav:
+                                continue
+                            href = tb.get_attribute("href") or ""
+                            if href.startswith("http://") or href.startswith("https://"):
+                                continue
+                            ttxt = (tb.inner_text() or "").strip().replace("\n", " ")
                         except Exception:
                             continue
-                        if not ttxt or any(dw in ttxt for dw in DESTRUCTIVE_WORDS):
+                        if not ttxt or ttxt in seen_trigger_texts:
+                            continue
+                        if any(dw in ttxt for dw in DESTRUCTIVE_WORDS):
                             continue
                         if not any(sw in ttxt for sw in SAFE_OPEN_WORDS):
                             continue
+                        seen_trigger_texts.add(ttxt)
                         clicked_triggers += 1
                         prev_ctx = current_context_label
                         current_context_label = f"{prev_ctx} -> 点击[{ttxt}]"
                         before_errs = len(http_errors)
                         try:
                             tb.click()
-                            page.wait_for_timeout(700)
+                            page.wait_for_timeout(900)
                             if len(http_errors) > before_errs:
                                 err_shot = str(screens_dir / f"err-{safe_name}-{clicked_triggers}.png")
                                 page.screenshot(path=err_shot)
                                 screenshots.append(err_shot)
                                 click_step = ReproStep(
                                     step=4,
-                                    action=f"点击页面按钮「{ttxt}」",
+                                    action=f"点击页面按钮/链接「{ttxt}」",
                                     expected="正常打开弹窗/抽屉并加载关联数据，无接口错误",
                                     actual=f"触发 HTTP {http_errors[-1]['status']} 接口报错",
                                     screenshot=err_shot,
@@ -525,7 +566,7 @@ def run_browser_crawl_probe(
                                     he["trail"] = _clone_steps(click_trail)
                                 inspect_current_screen(current_context_label, err_shot, click_trail)
                             close_btn = page.locator(
-                                "button:has-text('关闭'), button:has-text('取消'), [aria-label='Close']"
+                                "button:has-text('关闭'), button:has-text('取消'), button:has-text('返回'), [aria-label='Close']"
                             ).first
                             if close_btn.count() > 0 and close_btn.is_visible():
                                 close_btn.click()
