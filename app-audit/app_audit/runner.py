@@ -13,15 +13,31 @@ from .report import write_report_bundle
 from .scoring import DEFAULT_DEDUCTION, evaluate_findings
 
 
+def new_audit_id() -> str:
+    """Generate a fresh unique audit id."""
+    return f"audit-{uuid.uuid4().hex[:10]}"
+
+
 def run_audit(
     target: AuditTarget,
     *,
     out_dir: Path | None = None,
+    out_root: Path | None = None,
     audit_id: str | None = None,
 ) -> AuditReport:
-    """Execute enabled probes against target, merge manual findings, score, and optionally write report files."""
-    aid = audit_id or f"audit-{uuid.uuid4().hex[:10]}"
-    work_dir = out_dir or Path.cwd() / "audit-out" / aid
+    """Execute enabled probes against target, merge manual findings, score, and write report files.
+
+    When ``out_dir`` is not given, artifacts are written under
+    ``out_root / audit_id`` (or ``cwd/audit-out/audit_id``), guaranteeing each
+    run keeps its own screenshots instead of overwriting prior runs.
+    """
+    aid = audit_id or new_audit_id()
+    if out_dir is not None:
+        work_dir = Path(out_dir)
+    elif out_root is not None:
+        work_dir = Path(out_root) / aid
+    else:
+        work_dir = Path.cwd() / "audit-out" / aid
     work_dir.mkdir(parents=True, exist_ok=True)
 
     findings: list[Finding] = []

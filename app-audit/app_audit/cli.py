@@ -10,7 +10,7 @@ from pathlib import Path
 from .db import AuditStore
 from .models import AuditTarget
 from .report import render_markdown
-from .runner import run_audit
+from .runner import new_audit_id, run_audit
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -27,8 +27,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.no_static:
         target.run_static = False
 
-    out_dir = Path(args.out) if args.out else Path("data/reports") / target_path.stem
-    report = run_audit(target, out_dir=out_dir)
+    audit_id = new_audit_id()
+    out_dir = Path(args.out) if args.out else Path("data/reports") / audit_id
+    report = run_audit(target, out_dir=out_dir, audit_id=audit_id)
 
     if args.db:
         AuditStore(args.db).save(report)
@@ -39,6 +40,28 @@ def cmd_run(args: argparse.Namespace) -> int:
         if report.grade == "ERR":
             return 3
         return 0 if report.grade in ("A", "B") else 2
+    return 0
+
+
+def cmd_resolve(args: argparse.Namespace) -> int:
+    from .resolvers.blade_agent import resolve_blade_agent_chat
+
+    try:
+        result = resolve_blade_agent_chat(
+            args.chat_url,
+            args.auth or "",
+            snapshots_root=args.snapshots_dir,
+        )
+    except ValueError as exc:
+        print(f"Resolve failed: {exc}", file=sys.stderr)
+        return 2
+    payload = result.target.model_dump(mode="json")
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(text + "\n", encoding="utf-8")
+    print(text)
     return 0
 
 
@@ -72,6 +95,15 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--db", default="data/app-audit.db")
     p_serve.add_argument("--reports-dir", default="data/reports")
     p_serve.set_defaults(func=cmd_serve)
+
+    p_resolve = sub.add_parser(
+        "resolve", help="Resolve a Blade Agent chat URL into an AuditTarget JSON"
+    )
+    p_resolve.add_argument("chat_url", help="Blade Agent chat URL")
+    p_resolve.add_argument("--auth", default="", help="Cookie / blade_token / Bearer token")
+    p_resolve.add_argument("--out", help="Write resolved AuditTarget JSON to this path")
+    p_resolve.add_argument("--snapshots-dir", default="data/snapshots")
+    p_resolve.set_defaults(func=cmd_resolve)
 
     args = parser.parse_args(argv)
     return args.func(args)

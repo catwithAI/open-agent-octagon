@@ -32,6 +32,21 @@ DIMENSION_META: dict[DimensionKey, tuple[str, int]] = {
     "no_overbuilding": ("不额外建设", 10),
 }
 
+# Plain Chinese product-facing conclusions keyed by grade. Kept free of internal
+# Verdict jargon so dashboards and reports can display them directly.
+_GRADE_CONCLUSIONS: dict[str, tuple[str, str]] = {
+    "A": ("pass", "通过 · 可直接上线"),
+    "B": ("warn", "准生产 · 建议小范围试用"),
+    "C": ("block", "不通过 · 需返工"),
+    "D": ("block", "不通过 · 建议拦截"),
+    "ERR": ("infra_error", "环境异常 · 体检未完成"),
+}
+
+
+def conclusion_for_grade(grade: str) -> tuple[str, str]:
+    """Return (conclusion_key, conclusion_label) for a grade."""
+    return _GRADE_CONCLUSIONS.get(str(grade), ("infra_error", "环境异常 · 体检未完成"))
+
 
 class AccountSpec(BaseModel):
     label: str
@@ -82,6 +97,8 @@ class AuditTarget(BaseModel):
     model: str = "unknown"
     mode: str = "unknown"
     session_id: str = ""
+    # Optional host key for looking up a saved gateway credential on the server
+    credential_host: str = ""
     # Optional expected business names to check for hardcoding in frontend source
     known_person_names: list[str] = Field(default_factory=list)
     # Optional manual / scenario-layer findings to merge into the final scorecard
@@ -146,3 +163,5 @@ class AuditReport(BaseModel):
     findings: list[Finding]
     probes: list[ProbeSummary] = Field(default_factory=list)
     screenshots: list[str] = Field(default_factory=list)
+    conclusion: str = ""
+    conclusion_label: str = ""

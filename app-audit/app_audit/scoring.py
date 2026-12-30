@@ -21,6 +21,7 @@ from .models import (
     Finding,
     Grade,
     ProbeSummary,
+    conclusion_for_grade,
 )
 
 DEFAULT_DEDUCTION: dict[str, int] = {
@@ -125,6 +126,7 @@ def evaluate_findings(
 
     sev_counts = Counter(f.severity for f in findings)
     rc_counts = Counter(f.root_cause for f in findings)
+    conclusion, conclusion_label = conclusion_for_grade(grade)
 
     return AuditReport(
         audit_id=audit_id,
@@ -148,6 +150,8 @@ def evaluate_findings(
         findings=findings,
         probes=probes or [],
         screenshots=screenshots or [],
+        conclusion=conclusion,
+        conclusion_label=conclusion_label,
     )
 
 

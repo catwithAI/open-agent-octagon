@@ -32,10 +32,17 @@ uv sync --extra dev --extra server
 # 运行单元测试
 uv run pytest -q
 
+# 从 Blade Agent 原对话链接一键解析出 target.json（自动拉取活体 URL / 账号 / 原始需求 / 源码快照）
+uv run app-audit resolve "https://agent-zt.alpha.bladeai.com.cn/p/3/chat/2026-1229-0907-97023c59" \
+  --auth "blade_token=..." --out target.json
+
 # 对一个活体 Web 制品执行黑盒体检
 uv run app-audit run target.json --out ./audit-out
 
-# 启动独立 HTTP 服务（默认 8040 端口）
+# 构建 Web 控制台与看板（构建后 app-audit serve 自动同端口托管）
+(cd web && npm ci && npm run build)
+
+# 启动独立 HTTP 服务 + Web 控制台（默认 http://127.0.0.1:8040）
 uv run app-audit serve --port 8040
 ```
 

@@ -11,6 +11,7 @@ from .models import (
     ReproStep,
     RootCause,
     Severity,
+    conclusion_for_grade,
 )
 from .scoring import evaluate_findings, report_to_verdict
 
@@ -25,6 +26,7 @@ __all__ = [
     "ReproStep",
     "RootCause",
     "Severity",
+    "conclusion_for_grade",
     "evaluate_findings",
     "report_to_verdict",
 ]
