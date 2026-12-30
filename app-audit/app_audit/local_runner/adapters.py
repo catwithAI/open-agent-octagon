@@ -161,25 +161,35 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
     if obj is None:
         raise ValueError("CLI output did not contain a valid JSON object")
 
-    # Unwrap common CLI envelopes such as Claude / agy: {"type":"result","result":"```json ...```"}.
+    # Unwrap common CLI envelopes:
+    # - claude: {"type":"result","result":"```json ...```"}
+    # - agy:    {"conversation_id":"...","status":"SUCCESS","response":"{...}"}
+    # - generic: {"output": "..."} / {"content": "..."}
     depth = 0
     current: dict[str, Any] = obj
+    envelope_keys = ("result", "response", "output", "content")
     while depth < 4:
-        result = current.get("result")
-        if isinstance(result, dict):
-            current = result
-            depth += 1
-            continue
-        if isinstance(result, str) and result.strip():
-            inner = _try_parse_dict(result)
-            if inner is not None:
-                current = inner
-                depth += 1
+        unwrapped = False
+        for key in envelope_keys:
+            if key not in current:
                 continue
-            # A result string that is not JSON: if the outer object only wraps it, fail later.
-            if len(current) <= 3 and "result" in current:
-                raise ValueError("CLI result field did not contain a JSON object")
-        break
+            val = current.get(key)
+            if isinstance(val, dict):
+                current = val
+                depth += 1
+                unwrapped = True
+                break
+            if isinstance(val, str) and val.strip():
+                inner = _try_parse_dict(val)
+                if inner is not None:
+                    current = inner
+                    depth += 1
+                    unwrapped = True
+                    break
+                if len(current) <= 6 and key in ("result", "response"):
+                    raise ValueError(f"CLI {key} field did not contain a JSON object")
+        if not unwrapped:
+            break
     return current
 
 

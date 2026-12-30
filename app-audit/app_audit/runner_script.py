@@ -255,22 +255,49 @@ app_audit_runner_install() {{
   run_py runner_cli.py status --home-dir "$INSTALL_DIR" || true
   log "请确保本机网络可访问 Hub 与被测制品地址"
 
-  # 8. Write start-runner.sh
+  # 8. Write start-runner.sh & stop-runner.sh
   cat > "$INSTALL_DIR/start-runner.sh" <<'START_RUNNER_EOF'
 #!/bin/sh
 set -eu
 cd "$HOME/.octagon-app-audit"
-if command -v python3 >/dev/null 2>&1; then
-  exec python3 runner_cli.py start --home-dir "$HOME/.octagon-app-audit"
+if command -v python3 >/dev/null 2>&1 && python3 -c "import httpx" >/dev/null 2>&1; then
+  exec python3 -u runner_cli.py start --home-dir "$HOME/.octagon-app-audit"
+elif command -v uv >/dev/null 2>&1; then
+  exec uv run --with httpx --with playwright python -u runner_cli.py start --home-dir "$HOME/.octagon-app-audit"
 else
-  exec uv run python runner_cli.py start --home-dir "$HOME/.octagon-app-audit"
+  exec python3 -u runner_cli.py start --home-dir "$HOME/.octagon-app-audit"
 fi
 START_RUNNER_EOF
-  chmod +x "$INSTALL_DIR/start-runner.sh" 2>/dev/null || true
   chmod 700 "$INSTALL_DIR/start-runner.sh" 2>/dev/null || true
 
-  log "安装完成。启动常驻节点："
-  log "  sh $INSTALL_DIR/start-runner.sh"
+  cat > "$INSTALL_DIR/stop-runner.sh" <<'STOP_RUNNER_EOF'
+#!/bin/sh
+set -eu
+PID_FILE="$HOME/.octagon-app-audit/runner.pid"
+if [ -f "$PID_FILE" ]; then
+  OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
+  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+    kill "$OLD_PID" 2>/dev/null || true
+    printf '已停止 Runner 进程 (PID=%s)\n' "$OLD_PID"
+  fi
+  rm -f "$PID_FILE"
+fi
+STOP_RUNNER_EOF
+  chmod 700 "$INSTALL_DIR/stop-runner.sh" 2>/dev/null || true
+
+  # 9. Automatically start the background daemon (like Towery) unless AUDIT_NO_START=1
+  if [ "${{AUDIT_NO_START:-0}}" != "1" ]; then
+    sh "$INSTALL_DIR/stop-runner.sh" >/dev/null 2>&1 || true
+    nohup sh "$INSTALL_DIR/start-runner.sh" > "$INSTALL_DIR/runner.log" 2>&1 < /dev/null &
+    NEW_PID=$!
+    printf '%s\n' "$NEW_PID" > "$INSTALL_DIR/runner.pid"
+    log "安装完成，Runner 守护进程已在后台启动（PID=$NEW_PID）！"
+    log "  查看日志：tail -f $INSTALL_DIR/runner.log"
+    log "  停止节点：sh $INSTALL_DIR/stop-runner.sh"
+  else
+    log "安装完成（AUDIT_NO_START=1 未自动启动）。手动启动："
+    log "  sh $INSTALL_DIR/start-runner.sh"
+  fi
   return 0
 }}
 

@@ -958,17 +958,7 @@ def _should_descend_dir(dir_path: str) -> bool:
         return False
     if any(part in _SKIPPED_DIRS or part.startswith(".") for part in parts):
         return False
-    if len(parts) > 5:
-        return False
-    # Always descend into depth-1 project folders (e.g. project-0c882517e6d2, web, app)
-    # and anywhere inside src/generated/blueprint.
-    if len(parts) == 1:
-        return True
-    if parts[0] in _SOURCE_DIRS:
-        return True
-    if len(parts) >= 2 and parts[1] in _SOURCE_DIRS:
-        return True
-    return False
+    return len(parts) <= 5
 
 
 def _discover_ls_files(
@@ -1021,40 +1011,39 @@ def _snapshot_candidate(path: str) -> bool:
     parts = p.parts
     if not parts or any(part in {"", ".", ".."} for part in parts):
         return False
-    if any(part in _SKIPPED_DIRS for part in parts):
+    if any(part in _SKIPPED_DIRS or part.startswith(".") for part in parts):
         return False
-
-    def _matches_project_rel(rel_parts: tuple[str, ...]) -> bool:
-        if not rel_parts:
-            return False
-        if len(rel_parts) == 1:
-            name = rel_parts[0]
-            lower = name.lower()
-            return (
-                name in {"index.html", "package.json"}
-                or lower == "readme.md"
-                or lower.startswith("seed")
-            )
-        return rel_parts[0] in _SOURCE_DIRS
-
-    # Match either workspace root OR inside a single leading project subdirectory (e.g. project-xxx/src/...).
-    if _matches_project_rel(parts):
+    if any(part in _SOURCE_DIRS for part in parts[:-1]):
         return True
-    if len(parts) >= 2 and not parts[0].startswith(".") and _matches_project_rel(parts[1:]):
-        return True
+    if len(parts) <= 4:
+        name = parts[-1]
+        lower = name.lower()
+        if name in {"index.html", "package.json"} or lower == "readme.md" or lower.startswith("seed"):
+            return True
     return False
 
 
 def _strip_single_project_prefix(paths: list[str]) -> str:
-    """If all candidate source files live inside one project folder (e.g. project-abc/), return that prefix."""
-    prefixes: set[str] = set()
+    """Find a common leading project folder prefix (e.g. 'project-abc' or 'root/project-abc') to strip."""
+    anchors: set[str] = set()
     for path in paths:
         parts = PurePosixPath(path).parts
-        if len(parts) >= 2 and parts[0] not in _SOURCE_DIRS:
-            prefixes.add(parts[0])
+        anchor = ""
+        for idx, part in enumerate(parts[:-1]):
+            if part in _SOURCE_DIRS:
+                anchor = "/".join(parts[:idx])
+                break
         else:
-            return ""
-    return next(iter(prefixes)) if len(prefixes) == 1 else ""
+            if len(parts) >= 2:
+                anchor = "/".join(parts[:-1])
+        anchors.add(anchor)
+    non_empty = {a for a in anchors if a}
+    if len(anchors) == 1 and len(non_empty) == 1:
+        return next(iter(non_empty))
+    # If all non-empty anchors share the same single directory prefix and there are no root-level files
+    if "" not in anchors and len(non_empty) == 1:
+        return next(iter(non_empty))
+    return ""
 
 
 _HTML_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)

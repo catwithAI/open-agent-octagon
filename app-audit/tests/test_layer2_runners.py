@@ -919,3 +919,18 @@ def test_daemon_run_daemon_once_executes_and_completes(tmp_path: Path, monkeypat
     final_report = client.get("/api/audits/audit-daemon").json()
     assert any(f["id"] == "L2-01" and f["title"] == "对账不一致" for f in final_report["findings"])
     assert final_report["screenshots"]
+
+
+def test_extract_json_object_unwraps_agy_response_envelope() -> None:
+    raw = json.dumps(
+        {
+            "conversation_id": "c7a3881f",
+            "status": "SUCCESS",
+            "response": '```json\n{"missions":[{"mission_id":"M1","title":"余额边界"}]}\n```\n',
+            "duration_seconds": 4.8,
+            "num_turns": 1,
+        }
+    )
+    parsed = adapters.extract_json_object(raw)
+    assert parsed["missions"][0]["mission_id"] == "M1"
+    assert parsed["missions"][0]["title"] == "余额边界"
