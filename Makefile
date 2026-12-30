@@ -27,6 +27,7 @@ test-services:
 	cd contracts && uv run --with pytest pytest -q
 	cd release-gate && uv run --with pytest pytest -q
 	cd skill-studio && uv run --with pytest pytest -q
+	cd app-audit && uv run --with pytest pytest -q
 	cd evals && uv run --extra dev pytest -q
 
 test-all: test-kernel test-services

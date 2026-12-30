@@ -1,0 +1,148 @@
+"""Pydantic models for app-audit targets, findings, scores, and reports."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+Severity = Literal["P0", "P1", "P2"]
+Grade = Literal["A", "B", "C", "D", "ERR"]
+DimensionKey = Literal[
+    "core_flow",
+    "zero_basic_errors",
+    "no_critical_bugs",
+    "zero_invented_friction",
+    "no_overbuilding",
+]
+RootCause = Literal[
+    "model_impl",
+    "blueprint_compiler",
+    "scaffold_runtime",
+    "self_test_gap",
+    "unknown",
+]
+
+DIMENSION_META: dict[DimensionKey, tuple[str, int]] = {
+    "core_flow": ("主流程可用性", 30),
+    "zero_basic_errors": ("零低级错误", 25),
+    "no_critical_bugs": ("无恶性 Bug", 25),
+    "zero_invented_friction": ("零凭空卡点", 10),
+    "no_overbuilding": ("不额外建设", 10),
+}
+
+
+class AccountSpec(BaseModel):
+    label: str
+    role: str
+    identity: str
+    password: str
+    is_privileged: bool = False
+
+
+class ReproStep(BaseModel):
+    """Single reproducible step with optional screenshot evidence."""
+
+    step: int
+    action: str
+    expected: str = ""
+    actual: str = ""
+    screenshot: str | None = None
+
+
+class ManualFindingInput(BaseModel):
+    """Layer 2/3 business or UX finding supplied by scenario checks or human review."""
+
+    severity: Severity
+    dimension: DimensionKey
+    title: str
+    detail: str
+    evidence: str = ""
+    repro: str = ""
+    repro_steps: list[ReproStep] = Field(default_factory=list)
+    root_cause: RootCause = "model_impl"
+    missed_by_self_test: bool = True
+    deduction: int | None = None
+
+
+class AuditTarget(BaseModel):
+    name: str
+    base_url: str
+    user_prompt: str = ""
+    accounts: list[AccountSpec] = Field(default_factory=list)
+    # Optional cookie header for reverse-proxy gateways (e.g. BA preview domain)
+    gateway_cookie: str = ""
+    # Optional local path to generated source tree for static smell probe
+    source_dir: str | None = None
+    # Optional PocketBase/API base URL if different from base_url
+    api_base_url: str | None = None
+    # Optional metadata for matrix comparison (agent/model/mode/session)
+    agent: str = "unknown"
+    model: str = "unknown"
+    mode: str = "unknown"
+    session_id: str = ""
+    # Optional expected business names to check for hardcoding in frontend source
+    known_person_names: list[str] = Field(default_factory=list)
+    # Optional manual / scenario-layer findings to merge into the final scorecard
+    manual_findings: list[ManualFindingInput] = Field(default_factory=list)
+    # Probe toggles
+    run_browser: bool = True
+    run_api_redteam: bool = True
+    run_static: bool = True
+
+
+class Finding(BaseModel):
+    id: str
+    probe: str
+    severity: Severity
+    dimension: DimensionKey
+    title: str
+    detail: str
+    deduction: int = Field(ge=0)
+    repro: str = ""
+    repro_steps: list[ReproStep] = Field(default_factory=list)
+    evidence: str = ""
+    screenshot: str | None = None
+    missed_by_self_test: bool = True
+    root_cause: RootCause = "unknown"
+
+
+class DimensionScore(BaseModel):
+    key: DimensionKey
+    label: str
+    max_score: int
+    score: int
+    deductions: int
+    finding_count: int
+
+
+class ProbeSummary(BaseModel):
+    name: str
+    status: Literal["ok", "skipped", "error"]
+    duration_ms: int = 0
+    detail: str = ""
+    stats: dict[str, Any] = Field(default_factory=dict)
+
+
+class AuditReport(BaseModel):
+    schema_version: Literal["octagon-app-audit-v1"] = "octagon-app-audit-v1"
+    audit_id: str
+    created_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+    target_name: str
+    base_url: str
+    agent: str = "unknown"
+    model: str = "unknown"
+    mode: str = "unknown"
+    session_id: str = ""
+    grade: Grade
+    grade_reason: str
+    total_score: int
+    dimensions: list[DimensionScore]
+    counts: dict[str, int]
+    root_cause_counts: dict[str, int]
+    findings: list[Finding]
+    probes: list[ProbeSummary] = Field(default_factory=list)
+    screenshots: list[str] = Field(default_factory=list)
