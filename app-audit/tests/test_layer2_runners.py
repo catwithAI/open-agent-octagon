@@ -1015,3 +1015,21 @@ def test_trigger_layer2_inherits_saved_audit_target_cookie_accounts_and_prompt(
     assert polled["target"]["user_prompt"] == "做个洗车行次卡核销系统"
     assert len(polled["target"]["accounts"]) == 1
     assert polled["target"]["accounts"][0]["identity"] == "laochen@shop.local"
+
+
+def test_normalize_worker_action_parses_highlight_texts() -> None:
+    from app_audit.local_runner.worker import _normalize_worker_action
+
+    a1 = _normalize_worker_action(
+        {
+            "action": "click",
+            "target_index": 5,
+            "bug_suspected": True,
+            "bug_detail": "余额不足误报",
+            "highlight_texts": ["储值余额不足", "  ", "0 台车", "a", "b", "c"],
+        }
+    )
+    assert a1["highlight_texts"] == ["储值余额不足", "0 台车", "a", "b"]
+
+    a2 = _normalize_worker_action({"action": "finish", "highlight_texts": "****1111"})
+    assert a2["highlight_texts"] == ["****1111"]

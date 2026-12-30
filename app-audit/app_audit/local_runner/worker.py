@@ -451,13 +451,14 @@ def _worker_step_prompt(
   "value": "填写内容/按键/URL（无则空字符串）",
   "observation": "对当前页面和算账/边界结果的观察",
   "bug_suspected": false,
-  "bug_detail": "若疑似缺陷，描述实际现象与预期差异"
+  "bug_detail": "若疑似缺陷，描述实际现象与预期差异",
+  "highlight_texts": ["若发现问题或重点核对项，填页面上最关键的 1~3 段可见短文字（如 '储值余额不足'、'0 台车'），用于自动画红框标注；无则 []"]
 }}
 
 规则：
 - 每次只执行一个动作；任务完成或已确认缺陷时 action 使用 "finish"。
 - 真实执行主流程写入与边界/对账检查（例如剩 12 元就输入 12 确认，观察是否报余额不足）。
-- 若页面出现与预期矛盾的报错、算账不一致或凭空卡点，将 bug_suspected 设为 true 并在 bug_detail 写明。"""
+- 若页面出现与预期矛盾的报错、算账不一致或凭空卡点，将 bug_suspected 设为 true，在 bug_detail 写明，并在 highlight_texts 列出页面上直接可见的问题文字片段（越精确越好，便于自动红框标注）。"""
 
 
 def _normalize_worker_action(raw: dict[str, Any]) -> dict[str, Any]:
@@ -472,6 +473,12 @@ def _normalize_worker_action(raw: dict[str, Any]) -> dict[str, Any]:
     bug = raw.get("bug_suspected")
     if isinstance(bug, str):
         bug = bug.strip().lower() in ("true", "1", "yes")
+    raw_hl = raw.get("highlight_texts")
+    highlight_texts: list[str] = []
+    if isinstance(raw_hl, list):
+        highlight_texts = [str(x).strip() for x in raw_hl if str(x or "").strip()][:4]
+    elif isinstance(raw_hl, str) and raw_hl.strip():
+        highlight_texts = [raw_hl.strip()]
     return {
         "thought": str(raw.get("thought") or ""),
         "action": action,
@@ -480,7 +487,155 @@ def _normalize_worker_action(raw: dict[str, Any]) -> dict[str, Any]:
         "observation": str(raw.get("observation") or ""),
         "bug_suspected": bool(bug),
         "bug_detail": str(raw.get("bug_detail") or ""),
+        "highlight_texts": highlight_texts,
     }
+
+
+_ANNOTATE_OVERLAY_JS = """
+(opts) => {
+  const texts = Array.isArray(opts.highlight_texts) ? opts.highlight_texts.filter(Boolean) : [];
+  const targetIdx = opts.target_index;
+  const isBug = Boolean(opts.is_bug);
+  const actionLabel = opts.action_label || '';
+
+  const boxes = [];
+  const seen = new Set();
+
+  function addEl(el, label, primary) {
+    if (!el || seen.has(el)) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
+    seen.add(el);
+    boxes.push({ el, label, primary });
+  }
+
+  function findByText(needle) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.nodeValue || !node.nodeValue.includes(needle)) continue;
+      const el = node.parentElement;
+      if (!el) continue;
+      const tag = (el.tagName || '').toUpperCase();
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'OPTION') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) continue;
+      return el;
+    }
+    return null;
+  }
+
+  for (const t of texts) {
+    const el = findByText(t);
+    if (el) addEl(el, isBug ? '问题点' : '核对项', true);
+  }
+
+  if (isBug && boxes.length === 0) {
+    const errNodes = document.querySelectorAll('.notice.err, [role="alert"], .error, .alert-danger, .text-red-600');
+    for (const el of errNodes) {
+      if (boxes.length >= 2) break;
+      addEl(el, '报错位置', true);
+    }
+  }
+
+  if (targetIdx !== null && targetIdx !== undefined) {
+    const targetEl = document.querySelector(`[data-audit-idx="${targetIdx}"]`);
+    if (targetEl) addEl(targetEl, actionLabel || '操作目标', boxes.length === 0);
+  }
+
+  if (boxes.length === 0) return false;
+
+  // Scroll the primary focus box into the viewport before measuring overlay coordinates.
+  try {
+    boxes[0].el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  } catch (e) {}
+
+  const container = document.createElement('div');
+  container.id = '__audit_redbox_overlay';
+  container.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
+
+  for (const item of boxes.slice(0, 4)) {
+    const r = item.el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    const pad = 4;
+    const frame = document.createElement('div');
+    frame.style.cssText = [
+      'position:fixed',
+      `left:${Math.max(2, r.left - pad)}px`,
+      `top:${Math.max(2, r.top - pad)}px`,
+      `width:${Math.min(window.innerWidth - 4, r.width + pad * 2)}px`,
+      `height:${Math.min(window.innerHeight - 4, r.height + pad * 2)}px`,
+      'border:3px solid #ef4444',
+      'border-radius:6px',
+      'background:rgba(239,68,68,0.08)',
+      'box-shadow:0 0 0 2px rgba(255,255,255,0.85), 0 4px 12px rgba(239,68,68,0.28)',
+      'box-sizing:border-box',
+    ].join(';');
+
+    if (item.label) {
+      const badge = document.createElement('div');
+      badge.textContent = '▲ ' + item.label;
+      badge.style.cssText = [
+        'position:absolute',
+        'left:-2px',
+        r.top > 28 ? 'top:-24px' : 'bottom:-24px',
+        'background:#ef4444',
+        'color:#ffffff',
+        'font:600 12px/1.2 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif',
+        'padding:3px 7px',
+        'border-radius:4px',
+        'white-space:nowrap',
+        'box-shadow:0 2px 6px rgba(0,0,0,0.25)',
+      ].join(';');
+      frame.appendChild(badge);
+    }
+    container.appendChild(frame);
+  }
+
+  document.body.appendChild(container);
+  return true;
+}
+"""
+
+
+def _capture_annotated_step_shot(
+    page: Any,
+    shot_path: str,
+    *,
+    highlight_texts: list[str],
+    target_index: int | None,
+    is_bug: bool,
+    action_label: str,
+) -> bool:
+    """Draw non-invasive red highlight boxes over key DOM elements, overwrite shot_path, then clean up."""
+    if not shot_path:
+        return False
+    if not highlight_texts and target_index is None and not is_bug:
+        return False
+    try:
+        drawn = page.evaluate(
+            _ANNOTATE_OVERLAY_JS,
+            {
+                "highlight_texts": highlight_texts,
+                "target_index": target_index,
+                "is_bug": is_bug,
+                "action_label": action_label,
+            },
+        )
+        if not drawn:
+            return False
+        page.wait_for_timeout(100)
+        page.screenshot(path=shot_path)
+        return True
+    except Exception:
+        return False
+    finally:
+        try:
+            page.evaluate(
+                "() => { const n = document.getElementById('__audit_redbox_overlay'); if (n) n.remove(); }"
+            )
+        except Exception:
+            pass
 
 
 def run_vision_worker_mission(
@@ -631,10 +786,26 @@ def run_vision_worker_mission(
                     break
 
                 action_desc = act["action"]
+                action_label_cn = ""
                 if act["action"] in ("click", "fill", "select", "press") and act["target_index"] is not None:
                     action_desc = f"{act['action']} #{act['target_index']}"
                     if act["value"]:
                         action_desc += f" = {act['value'][:60]}"
+                    cn_map = {"click": "点击", "fill": "填写", "select": "选择", "press": "按键"}
+                    action_label_cn = cn_map.get(act["action"], act["action"])
+                    if act["value"] and act["action"] in ("fill", "select"):
+                        action_label_cn += f"：{act['value'][:16]}"
+
+                # Annotate the saved repro screenshot with red focus boxes so humans can spot the bug/action immediately.
+                if shot_path:
+                    _capture_annotated_step_shot(
+                        page,
+                        shot_path,
+                        highlight_texts=act.get("highlight_texts") or [],
+                        target_index=act["target_index"] if act["action"] in ("click", "fill", "select", "press") else None,
+                        is_bug=act["bug_suspected"],
+                        action_label=action_label_cn,
+                    )
 
                 actual_parts = []
                 if act["observation"]:
