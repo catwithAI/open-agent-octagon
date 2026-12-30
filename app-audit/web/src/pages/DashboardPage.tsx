@@ -5,7 +5,13 @@ import type { DashboardData, Grade } from "../api/types";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { rootCauseColor } from "../api/normalize";
 import { isKnownRootCause, ROOT_CAUSE_DISTRIBUTION_LABELS } from "../lib/audit";
-import { formatPercent, formatRate, formatScore, hostOf } from "../lib/format";
+import {
+  formatPercent,
+  formatRate,
+  formatScore,
+  formatTokens,
+  hostOf,
+} from "../lib/format";
 
 type GradeFilter = "ALL" | Exclude<Grade, "ERR">;
 
@@ -216,7 +222,11 @@ export default function DashboardPage() {
             <span data-testid="kpi-avg-score-value">{avgLabel}</span>
             {total > 0 ? <span className="kpi-unit"> / 100</span> : null}
           </div>
-          <div className="kpi-foot">按场景 + 模型 + 时间支持同配置多轮复测追踪</div>
+          <div className="kpi-foot">
+            {kpis.avgTokens != null
+              ? `平均生成消耗 ${formatTokens(kpis.avgTokens)} Token（BA 口径）`
+              : "按场景 + 模型 + 时间支持同配置多轮复测追踪"}
+          </div>
         </div>
       </div>
 
@@ -303,6 +313,7 @@ export default function DashboardPage() {
                     <th>体检时间</th>
                     <th>Agent / 模式</th>
                     <th>评级与得分</th>
+                    <th>生成 Token</th>
                     <th>缺陷统计</th>
                     <th>核心判定摘要</th>
                     <th style={{ textAlign: "right" }}>详情</th>
@@ -311,7 +322,7 @@ export default function DashboardPage() {
                 <tbody>
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="table-empty">
+                      <td colSpan={9} className="table-empty">
                         <span>当前筛选条件下暂无体检记录。</span>
                         {hasActiveFilter ? (
                           <button type="button" className="btn btn-sm" onClick={resetFilters}>
@@ -359,6 +370,21 @@ export default function DashboardPage() {
                               Grade {item.grade} · {formatScore(item.score)}
                             </span>
                           </td>
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            {item.token_usage ? (
+                              <div className="key-cell" style={{ minWidth: "auto" }}>
+                                <div className="key-title">
+                                  {formatTokens(item.totalTokens ?? item.token_usage.total_tokens)}
+                                </div>
+                                <div className="key-sub">
+                                  入 {formatTokens(item.token_usage.prompt_tokens)} · 出{" "}
+                                  {formatTokens(item.token_usage.completion_tokens)}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="card-sub">—</span>
+                            )}
+                          </td>
                           <td>
                             <span className="sev-counts">
                               <span className="c0">P0:{item.p0}</span>
@@ -375,7 +401,7 @@ export default function DashboardPage() {
                               to={detailPath}
                               onClick={(event) => event.stopPropagation()}
                             >
-                              查看详情 →
+                              详情 →
                             </Link>
                           </td>
                         </tr>

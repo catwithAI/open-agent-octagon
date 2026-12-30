@@ -15,6 +15,7 @@ from app_audit.resolvers.blade_agent import (
     normalize_auth,
     parse_blade_chat_url,
     parse_chat_url,
+    parse_session_stats,
     resolve_blade_agent_chat,
 )
 
@@ -135,6 +136,8 @@ def _make_mock_client(
     messages_payload: Any = None,
     history_payload: Any = None,
     ls_payload: Any = None,
+    stats_payload: Any = None,
+    stats_status: int = 404,
     files: dict[str, bytes] | None = None,
     recorded: list[httpx.Request] | None = None,
 ) -> httpx.Client:
@@ -209,6 +212,12 @@ def _make_mock_client(
             return httpx.Response(200, json=session_payload, request=request)
         if path.endswith("/api/sessions/sess-1/ports"):
             return httpx.Response(200, json=ports_payload, request=request)
+        if path.endswith("/api/sessions/sess-1/stats"):
+            if stats_status == 200 and stats_payload is not None:
+                return httpx.Response(200, json=stats_payload, request=request)
+            return httpx.Response(
+                stats_status, json={"detail": "no stats"}, request=request
+            )
         if path.endswith("/api/sessions/sess-1/messages"):
             if messages_status != 200:
                 return httpx.Response(messages_status, json={"detail": "nope"}, request=request)
@@ -225,6 +234,156 @@ def _make_mock_client(
         return httpx.Response(404, json={"detail": "unknown"}, request=request)
 
     return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_parse_session_stats_complete_total_and_split() -> None:
+    data = {
+        "main": {
+            "prompt_tokens": {"total": 50000},
+            "completion_tokens": {"total": 30000},
+            "total_tokens": {"total": 80000, "partial_total": 80000, "complete": True},
+            "cache_hit_ratio": {"value": 0.72},
+            "model_requests": {"sample_count": 4, "value": 3},
+            "model_duration_ms": {"total": 1000},
+            "tool_duration_ms": {"total": 500},
+            "chat_turn_duration_ms": {"total": 2000},
+            "subagent_run_count": 0,
+        },
+        "subagents": {
+            "prompt_tokens": {"total": 20000},
+            "completion_tokens": {"total": 24500},
+            "total_tokens": {"total": 44500, "partial_total": 44500, "complete": True},
+        },
+        "total": {
+            "prompt_tokens": {"total": 70000},
+            "completion_tokens": {"total": 54500},
+            "total_tokens": {"total": 124500, "partial_total": 124500, "complete": True},
+            "cache_hit_ratio": {"value": 0.72},
+            "model_requests": {"sample_count": 7, "value": 6},
+            "model_duration_ms": {"total": 3000},
+            "tool_duration_ms": {"total": 1000},
+            "chat_turn_duration_ms": {"total": 5000},
+            "subagent_run_count": 1,
+        },
+    }
+    usage = parse_session_stats(data)
+    assert usage is not None
+    assert usage.source == "blade-agent"
+    assert usage.prompt_tokens == 70000
+    assert usage.completion_tokens == 54500
+    assert usage.total_tokens == 124500
+    assert usage.complete is True
+    assert usage.cache_hit_ratio == pytest.approx(0.72)
+    assert usage.model_requests == 7
+    assert usage.subagent_runs == 1
+    assert usage.duration_ms == 5000
+    assert usage.main_total_tokens == 80000
+    assert usage.subagent_total_tokens == 44500
+
+
+def test_parse_session_stats_partial_total_fallback_and_empty() -> None:
+    partial = {
+        "total": {
+            "prompt_tokens": {"total": 400.4},
+            "completion_tokens": {"total": 500.4},
+            "total_tokens": {"partial_total": 900.0, "complete": False},
+            "cache_hit_ratio": {"value": None},
+            "model_requests": {"sample_count": 2, "value": 1},
+            "model_duration_ms": {"total": 100.4},
+            "tool_duration_ms": {"total": 200.4},
+        }
+    }
+    usage = parse_session_stats(partial)
+    assert usage is not None
+    assert usage.total_tokens == 900
+    assert usage.complete is False
+    assert usage.cache_hit_ratio is None
+    assert usage.model_requests == 2
+    assert usage.duration_ms == 301
+    assert usage.main_total_tokens is None
+    assert usage.subagent_total_tokens is None
+
+    # Missing 'total' falls back to 'main'.
+    main_only = {
+        "main": {
+            "prompt_tokens": {"total": 10},
+            "completion_tokens": {"total": 5},
+            "total_tokens": {"total": 15, "complete": True},
+            "model_requests": {"sample_count": 1},
+        }
+    }
+    fallback = parse_session_stats(main_only)
+    assert fallback is not None
+    assert fallback.total_tokens == 15
+    assert fallback.main_total_tokens == 15
+
+    empty = {
+        "total": {
+            "prompt_tokens": {"total": 0},
+            "completion_tokens": {"total": 0},
+            "total_tokens": {"total": 0, "complete": True},
+            "model_requests": {"sample_count": 0, "value": 0},
+        }
+    }
+    assert parse_session_stats(empty) is None
+
+
+def test_resolve_attaches_session_stats_and_degrades_on_404(tmp_path: Path) -> None:
+    stats_payload = {
+        "main": {
+            "prompt_tokens": {"total": 50000},
+            "completion_tokens": {"total": 30000},
+            "total_tokens": {"total": 80000, "complete": True},
+        },
+        "subagents": {
+            "prompt_tokens": {"total": 20000},
+            "completion_tokens": {"total": 24500},
+            "total_tokens": {"total": 44500, "complete": True},
+        },
+        "total": {
+            "prompt_tokens": {"total": 70000},
+            "completion_tokens": {"total": 54500},
+            "total_tokens": {"total": 124500, "complete": True},
+            "cache_hit_ratio": {"value": 0.72},
+            "model_requests": {"sample_count": 7, "value": 6},
+            "model_duration_ms": {"total": 3000},
+            "tool_duration_ms": {"total": 1000},
+            "chat_turn_duration_ms": {"total": 5000},
+            "subagent_run_count": 1,
+        },
+    }
+    client = _make_mock_client(stats_payload=stats_payload, stats_status=200)
+    result = resolve_blade_agent_chat(
+        "https://agent.example.com/chat/sess-1",
+        "Bearer tok",
+        client=client,
+        snapshots_root=tmp_path / "snapshots",
+    )
+    usage = result.target.token_usage
+    assert usage is not None
+    assert usage.total_tokens == 124500
+    assert usage.main_total_tokens == 80000
+    assert usage.subagent_total_tokens == 44500
+    stats_steps = [s for s in result.steps if s["name"] == "stats"]
+    assert len(stats_steps) == 1
+    assert stats_steps[0]["status"] == "ok"
+    assert "总 Token 124,500" in stats_steps[0]["detail"]
+    assert "缓存命中 72%" in stats_steps[0]["detail"]
+
+    # 404 on /stats is a non-fatal warn step with no token_usage attached.
+    client_404 = _make_mock_client(stats_status=404)
+    result_404 = resolve_blade_agent_chat(
+        "https://agent.example.com/chat/sess-1",
+        "Bearer tok",
+        client=client_404,
+        snapshots_root=tmp_path / "snapshots-404",
+    )
+    assert result_404.target.token_usage is None
+    stats_steps_404 = [s for s in result_404.steps if s["name"] == "stats"]
+    assert len(stats_steps_404) == 1
+    assert stats_steps_404[0]["status"] == "warn"
+    assert "404" in stats_steps_404[0]["detail"]
+    assert result_404.target.base_url == "https://21000-abc-test.alpha.bladeai.site"
 
 
 def test_resolve_blade_agent_with_mocked_apis(tmp_path: Path) -> None:

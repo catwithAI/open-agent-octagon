@@ -638,19 +638,22 @@
 
   .audit-table {
     width: 100%;
-    min-width: 1060px;
+    min-width: 980px;
     border-collapse: collapse;
-    font-size: 13px;
+    font-size: 12.5px;
   }
 
   .audit-table code.ic {
-    white-space: nowrap;
-    overflow-wrap: normal;
+    display: inline-block;
+    min-width: 120px;
+    max-width: 175px;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
 
   .audit-table th,
   .audit-table td {
-    padding: 11px 10px;
+    padding: 10px 8px;
     border-bottom: 1px solid var(--border);
     text-align: left;
     vertical-align: middle;
@@ -689,7 +692,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    min-width: 170px;
+    min-width: 130px;
   }
 
   .key-title {
@@ -987,6 +990,44 @@
     margin-top: 4px;
     font-size: 11.5px;
     opacity: 0.86;
+  }
+
+  .token-usage-strip {
+    margin-top: 14px;
+    padding: 14px 18px;
+  }
+
+  .token-usage-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+
+  .token-usage-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .token-usage-items {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px 22px;
+    font-size: 12.5px;
+  }
+
+  .token-usage-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .token-usage-item .k {
+    color: var(--muted);
   }
 
   .detail-middle {

@@ -81,6 +81,22 @@ class ManualFindingInput(BaseModel):
     deduction: int | None = None
 
 
+class TokenUsage(BaseModel):
+    """Session-level generation token accounting for a Blade Agent session."""
+
+    source: str = "blade-agent"
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    complete: bool = True
+    cache_hit_ratio: float | None = None
+    model_requests: int = 0
+    subagent_runs: int = 0
+    duration_ms: int = 0
+    main_total_tokens: int | None = None
+    subagent_total_tokens: int | None = None
+
+
 class AuditTarget(BaseModel):
     name: str
     base_url: str
@@ -107,6 +123,8 @@ class AuditTarget(BaseModel):
     run_browser: bool = True
     run_api_redteam: bool = True
     run_static: bool = True
+    # Optional generation token accounting for the source session
+    token_usage: TokenUsage | None = None
 
 
 class Finding(BaseModel):
@@ -165,3 +183,4 @@ class AuditReport(BaseModel):
     screenshots: list[str] = Field(default_factory=list)
     conclusion: str = ""
     conclusion_label: str = ""
+    token_usage: TokenUsage | None = None

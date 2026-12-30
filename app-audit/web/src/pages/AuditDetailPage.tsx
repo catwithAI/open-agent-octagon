@@ -22,7 +22,10 @@ import {
   copyText,
   downloadJson,
   formatDateTime,
+  formatDurationMs,
+  formatRate,
   formatScore,
+  formatTokens,
 } from "../lib/format";
 
 type SeverityFilter = "ALL" | Severity;
@@ -204,6 +207,13 @@ export default function AuditDetailPage() {
   const conclusion = GRADE_CONCLUSION[grade] ?? GRADE_CONCLUSION.ERR;
   const totalFindings = findings.length;
   const dimText = (key: string) => dimensionLabel(key, report.dimensions);
+  const tokenUsage = report.token_usage ?? null;
+  const cacheHitPercent =
+    tokenUsage?.cache_hit_ratio == null
+      ? null
+      : tokenUsage.cache_hit_ratio <= 1
+        ? tokenUsage.cache_hit_ratio * 100
+        : tokenUsage.cache_hit_ratio;
 
   async function handleCopyMarkdown() {
     if (copyingMarkdown) return;
@@ -322,6 +332,62 @@ export default function AuditDetailPage() {
           <div className="hero-grade-hint">{conclusion}</div>
         </div>
       </section>
+
+      {/* ---------- Generation token usage strip (BA stats) ---------- */}
+      {tokenUsage ? (
+        <section
+          className="card token-usage-strip"
+          data-testid="token-usage-strip"
+          aria-label="生成 Token 开销"
+        >
+          <div className="token-usage-head">
+            <span className="token-usage-title">生成 Token 开销（BA 口径）</span>
+            {tokenUsage.source ? (
+              <span className="card-sub">来源：{tokenUsage.source}</span>
+            ) : null}
+          </div>
+          <div className="token-usage-items">
+            <span className="token-usage-item">
+              <span className="k">总计</span>
+              <b>{formatTokens(tokenUsage.total_tokens)}</b>
+              {!tokenUsage.complete ? (
+                <span className="tag amber">（部分采样）</span>
+              ) : null}
+            </span>
+            <span className="token-usage-item">
+              <span className="k">输入</span>
+              <b>{formatTokens(tokenUsage.prompt_tokens)}</b>
+            </span>
+            <span className="token-usage-item">
+              <span className="k">输出</span>
+              <b>{formatTokens(tokenUsage.completion_tokens)}</b>
+            </span>
+            {cacheHitPercent !== null ? (
+              <span className="token-usage-item">
+                <span className="k">缓存命中率</span>
+                <b>{formatRate(cacheHitPercent)}%</b>
+              </span>
+            ) : null}
+            {tokenUsage.subagent_total_tokens !== null ? (
+              <span className="token-usage-item">
+                <span className="k">主会话 / 子代理</span>
+                <b>
+                  {formatTokens(tokenUsage.main_total_tokens)} /{" "}
+                  {formatTokens(tokenUsage.subagent_total_tokens)}
+                </b>
+              </span>
+            ) : null}
+            <span className="token-usage-item">
+              <span className="k">模型请求</span>
+              <b>{tokenUsage.model_requests}</b> 次
+            </span>
+            <span className="token-usage-item">
+              <span className="k">耗时</span>
+              <b>{formatDurationMs(tokenUsage.duration_ms)}</b>
+            </span>
+          </div>
+        </section>
+      ) : null}
 
       {/* ---------- 2-column middle row: dimensions + probes ---------- */}
       <div className="grid-12 detail-middle">

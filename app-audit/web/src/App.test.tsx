@@ -89,6 +89,20 @@ function renderAt(path: string) {
    测试夹具（对齐后端 Pydantic 模型）
    ========================================================================== */
 
+const tokenUsageFixture = {
+  source: "BA",
+  prompt_tokens: 110000,
+  completion_tokens: 14500,
+  total_tokens: 124500,
+  complete: true,
+  cache_hit_ratio: 0.72,
+  model_requests: 42,
+  subagent_runs: 3,
+  duration_ms: 135000,
+  main_total_tokens: 98000,
+  subagent_total_tokens: 26500,
+};
+
 const auditsFixture = [
   {
     audit_id: "audit-wash",
@@ -104,6 +118,7 @@ const auditsFixture = [
     p2_count: 2,
     grade_reason: "触发 P0 熔断（1 项恶性缺陷）：普通店员可直接篡改高权账号",
     created_at: "2026-12-29T14:22:00+08:00",
+    token_usage: tokenUsageFixture,
   },
   {
     audit_id: "audit-queue",
@@ -149,6 +164,9 @@ const dashboardFixture = {
     avg_score: 75.7,
     scenario_count: 3,
     model_count: 2,
+    avg_tokens: 124500,
+    total_tokens_sum: 124500,
+    token_audit_count: 1,
   },
   items: auditsFixture,
   scenarios: ["社区洗车行次卡储值核销", "餐厅预约取号叫号", "销售售前项目管理系统（CRM）"],
@@ -298,6 +316,7 @@ const washReport = {
     "/tmp/app-audit-src/2026-1229-0907-97023c59/screens/02-clerk-patch-user.png",
     "/tmp/reports/audit-wash/screens/03-reconcile.png",
   ],
+  token_usage: { ...tokenUsageFixture, complete: false },
 };
 
 const createdReport = {
@@ -348,6 +367,7 @@ const resolverFixture = {
         is_privileged: false,
       },
     ],
+    token_usage: tokenUsageFixture,
   },
   host: "agent-zt.alpha.bladeai.com.cn",
   session_id: "2026-1229-0907-97023c59",
@@ -407,6 +427,9 @@ describe("总览看板（/）", () => {
     expect(screen.getByTestId("kpi-d-count-value")).toHaveTextContent("1");
     expect(screen.getByTestId("kpi-avg-score-value")).toHaveTextContent("75.7");
     expect(screen.getByText("3 个场景 · 2 个模型")).toBeInTheDocument();
+    expect(
+      screen.getByText("平均生成消耗 124.5k Token（BA 口径）"),
+    ).toBeInTheDocument();
 
     // 顶栏：仅 2 个导航 Tab + 主题切换 + 新建按钮
     const nav = screen.getByRole("navigation", { name: "主导航" });
@@ -438,6 +461,7 @@ describe("总览看板（/）", () => {
       "体检时间",
       "Agent / 模式",
       "评级与得分",
+      "生成 Token",
       "缺陷统计",
       "核心判定摘要",
     ]) {
@@ -454,11 +478,13 @@ describe("总览看板（/）", () => {
     expect(washRow).toHaveTextContent(washTime);
     expect(washRow).toHaveTextContent("blade-agent / enterprise");
     expect(washRow).toHaveTextContent("Grade D · 48");
+    expect(washRow).toHaveTextContent("124.5k");
+    expect(washRow).toHaveTextContent("入 110.0k · 出 14.5k");
     expect(washRow).toHaveTextContent("P0:1");
     expect(washRow).toHaveTextContent("P1:2");
     expect(washRow).toHaveTextContent("P2:2");
     expect(washRow).toHaveTextContent("触发 P0 熔断（1 项恶性缺陷）：普通店员可直接篡改高权账号");
-    expect(within(washRow as HTMLElement).getByRole("link", { name: "查看详情 →" })).toHaveAttribute(
+    expect(within(washRow as HTMLElement).getByRole("link", { name: "详情 →" })).toHaveAttribute(
       "href",
       "/audits/audit-wash",
     );
@@ -579,6 +605,22 @@ describe("制品体检详情（/audits/:auditId）", () => {
     expect(screen.getByText("https://21000-wash-test.alpha.bladeai.site")).toBeInTheDocument();
     expect(screen.getByText("blade-agent / enterprise")).toBeInTheDocument();
     expect(screen.getByText(/触发 P0 熔断（1 项恶性缺陷）/)).toBeInTheDocument();
+
+    // 生成 Token 开销（BA /stats 口径）
+    const tokenStrip = screen.getByTestId("token-usage-strip");
+    expect(tokenStrip).toHaveTextContent("生成 Token 开销（BA 口径）");
+    expect(tokenStrip).toHaveTextContent("124.5k");
+    expect(tokenStrip).toHaveTextContent("部分采样");
+    expect(tokenStrip).toHaveTextContent("输入");
+    expect(tokenStrip).toHaveTextContent("110.0k");
+    expect(tokenStrip).toHaveTextContent("输出");
+    expect(tokenStrip).toHaveTextContent("14.5k");
+    expect(tokenStrip).toHaveTextContent("缓存命中率");
+    expect(tokenStrip).toHaveTextContent("72%");
+    expect(tokenStrip).toHaveTextContent("主会话 / 子代理");
+    expect(tokenStrip).toHaveTextContent("98.0k / 26.5k");
+    expect(tokenStrip).toHaveTextContent("42");
+    expect(tokenStrip).toHaveTextContent("2m 15s");
 
     const uniqueKey = screen.getByTestId("detail-unique-key");
     expect(uniqueKey).toHaveTextContent("社区洗车行次卡储值核销");
@@ -803,6 +845,13 @@ describe("发起新体检（/new）", () => {
     expect(within(summary).getByText(/已拉取 12 个前端\/蓝图文件/)).toBeInTheDocument();
     expect(within(summary).getByText(/我开了家社区洗车行/)).toBeInTheDocument();
     expect(within(summary).getByText("blade-agent / enterprise · local/Qwen4-35B-A3B-FP8")).toBeInTheDocument();
+    expect(
+      within(summary).getByText("生成 Token（来自 /stats · BA 口径）"),
+    ).toBeInTheDocument();
+    expect(summary).toHaveTextContent("124.5k");
+    expect(summary).toHaveTextContent("缓存命中 72%");
+    expect(summary).toHaveTextContent("42 次请求");
+    expect(summary).toHaveTextContent("2m 15s");
 
     // 解析步骤日志
     const resolveLog = screen.getByTestId("resolve-log");
@@ -838,6 +887,7 @@ describe("发起新体检（/new）", () => {
       run_browser: true,
       run_api_redteam: true,
       run_static: true,
+      token_usage: tokenUsageFixture,
     });
     const payload = startCall?.body as {
       gateway_cookie: string;
@@ -881,7 +931,12 @@ describe("发起新体检（/new）", () => {
     const calls = installFetch({
       "GET /api/credentials": { body: { items: [] } },
       "POST /api/credentials": { status: 201, body: { ok: true } },
-      "POST /api/resolvers/blade-agent": { body: resolverFixture },
+      "POST /api/resolvers/blade-agent": {
+        body: {
+          ...resolverFixture,
+          target: { ...resolverFixture.target, token_usage: null },
+        },
+      },
     });
 
     renderAt("/new");
@@ -921,7 +976,11 @@ describe("发起新体检（/new）", () => {
       credential_label: "控制台保存",
     });
 
-    await screen.findByTestId("resolved-summary");
+    const summary = await screen.findByTestId("resolved-summary");
+    expect(
+      within(summary).getByText("生成 Token（来自 /stats · BA 口径）"),
+    ).toBeInTheDocument();
+    expect(summary).toHaveTextContent("暂未获取到（不影响体检）");
 
     // 解析响应未标记已保存时，前端补调 POST /api/credentials
     await waitFor(() =>

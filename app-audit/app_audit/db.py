@@ -195,6 +195,14 @@ class AuditStore:
             grade_reason = str(data.get("grade_reason") or "")
         conclusion = str(data.get("conclusion") or default_conclusion)
         conclusion_label = str(data.get("conclusion_label") or default_label)
+        token_usage = data.get("token_usage")
+        if not isinstance(token_usage, dict):
+            token_usage = None
+        total_tokens: int | None = None
+        if token_usage is not None:
+            raw_total = token_usage.get("total_tokens")
+            if isinstance(raw_total, (int, float)) and not isinstance(raw_total, bool):
+                total_tokens = int(round(raw_total))
         return {
             "audit_id": row["audit_id"],
             "created_at": row["created_at"],
@@ -212,6 +220,8 @@ class AuditStore:
             "p0_count": row["p0_count"],
             "p1_count": row["p1_count"],
             "p2_count": row["p2_count"],
+            "token_usage": token_usage,
+            "total_tokens": total_tokens,
         }
 
     def list_recent(
@@ -287,6 +297,27 @@ class AuditStore:
             else 0.0
         )
         grade_a_rate = round((grade_a_count / total) * 100, 1) if total else 0.0
+        token_items = [i for i in filtered_items if i.get("token_usage")]
+        token_audit_count = len(token_items)
+        total_tokens_sum = sum(
+            i["total_tokens"]
+            for i in filtered_items
+            if isinstance(i.get("total_tokens"), int)
+        )
+        avg_tokens = (
+            int(
+                round(
+                    sum(
+                        i["total_tokens"]
+                        for i in token_items
+                        if isinstance(i.get("total_tokens"), int)
+                    )
+                    / token_audit_count
+                )
+            )
+            if token_audit_count
+            else None
+        )
 
         # Defect aggregation & root-cause distribution from the filtered reports.
         title_groups: dict[str, dict[str, Any]] = {}
@@ -371,6 +402,9 @@ class AuditStore:
                 "grade_b_count": grade_b_count,
                 "p0_block_count": p0_block_count,
                 "avg_score": avg_score,
+                "total_tokens_sum": total_tokens_sum,
+                "avg_tokens": avg_tokens,
+                "token_audit_count": token_audit_count,
                 "scenario_count": len(scenarios),
                 "model_count": len(models),
             },

@@ -46,6 +46,20 @@ export interface ProbeSummary {
   stats?: Record<string, unknown>;
 }
 
+export interface TokenUsage {
+  source: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  complete: boolean;
+  cache_hit_ratio: number | null;
+  model_requests: number;
+  subagent_runs: number;
+  duration_ms: number;
+  main_total_tokens: number | null;
+  subagent_total_tokens: number | null;
+}
+
 export interface AuditReport {
   schema_version: string;
   audit_id: string;
@@ -68,6 +82,7 @@ export interface AuditReport {
   /** 直白中文结论键与标签（由后端按 Grade 生成，界面不展示内部协议术语）。 */
   conclusion: string;
   conclusion_label: string;
+  token_usage?: TokenUsage | null;
 }
 
 /* ---------- 发起体检（POST /api/audits） ---------- */
@@ -96,6 +111,7 @@ export interface AuditTargetPayload {
   run_browser: boolean;
   run_api_redteam: boolean;
   run_static: boolean;
+  token_usage?: TokenUsage | null;
 }
 
 /* ---------- 总览看板（GET /api/dashboard） ---------- */
@@ -111,6 +127,9 @@ export interface DashboardKpis {
   avgScore: number;
   scenarioCount: number;
   modelCount: number;
+  avgTokens: number | null;
+  totalTokensSum: number;
+  tokenAuditCount: number;
 }
 
 export interface AuditRecord {
@@ -128,6 +147,8 @@ export interface AuditRecord {
   p1: number;
   p2: number;
   summary: string;
+  token_usage?: TokenUsage | null;
+  totalTokens: number | null;
 }
 
 export interface TopIssue {
@@ -191,6 +212,7 @@ export interface ResolvedTarget {
   sourceSummary: string;
   chatUrl: string;
   credential_host: string;
+  token_usage?: TokenUsage | null;
 }
 
 export interface ResolveResult {

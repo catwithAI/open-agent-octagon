@@ -44,6 +44,28 @@ export function formatPercent(value: number): string {
   return `${Math.round(value)}%`;
 }
 
+/** Token 数展示：≥ 1M 保留 2 位小数，≥ 1k 保留 1 位小数，其余取整。 */
+export function formatTokens(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "—";
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(n);
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(1)}k`;
+  return `${sign}${Math.round(abs)}`;
+}
+
+/** 耗时展示：≥ 60s 为 `Xm Ys`，否则为 `X.Ys`。 */
+export function formatDurationMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "0s";
+  if (ms >= 60_000) {
+    const totalSeconds = Math.round(ms / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${minutes}m ${seconds}s`;
+  }
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
 export function hostOf(value: string): string {
   const raw = value.trim();
   if (!raw) return "";

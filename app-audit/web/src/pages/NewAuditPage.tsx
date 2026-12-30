@@ -9,10 +9,18 @@ import type {
   ResolveResult,
   ResolveStep,
   SavedCredential,
+  TokenUsage,
 } from "../api/types";
 import { useToast } from "../components/Toast";
 import { GRADE_CONCLUSION } from "../lib/audit";
-import { formatScore, hostOf, shorten } from "../lib/format";
+import {
+  formatDurationMs,
+  formatRate,
+  formatScore,
+  formatTokens,
+  hostOf,
+  shorten,
+} from "../lib/format";
 
 type InputMode = "auto" | "manual";
 type LogTone = "info" | "ok" | "warn" | "err" | "running";
@@ -38,6 +46,7 @@ interface Draft {
   user_prompt: string;
   session_id: string;
   credential_host: string;
+  token_usage: TokenUsage | null;
   accounts: AccountRow[];
 }
 
@@ -67,6 +76,7 @@ function initialDraft(): Draft {
     user_prompt: "",
     session_id: "",
     credential_host: "",
+    token_usage: null,
     accounts: [newAccountRow({ is_privileged: true }), newAccountRow({ is_privileged: false })],
   };
 }
@@ -408,6 +418,7 @@ export default function NewAuditPage() {
       user_prompt: target.user_prompt,
       session_id: target.session_id,
       credential_host: target.credential_host || current.credential_host,
+      token_usage: target.token_usage ?? null,
       accounts:
         target.accounts.length > 0
           ? target.accounts.map((acc) => newAccountRow(acc))
@@ -554,6 +565,7 @@ export default function NewAuditPage() {
       run_browser: runBrowser,
       run_api_redteam: runApiRedteam,
       run_static: runStatic,
+      token_usage: draft.token_usage ?? null,
     };
 
     const selected = [
@@ -843,6 +855,37 @@ export default function NewAuditPage() {
                         <code className="ic">/files</code>，免 SSH）
                       </div>
                       <div className="rv">{resolveResult.target.sourceSummary}</div>
+                    </div>
+                    <div className="resolved-item">
+                      <div className="rk">生成 Token（来自 /stats · BA 口径）</div>
+                      <div className="rv">
+                        {resolveResult.target.token_usage ? (
+                          <>
+                            <b>{formatTokens(resolveResult.target.token_usage.total_tokens)}</b>
+                            {!resolveResult.target.token_usage.complete ? (
+                              <span className="tag amber" style={{ marginLeft: 6 }}>
+                                部分采样
+                              </span>
+                            ) : null}
+                            <div className="resolved-sub mono">
+                              入 {formatTokens(resolveResult.target.token_usage.prompt_tokens)} · 出{" "}
+                              {formatTokens(resolveResult.target.token_usage.completion_tokens)}
+                              {resolveResult.target.token_usage.cache_hit_ratio != null
+                                ? ` · 缓存命中 ${formatRate(
+                                    resolveResult.target.token_usage.cache_hit_ratio <= 1
+                                      ? resolveResult.target.token_usage.cache_hit_ratio * 100
+                                      : resolveResult.target.token_usage.cache_hit_ratio,
+                                  )}%`
+                                : ""}
+                              {` · ${resolveResult.target.token_usage.model_requests} 次请求 · ${formatDurationMs(
+                                resolveResult.target.token_usage.duration_ms,
+                              )}`}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="card-sub">暂未获取到（不影响体检）</span>
+                        )}
+                      </div>
                     </div>
                     <div className="resolved-item resolved-item-wide">
                       <div className="rk">原始需求原话（来自第 1 条用户消息）</div>

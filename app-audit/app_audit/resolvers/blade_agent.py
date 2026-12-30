@@ -12,7 +12,7 @@ from urllib.parse import quote, unquote, urlparse
 import httpx
 from pydantic import BaseModel, Field
 
-from ..models import AccountSpec, AuditTarget
+from ..models import AccountSpec, AuditTarget, TokenUsage
 
 # ---------------------------------------------------------------------------
 # Public result / auth models
@@ -951,6 +951,160 @@ def _looks_binary(content: bytes) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Session token stats parsing
+# ---------------------------------------------------------------------------
+
+
+def _as_float(value: Any, default: float = 0.0) -> float:
+    if isinstance(value, bool) or value is None:
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return default
+    return default
+
+
+def _stat_total(section: dict[str, Any], key: str) -> float | None:
+    """Extract a numeric ``total`` from a BA stats metric block."""
+    block = section.get(key)
+    if isinstance(block, dict):
+        val = block.get("total")
+        if val is None and "value" in block:
+            val = block.get("value")
+    else:
+        val = block
+    if val is None:
+        return None
+    return _as_float(val)
+
+
+def _section_token_total(section: dict[str, Any]) -> int | None:
+    block = section.get("total_tokens")
+    if isinstance(block, dict):
+        if block.get("total") is not None:
+            return int(round(_as_float(block.get("total"))))
+        if block.get("partial_total") is not None:
+            return int(round(_as_float(block.get("partial_total"))))
+        prompt = _stat_total(section, "prompt_tokens") or 0.0
+        completion = _stat_total(section, "completion_tokens") or 0.0
+        if prompt or completion:
+            return int(round(prompt + completion))
+        return None
+    if block is not None:
+        return int(round(_as_float(block)))
+    return None
+
+
+def parse_session_stats(data: dict) -> TokenUsage | None:
+    """Parse BA's ``GET /api/sessions/{id}/stats`` payload into ``TokenUsage``."""
+    if not isinstance(data, dict):
+        return None
+    if "total" not in data and "main" not in data:
+        nested = data.get("data")
+        if isinstance(nested, dict):
+            data = nested
+
+    total_block = data.get("total")
+    if not isinstance(total_block, dict):
+        total_block = data.get("main") if isinstance(data.get("main"), dict) else {}
+
+    prompt_tokens = int(round(_stat_total(total_block, "prompt_tokens") or 0.0))
+    completion_tokens = int(round(_stat_total(total_block, "completion_tokens") or 0.0))
+
+    tt_block = total_block.get("total_tokens")
+    if isinstance(tt_block, dict):
+        raw_total = tt_block.get("total")
+        partial_total = tt_block.get("partial_total")
+        if raw_total is not None:
+            total_tokens = int(round(_as_float(raw_total)))
+        elif partial_total is not None:
+            total_tokens = int(round(_as_float(partial_total)))
+        else:
+            total_tokens = prompt_tokens + completion_tokens
+        complete = bool(
+            tt_block.get("complete")
+            if "complete" in tt_block
+            else raw_total is not None
+        )
+    elif tt_block is not None:
+        total_tokens = int(round(_as_float(tt_block)))
+        complete = True
+    else:
+        total_tokens = prompt_tokens + completion_tokens
+        complete = False
+
+    cache_block = total_block.get("cache_hit_ratio")
+    cache_val = (
+        cache_block.get("value") if isinstance(cache_block, dict) else cache_block
+    )
+    cache_hit_ratio = float(cache_val) if cache_val is not None else None
+
+    mreq_block = total_block.get("model_requests")
+    if isinstance(mreq_block, dict):
+        model_requests = int(
+            mreq_block.get("sample_count") or mreq_block.get("value") or 0
+        )
+    else:
+        model_requests = int(mreq_block or 0)
+
+    subagent_runs = int(total_block.get("subagent_run_count") or 0)
+
+    chat_duration = _stat_total(total_block, "chat_turn_duration_ms") or 0.0
+    if chat_duration > 0:
+        duration_ms = int(round(chat_duration))
+    else:
+        model_duration = _stat_total(total_block, "model_duration_ms") or 0.0
+        tool_duration = _stat_total(total_block, "tool_duration_ms") or 0.0
+        duration_ms = int(round(model_duration + tool_duration))
+
+    if total_tokens == 0 and model_requests == 0:
+        return None
+
+    main_block = data.get("main") if isinstance(data.get("main"), dict) else {}
+    subagents_block = (
+        data.get("subagents") if isinstance(data.get("subagents"), dict) else {}
+    )
+
+    return TokenUsage(
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=total_tokens,
+        complete=complete,
+        cache_hit_ratio=cache_hit_ratio,
+        model_requests=model_requests,
+        subagent_runs=subagent_runs,
+        duration_ms=duration_ms,
+        main_total_tokens=_section_token_total(main_block) if main_block else None,
+        subagent_total_tokens=(
+            _section_token_total(subagents_block) if subagents_block else None
+        ),
+    )
+
+
+def _format_token_usage_summary(usage: TokenUsage) -> str:
+    extra: list[str] = []
+    if usage.main_total_tokens is not None or usage.subagent_total_tokens is not None:
+        split: list[str] = []
+        if usage.main_total_tokens is not None:
+            split.append(f"主 {usage.main_total_tokens:,}")
+        if usage.subagent_total_tokens is not None:
+            split.append(f"子 {usage.subagent_total_tokens:,}")
+        extra.append(" + ".join(split))
+    if usage.cache_hit_ratio is not None:
+        extra.append(f"缓存命中 {round(usage.cache_hit_ratio * 100)}%")
+    detail = f"总 Token {usage.total_tokens:,}"
+    if extra:
+        detail += f"（{'，'.join(extra)}）"
+    if not usage.complete:
+        detail += "（部分统计）"
+    return detail
+
+
+# ---------------------------------------------------------------------------
 # Main resolver
 # ---------------------------------------------------------------------------
 
@@ -991,6 +1145,7 @@ def resolve_blade_agent_chat(
     downloaded_texts: dict[str, str] = {}
     session_payload: dict[str, Any] = {}
     messages_raw: list[Any] = []
+    token_usage: TokenUsage | None = None
 
     def add_candidate(
         url: str,
@@ -1042,6 +1197,36 @@ def resolve_blade_agent_chat(
                 session_payload,
                 ("title", "name", "target_name", "session_name", "topic"),
             ) or f"Blade Agent {session_id[:12]}"
+
+        # 1b. Session token stats (graceful: 404/error never fails resolution)
+        try:
+            resp = http.get(f"{origin}/api/sessions/{session_id}/stats", headers=headers)
+            if resp.status_code == 200:
+                try:
+                    stats_data = resp.json()
+                except ValueError:
+                    stats_data = None
+                token_usage = (
+                    parse_session_stats(stats_data)
+                    if isinstance(stats_data, dict)
+                    else None
+                )
+                if token_usage is not None:
+                    add_step("stats", "ok", _format_token_usage_summary(token_usage))
+                else:
+                    add_step("stats", "warn", "stats 接口未返回可统计的 Token 样本")
+            elif resp.status_code == 404:
+                detail = f"GET /api/sessions/{session_id}/stats 返回 HTTP 404"
+                warnings.append(detail)
+                add_step("stats", "warn", detail)
+            else:
+                detail = f"GET /api/sessions/{session_id}/stats 返回 HTTP {resp.status_code}"
+                warnings.append(detail)
+                add_step("stats", "warn", detail)
+        except Exception as exc:  # noqa: BLE001 - resolver must degrade gracefully
+            detail = f"读取会话 Token 统计失败：{exc}"
+            warnings.append(detail)
+            add_step("stats", "warn", detail)
 
         # 2. Preview ports
         port_urls: list[str] = []
@@ -1311,6 +1496,7 @@ def resolve_blade_agent_chat(
             model=model,
             mode=mode,
             session_id=session_id,
+            token_usage=token_usage,
         )
         return ResolveResult(
             target=target,

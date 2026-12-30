@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app_audit import api as api_module
 from app_audit.api import create_app
 from app_audit.db import AuditStore
-from app_audit.models import AuditTarget, Finding
+from app_audit.models import AuditTarget, Finding, TokenUsage
 from app_audit.resolvers.blade_agent import ResolveResult
 from app_audit.scoring import evaluate_findings
 
@@ -381,6 +381,82 @@ def test_audit_uses_saved_credential_and_writes_to_audit_id_dir(
     assert captured_targets[0].gateway_cookie == "blade_token=fallback_cookie_token"
     assert (tmp_path / "reports" / aid).is_dir()
     assert not (tmp_path / "reports" / "target").exists()
+
+
+def test_token_usage_persists_through_audit_and_dashboard_apis(
+    tmp_path: Path, monkeypatch
+) -> None:
+    def fake_run(target: AuditTarget, *, out_root=None, audit_id=None, **kwargs):
+        return evaluate_findings(
+            audit_id=str(audit_id),
+            target_name=target.name,
+            base_url=target.base_url,
+            findings=[],
+            agent=target.agent,
+            model=target.model,
+            mode=target.mode,
+            session_id=target.session_id,
+            token_usage=target.token_usage,
+        )
+
+    monkeypatch.setattr(api_module, "run_audit", fake_run)
+    app = create_app(db_path=tmp_path / "audit.db", artifacts_root=tmp_path / "reports")
+    client = TestClient(app)
+
+    created: list[tuple[str, int]] = []
+    for idx, total in enumerate((100000, 200000), 1):
+        resp = client.post(
+            "/api/audits",
+            json={
+                "name": f"target-{idx}",
+                "base_url": f"https://target-{idx}.example.com",
+                "agent": "blade-agent",
+                "model": "m",
+                "mode": "enterprise",
+                "run_browser": False,
+                "run_api_redteam": False,
+                "run_static": False,
+                "token_usage": TokenUsage(
+                    prompt_tokens=total - 40000,
+                    completion_tokens=40000,
+                    total_tokens=total,
+                    complete=idx == 1,
+                    cache_hit_ratio=0.5,
+                    model_requests=5,
+                    subagent_runs=1,
+                    duration_ms=1234,
+                    main_total_tokens=total - 10000,
+                    subagent_total_tokens=10000,
+                ).model_dump(),
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        created.append((resp.json()["audit_id"], total))
+
+    for aid, total in created:
+        detail = client.get(f"/api/audits/{aid}")
+        assert detail.status_code == 200
+        payload = detail.json()
+        assert payload["token_usage"]["total_tokens"] == total
+        assert payload["token_usage"]["prompt_tokens"] == total - 40000
+        assert payload["token_usage"]["completion_tokens"] == 40000
+        assert payload["token_usage"]["cache_hit_ratio"] == 0.5
+
+    listed = client.get("/api/audits").json()["items"]
+    assert len(listed) == 2
+    by_id = {item["audit_id"]: item for item in listed}
+    for aid, total in created:
+        assert by_id[aid]["token_usage"]["total_tokens"] == total
+        assert by_id[aid]["total_tokens"] == total
+
+    dashboard = client.get("/api/dashboard").json()
+    assert dashboard["kpis"]["token_audit_count"] == 2
+    assert dashboard["kpis"]["total_tokens_sum"] == 300000
+    assert dashboard["kpis"]["avg_tokens"] == 150000
+    dash_by_id = {item["audit_id"]: item for item in dashboard["items"]}
+    for aid, total in created:
+        assert dash_by_id[aid]["token_usage"]["total_tokens"] == total
+        assert dash_by_id[aid]["total_tokens"] == total
 
 
 def test_screenshot_endpoint_serving_and_traversal_rejection(tmp_path: Path) -> None:

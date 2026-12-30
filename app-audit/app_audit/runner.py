@@ -103,6 +103,7 @@ def run_audit(
         model=target.model,
         mode=target.mode,
         session_id=target.session_id,
+        token_usage=target.token_usage,
     )
 
     write_report_bundle(report, work_dir)

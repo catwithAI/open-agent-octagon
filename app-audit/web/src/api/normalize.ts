@@ -21,6 +21,7 @@ import type {
   RootCauseStat,
   SavedCredential,
   Severity,
+  TokenUsage,
   TopIssue,
 } from "./types";
 import {
@@ -87,6 +88,34 @@ function pickDict(obj: unknown, keys: string[]): Dict | null {
     if (isDict(obj[key])) return obj[key] as Dict;
   }
   return null;
+}
+
+/** 归一化后端 BA /api/sessions/{sid}/stats 口径的生成 Token 用量；缺失或非对象时返回 null。 */
+export function normalizeTokenUsage(raw: unknown): TokenUsage | null {
+  if (!isDict(raw)) return null;
+  const source = pickText(raw, ["source", "usage_source"]);
+  const prompt_tokens = pickNum(raw, ["prompt_tokens", "input_tokens"]) ?? 0;
+  const completion_tokens = pickNum(raw, ["completion_tokens", "output_tokens"]) ?? 0;
+  const total_tokens =
+    pickNum(raw, ["total_tokens", "totalTokens"]) ?? prompt_tokens + completion_tokens;
+  const completeRaw = raw.complete ?? raw.is_complete;
+  const complete =
+    completeRaw === undefined
+      ? true
+      : completeRaw === true || completeRaw === "true" || completeRaw === 1;
+  return {
+    source,
+    prompt_tokens,
+    completion_tokens,
+    total_tokens,
+    complete,
+    cache_hit_ratio: pickNum(raw, ["cache_hit_ratio", "cacheHitRatio", "cache_hit_rate"]),
+    model_requests: pickNum(raw, ["model_requests", "modelRequests"]) ?? 0,
+    subagent_runs: pickNum(raw, ["subagent_runs", "subagentRuns"]) ?? 0,
+    duration_ms: pickNum(raw, ["duration_ms", "durationMs"]) ?? 0,
+    main_total_tokens: pickNum(raw, ["main_total_tokens", "main_session_tokens"]),
+    subagent_total_tokens: pickNum(raw, ["subagent_total_tokens", "subagent_tokens"]),
+  };
 }
 
 function clampPercent(value: number): number {
@@ -183,6 +212,7 @@ export function normalizeAuditRecord(raw: unknown, index = 0): AuditRecord {
     "reason",
     "conclusion",
   ]);
+  const token_usage = normalizeTokenUsage(pickDict(record, ["token_usage", "tokenUsage"]));
 
   return {
     auditId,
@@ -199,6 +229,8 @@ export function normalizeAuditRecord(raw: unknown, index = 0): AuditRecord {
     p1,
     p2,
     summary: summary || defaultGradeSummary(grade, p0, p1, p2),
+    token_usage,
+    totalTokens: token_usage ? token_usage.total_tokens : null,
   };
 }
 
@@ -249,6 +281,26 @@ const AVG_SCORE_KEYS = [
   "avg_total_score",
   "average_total_score",
   "score_avg",
+];
+const AVG_TOKENS_KEYS = [
+  "avg_tokens",
+  "avg_token_usage",
+  "avg_total_tokens",
+  "average_tokens",
+  "mean_tokens",
+  "token_avg",
+];
+const TOTAL_TOKENS_SUM_KEYS = [
+  "total_tokens_sum",
+  "total_tokens_used",
+  "tokens_total",
+  "token_total",
+];
+const TOKEN_AUDIT_COUNT_KEYS = [
+  "token_audit_count",
+  "token_count",
+  "tokens_audit_count",
+  "audits_with_token_usage",
 ];
 const SCENARIO_COUNT_KEYS = [
   "scenario_count",
@@ -544,6 +596,23 @@ export function normalizeDashboard(
       ? audits.reduce((sum, item) => sum + item.score, 0) / audits.length
       : 0);
 
+  const tokenAuditCountDerived = audits.filter((item) => item.token_usage != null).length;
+  const totalTokensDerived = audits.reduce((sum, item) => sum + (item.totalTokens ?? 0), 0);
+  const avgTokensDerived =
+    tokenAuditCountDerived > 0 ? totalTokensDerived / tokenAuditCountDerived : null;
+  const avgTokens =
+    pickNum(kpiRoot, AVG_TOKENS_KEYS) ??
+    pickNum(root, AVG_TOKENS_KEYS) ??
+    avgTokensDerived;
+  const totalTokensSum =
+    pickNum(kpiRoot, TOTAL_TOKENS_SUM_KEYS) ??
+    pickNum(root, TOTAL_TOKENS_SUM_KEYS) ??
+    totalTokensDerived;
+  const tokenAuditCount =
+    pickNum(kpiRoot, TOKEN_AUDIT_COUNT_KEYS) ??
+    pickNum(root, TOKEN_AUDIT_COUNT_KEYS) ??
+    tokenAuditCountDerived;
+
   const scenarioCount =
     countFrom(pick(kpiRoot, SCENARIO_COUNT_KEYS)) ??
     countFrom(pick(root, SCENARIO_COUNT_KEYS)) ??
@@ -595,6 +664,9 @@ export function normalizeDashboard(
       avgScore,
       scenarioCount: scenarioCount || scenarios.length,
       modelCount: modelCount || models.length,
+      avgTokens,
+      totalTokensSum,
+      tokenAuditCount,
     },
     audits,
     scenarios,
@@ -764,6 +836,9 @@ export function normalizeAuditReport(raw: unknown): AuditReport {
       .filter(Boolean),
     conclusion: pickText(record, ["conclusion"]),
     conclusion_label: pickText(record, ["conclusion_label"]) || GRADE_CONCLUSION[grade],
+    token_usage:
+      normalizeTokenUsage(pickDict(record, ["token_usage", "tokenUsage"])) ??
+      normalizeTokenUsage(pickDict(root, ["token_usage", "tokenUsage"])),
   };
 }
 
@@ -952,6 +1027,13 @@ export function normalizeResolveResponse(
     layers.map((layer) => pick(layer, ["accounts", "test_accounts", "users"])).find((value) => value !== undefined);
   const accounts = normalizeAccounts(accountsRaw);
 
+  const tokenUsageRaw =
+    pickDict(targetObj, ["token_usage", "tokenUsage"]) ??
+    layers
+      .map((layer) => pickDict(layer, ["token_usage", "tokenUsage"]))
+      .find((value) => value !== null);
+  const token_usage = normalizeTokenUsage(tokenUsageRaw);
+
   const sourceSummaryRaw = source([
     "source_summary",
     "source_description",
@@ -1002,6 +1084,7 @@ export function normalizeResolveResponse(
     sourceSummary,
     chatUrl,
     credential_host,
+    token_usage,
   };
 
   const errorText = pickText(root, ["error", "error_message"]) || pickText(resultDict, ["error", "error_message"]);

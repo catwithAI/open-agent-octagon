@@ -7,7 +7,7 @@ import html
 import json
 from pathlib import Path
 
-from .models import AuditReport, Finding, ReproStep
+from .models import AuditReport, Finding, ReproStep, TokenUsage
 from .scoring import report_to_verdict
 
 ROOT_CAUSE_LABELS = {
@@ -55,6 +55,19 @@ def _relative_img_path(path_str: str | None, base_dir: Path | None) -> str | Non
     return p.name if p.parent.name != "screens" else f"screens/{p.name}"
 
 
+def _token_usage_line(usage: TokenUsage) -> str:
+    parts = [
+        f"生成 Token：总 {usage.total_tokens:,}",
+        f"prompt {usage.prompt_tokens:,} / completion {usage.completion_tokens:,}",
+    ]
+    if usage.cache_hit_ratio is not None:
+        parts.append(f"缓存命中 {round(usage.cache_hit_ratio * 100)}%")
+    if not usage.complete:
+        parts.append("部分统计")
+    parts.append("口径：BA 会话统计")
+    return " ｜ ".join(parts)
+
+
 def _effective_steps(f: Finding) -> list[ReproStep]:
     if f.repro_steps:
         return f.repro_steps
@@ -81,12 +94,16 @@ def render_markdown(report: AuditReport) -> str:
         f"- **元信息**：agent=`{report.agent}` ｜ model=`{report.model}` ｜ mode=`{report.mode}` ｜ session=`{report.session_id or '-'}`",
         f"- **问题汇总**：P0={report.counts.get('P0', 0)} ｜ P1={report.counts.get('P1', 0)} ｜ P2={report.counts.get('P2', 0)} ｜ 总计={report.counts.get('total', 0)}",
         "- **详细复现 Bug 清单**：见同目录 [`bug-list.html`](./bug-list.html) / [`bug-list.md`](./bug-list.md)",
+    ]
+    if report.token_usage is not None:
+        lines.append(f"- **{_token_usage_line(report.token_usage)}**")
+    lines.extend([
         "",
         "## 一、五维底线得分（满分 100，犯错扣分）",
         "",
         "| 维度 | 得分 | 满分 | 扣分 | 问题数 |",
         "|---|---:|---:|---:|---:|",
-    ]
+    ])
     for d in report.dimensions:
         lines.append(f"| {d.label} | **{d.score}** | {d.max_score} | -{d.deductions} | {d.finding_count} |")
 
@@ -349,6 +366,11 @@ def render_html(report: AuditReport) -> str:
         f"<li><code>{html.escape(p.name)}</code> <b>[{html.escape(p.status)}]</b> ({p.duration_ms}ms) — {html.escape(p.detail)}</li>"
         for p in report.probes
     )
+    token_html = (
+        f'<div class="meta">{html.escape(_token_usage_line(report.token_usage))}</div>'
+        if report.token_usage is not None
+        else ""
+    )
 
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -394,6 +416,7 @@ def render_html(report: AuditReport) -> str:
     <div>
       <h1>{html.escape(report.target_name)}</h1>
       <div class="meta">URL: {html.escape(report.base_url)} · Agent: {html.escape(report.agent)} · Model: {html.escape(report.model)} · Mode: {html.escape(report.mode)}</div>
+      {token_html}
       <div class="reason"><b>判定结论：</b>{html.escape(report.grade_reason)}</div>
       <div class="links">→ <a href="./bug-list.html">打开带完整可复现步骤截图的 Bug 清单（bug-list.html）</a></div>
     </div>

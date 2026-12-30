@@ -21,6 +21,7 @@ from .models import (
     Finding,
     Grade,
     ProbeSummary,
+    TokenUsage,
     conclusion_for_grade,
 )
 
@@ -117,6 +118,7 @@ def evaluate_findings(
     model: str = "unknown",
     mode: str = "unknown",
     session_id: str = "",
+    token_usage: TokenUsage | None = None,
 ) -> AuditReport:
     """Build a complete AuditReport from collected findings."""
     dims, total_score = compute_dimensions(findings)
@@ -152,6 +154,7 @@ def evaluate_findings(
         screenshots=screenshots or [],
         conclusion=conclusion,
         conclusion_label=conclusion_label,
+        token_usage=token_usage,
     )
 
 
