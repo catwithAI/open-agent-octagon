@@ -3,8 +3,13 @@ import type {
   AuditTargetPayload,
   CredentialSaveRequest,
   DashboardData,
+  EnrollCodeResponse,
+  Layer2Config,
+  Layer2Job,
   ResolveRequest,
   ResolveResult,
+  RunnerNode,
+  RunnerPatch,
   SavedCredential,
 } from "./types";
 import {
@@ -12,7 +17,11 @@ import {
   normalizeAuditReport,
   normalizeCredentials,
   normalizeDashboard,
+  normalizeEnrollCode,
+  normalizeLayer2Job,
   normalizeResolveResponse,
+  normalizeRunnerNode,
+  normalizeRunners,
 } from "./normalize";
 
 export class ApiError extends Error {
@@ -156,6 +165,66 @@ export const api = {
 
   getReportMarkdown(auditId: string): Promise<string> {
     return requestText(`/api/audits/${encodeURIComponent(auditId)}/report.md`);
+  },
+
+  /* ---------- Layer 2 分布式执行节点 ---------- */
+
+  async listRunners(): Promise<RunnerNode[]> {
+    const raw = await request<unknown>("/api/runners");
+    return normalizeRunners(raw);
+  },
+
+  async createEnrollCode(note?: string): Promise<EnrollCodeResponse> {
+    const body = note ? { note } : {};
+    const raw = await request<unknown>("/api/runners/enroll-codes", jsonInit("POST", body));
+    return normalizeEnrollCode(raw);
+  },
+
+  async updateRunner(runnerId: string, patch: RunnerPatch): Promise<RunnerNode> {
+    const raw = await request<unknown>(
+      `/api/runners/${encodeURIComponent(runnerId)}`,
+      jsonInit("PATCH", patch),
+    );
+    const normalized = normalizeRunnerNode(raw);
+    if (normalized.runner_id) return normalized;
+    // 有些后端 PATCH 只返回 { ok: true }：按补丁构造最小回执，由页面随后刷新列表。
+    const paused = typeof patch.paused === "boolean" ? patch.paused : normalized.paused;
+    return {
+      ...normalized,
+      runner_id: runnerId,
+      paused,
+      status: paused ? "paused" : normalized.status === "paused" ? "online" : normalized.status,
+      max_concurrency: patch.max_concurrency ?? normalized.max_concurrency,
+      name: patch.name ?? normalized.name,
+    };
+  },
+
+  async deleteRunner(runnerId: string): Promise<void> {
+    await request<unknown>(`/api/runners/${encodeURIComponent(runnerId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async triggerAuditLayer2(auditId: string, config: Layer2Config): Promise<Layer2Job> {
+    const raw = await request<unknown>(
+      `/api/audits/${encodeURIComponent(auditId)}/layer2`,
+      jsonInit("POST", config),
+    );
+    const job = normalizeLayer2Job(raw);
+    if (!job) {
+      throw new ApiError("Layer 2 任务响应为空，请稍后重试", { status: 502, body: raw });
+    }
+    return job;
+  },
+
+  async getAuditLayer2(auditId: string): Promise<Layer2Job | null> {
+    try {
+      const raw = await request<unknown>(`/api/audits/${encodeURIComponent(auditId)}/layer2`);
+      return normalizeLayer2Job(raw);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
   },
 };
 

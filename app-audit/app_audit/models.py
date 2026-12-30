@@ -97,6 +97,78 @@ class TokenUsage(BaseModel):
     subagent_total_tokens: int | None = None
 
 
+SupportedAgent = Literal["claude", "codex", "agy", "opencode"]
+
+
+class AgentCapability(BaseModel):
+    name: SupportedAgent
+    path: str
+    version: str = ""
+    available: bool = True
+
+
+class RunnerNode(BaseModel):
+    runner_id: str
+    name: str
+    hostname: str = ""
+    os: str = ""
+    arch: str = ""
+    status: Literal["online", "paused", "offline"] = "online"
+    paused: bool = False
+    agents: list[AgentCapability] = Field(default_factory=list)
+    has_playwright: bool = False
+    max_concurrency: int = 3
+    active_jobs: int = 0
+    last_seen_at: str = ""
+    created_at: str = ""
+
+
+class Layer2Config(BaseModel):
+    enabled: bool = False
+    runner_id: str = ""
+    leader_agent: SupportedAgent = "claude"
+    leader_model: str = ""
+    worker_agent: SupportedAgent = "agy"
+    worker_model: str = ""
+    worker_concurrency: int = 3
+    max_steps_per_mission: int = 12
+
+
+class TestMission(BaseModel):
+    mission_id: str
+    title: str
+    role: str = ""
+    goal: str = ""
+    boundary_checks: list[str] = Field(default_factory=list)
+    expected: str = ""
+    status: Literal["pending", "running", "done", "failed"] = "pending"
+    steps_taken: int = 0
+    findings_count: int = 0
+    error: str = ""
+
+
+class Layer2Job(BaseModel):
+    job_id: str
+    audit_id: str
+    phase: Literal[
+        "queued",
+        "preflight",
+        "planning",
+        "executing",
+        "reviewing",
+        "completed",
+        "failed",
+    ] = "queued"
+    config: Layer2Config
+    assigned_runner_id: str = ""
+    missions: list[TestMission] = Field(default_factory=list)
+    logs: list[dict[str, Any]] = Field(default_factory=list)
+    error: str = ""
+    findings_added: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+
 class AuditTarget(BaseModel):
     name: str
     base_url: str
@@ -125,6 +197,8 @@ class AuditTarget(BaseModel):
     run_static: bool = True
     # Optional generation token accounting for the source session
     token_usage: TokenUsage | None = None
+    # Optional Layer 2 distributed BYOA exploratory testing configuration
+    layer2: Layer2Config | None = None
 
 
 class Finding(BaseModel):
@@ -186,3 +260,4 @@ class AuditReport(BaseModel):
     conclusion: str = ""
     conclusion_label: str = ""
     token_usage: TokenUsage | None = None
+    layer2_job_id: str = ""

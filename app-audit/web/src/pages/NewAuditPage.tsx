@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, readableError } from "../api/client";
 import type {
   AccountSpec,
   AuditReport,
   AuditTargetPayload,
+  Layer2Config,
   ResolvedTarget,
   ResolveResult,
   ResolveStep,
+  RunnerNode,
   SavedCredential,
+  SupportedAgent,
   TokenUsage,
 } from "../api/types";
 import { useToast } from "../components/Toast";
@@ -299,6 +302,17 @@ export default function NewAuditPage() {
   const [runBrowser, setRunBrowser] = useState(true);
   const [runApiRedteam, setRunApiRedteam] = useState(true);
   const [runStatic, setRunStatic] = useState(true);
+
+  const [runners, setRunners] = useState<RunnerNode[]>([]);
+  const [runnersLoaded, setRunnersLoaded] = useState(false);
+  const [layer2Enabled, setLayer2Enabled] = useState(false);
+  const [layer2RunnerId, setLayer2RunnerId] = useState("");
+  const [layer2LeaderAgent, setLayer2LeaderAgent] = useState<SupportedAgent>("claude");
+  const [layer2LeaderModel, setLayer2LeaderModel] = useState("");
+  const [layer2WorkerAgent, setLayer2WorkerAgent] = useState<SupportedAgent>("agy");
+  const [layer2WorkerModel, setLayer2WorkerModel] = useState("");
+  const [layer2WorkerConcurrency, setLayer2WorkerConcurrency] = useState(2);
+  const layer2AutoPicked = useRef(false);
   const [runStatus, setRunStatus] = useState<RunStatus>("idle");
   const [runLogs, setRunLogs] = useState<LogLine[]>([]);
   const [runError, setRunError] = useState<string | null>(null);
@@ -325,6 +339,48 @@ export default function NewAuditPage() {
       active = false;
     };
   }, []);
+
+  /* ---------- Load online runner pool for Layer 2 ---------- */
+  useEffect(() => {
+    let active = true;
+    api
+      .listRunners()
+      .then((items) => {
+        if (active) setRunners(items);
+      })
+      .catch(() => {
+        if (active) setRunners([]);
+      })
+      .finally(() => {
+        if (active) setRunnersLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const onlineRunners = runners.filter((runner) => runner.status === "online" && !runner.paused);
+
+  useEffect(() => {
+    if (!layer2Enabled || layer2AutoPicked.current) return;
+    if (onlineRunners.length > 0) {
+      layer2AutoPicked.current = true;
+      setLayer2RunnerId(onlineRunners[0].runner_id);
+    }
+  }, [layer2Enabled, onlineRunners]);
+
+  function handleToggleLayer2(checked: boolean) {
+    setLayer2Enabled(checked);
+    if (!checked) return;
+    const firstOnline = onlineRunners[0];
+    if (firstOnline) {
+      layer2AutoPicked.current = true;
+      setLayer2RunnerId(firstOnline.runner_id);
+    } else {
+      layer2AutoPicked.current = false;
+      setLayer2RunnerId("");
+    }
+  }
 
   /* ---------- Live elapsed timer while audit is running ---------- */
   useEffect(() => {
@@ -550,6 +606,21 @@ export default function NewAuditPage() {
       }))
       .filter((acc) => Boolean(acc.label || acc.identity || acc.password));
 
+    const layer2Config: Layer2Config | null = layer2Enabled
+      ? {
+          enabled: true,
+          runner_id: onlineRunners.some((runner) => runner.runner_id === layer2RunnerId)
+            ? layer2RunnerId
+            : "",
+          leader_agent: layer2LeaderAgent,
+          leader_model: layer2LeaderModel.trim(),
+          worker_agent: layer2WorkerAgent,
+          worker_model: layer2WorkerModel.trim(),
+          worker_concurrency: layer2WorkerConcurrency,
+          max_steps_per_mission: 12,
+        }
+      : null;
+
     const payload: AuditTargetPayload = {
       name,
       base_url: baseUrl,
@@ -566,6 +637,7 @@ export default function NewAuditPage() {
       run_api_redteam: runApiRedteam,
       run_static: runStatic,
       token_usage: draft.token_usage ?? null,
+      ...(layer2Config ? { layer2: layer2Config } : {}),
     };
 
     const selected = [
@@ -1023,6 +1095,136 @@ export default function NewAuditPage() {
                 </span>
               </span>
             </label>
+
+            <label className="probe-toggle">
+              <input
+                type="checkbox"
+                checked={layer2Enabled}
+                onChange={(event) => handleToggleLayer2(event.target.checked)}
+                disabled={runStatus === "running"}
+              />
+              <span className="probe-toggle-body">
+                <span className="probe-toggle-title">
+                  <b>Layer 2 · 分布式 AI 深度试跑（Leader 强模型 + 多快速视觉 Worker）</b>
+                </span>
+                <span className="card-sub probe-desc">
+                  在 Layer 1 基础地图之上由 Leader 规划业务边界任务，多个快速视觉 Worker 并发真实点测并截图，终审合并进报告
+                </span>
+              </span>
+            </label>
+
+            {layer2Enabled ? (
+              <div className="l2-config" data-testid="layer2-config">
+                <div className="notice warn l2-reach-hint">
+                  请确保所选执行节点可直连被测制品地址，开跑前会先做 1 秒预检
+                </div>
+
+                <div className="l2-field">
+                  <label htmlFor="layer2-runner">执行节点</label>
+                  <select
+                    id="layer2-runner"
+                    value={
+                      onlineRunners.some((runner) => runner.runner_id === layer2RunnerId)
+                        ? layer2RunnerId
+                        : ""
+                    }
+                    onChange={(event) => {
+                      layer2AutoPicked.current = true;
+                      setLayer2RunnerId(event.target.value);
+                    }}
+                    disabled={runStatus === "running"}
+                  >
+                    <option value="">任意在线节点（自动分配）</option>
+                    {onlineRunners.map((runner) => (
+                      <option key={runner.runner_id} value={runner.runner_id}>
+                        {runner.name}（{runner.hostname || runner.runner_id}）
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {runnersLoaded && onlineRunners.length === 0 ? (
+                  <div className="notice warn l2-no-runner">
+                    当前没有在线执行节点：请先前往{" "}
+                    <Link to="/runners" className="l2-inline-link">
+                      执行节点页
+                    </Link>{" "}
+                    点击「+ 接入本机」接入一台电脑。
+                  </div>
+                ) : null}
+
+                <div className="l2-row">
+                  <div className="l2-field">
+                    <label htmlFor="layer2-leader-agent">Leader CLI</label>
+                    <select
+                      id="layer2-leader-agent"
+                      value={layer2LeaderAgent}
+                      onChange={(event) =>
+                        setLayer2LeaderAgent(event.target.value as SupportedAgent)
+                      }
+                      disabled={runStatus === "running"}
+                    >
+                      <option value="claude">claude</option>
+                      <option value="codex">codex</option>
+                      <option value="agy">agy</option>
+                      <option value="opencode">opencode</option>
+                    </select>
+                  </div>
+                  <div className="l2-field">
+                    <label htmlFor="layer2-leader-model">Leader 模型（可选）</label>
+                    <input
+                      id="layer2-leader-model"
+                      value={layer2LeaderModel}
+                      onChange={(event) => setLayer2LeaderModel(event.target.value)}
+                      placeholder="留空用默认，或填如 opus / gpt-5.4"
+                      disabled={runStatus === "running"}
+                    />
+                  </div>
+                </div>
+
+                <div className="l2-field">
+                  <label htmlFor="layer2-worker-agent">Worker CLI</label>
+                  <select
+                    id="layer2-worker-agent"
+                    value={layer2WorkerAgent}
+                    onChange={(event) => setLayer2WorkerAgent(event.target.value as SupportedAgent)}
+                    disabled={runStatus === "running"}
+                  >
+                    <option value="agy">agy</option>
+                    <option value="opencode">opencode</option>
+                    <option value="claude">claude</option>
+                    <option value="codex">codex</option>
+                  </select>
+                </div>
+
+                <div className="l2-row">
+                  <div className="l2-field">
+                    <label htmlFor="layer2-worker-model">Worker 快速视觉模型（可选）</label>
+                    <input
+                      id="layer2-worker-model"
+                      value={layer2WorkerModel}
+                      onChange={(event) => setLayer2WorkerModel(event.target.value)}
+                      placeholder="如 flash / deepseek-v4.1-flash"
+                      disabled={runStatus === "running"}
+                    />
+                  </div>
+                  <div className="l2-field">
+                    <label htmlFor="layer2-worker-concurrency">Worker 并发</label>
+                    <select
+                      id="layer2-worker-concurrency"
+                      value={layer2WorkerConcurrency}
+                      onChange={(event) => setLayer2WorkerConcurrency(Number(event.target.value))}
+                      disabled={runStatus === "running"}
+                    >
+                      <option value={1}>1 路并发</option>
+                      <option value={2}>2 路并发</option>
+                      <option value={3}>3 路并发</option>
+                      <option value={4}>4 路并发</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
             <div className="probe-actions">
               <button

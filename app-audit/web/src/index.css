@@ -2018,6 +2018,421 @@
     background: rgba(30, 41, 59, 0.95);
   }
 
+  /* ---------- Layer 2: runners console ---------- */
+  .l2-notice {
+    border-style: solid;
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--text);
+    line-height: 1.7;
+  }
+
+  .install-card {
+    margin-bottom: 16px;
+    border-color: var(--accent-border);
+  }
+
+  .install-cmd-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .install-cmd {
+    flex: 1 1 420px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-subtle);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.6;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .install-expiry {
+    margin-top: 8px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .install-steps {
+    margin: 10px 0 0;
+    padding-left: 18px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.8;
+  }
+
+  .runner-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .runner-card {
+    padding: 16px 18px;
+  }
+
+  .runner-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .runner-name-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .runner-name-row h2 {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 700;
+  }
+
+  .runner-host {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 5px;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  .runner-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .btn-danger-ghost:hover:not(:disabled) {
+    border-color: var(--red-border);
+    background: var(--red-soft);
+    color: var(--red);
+  }
+
+  .runner-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 14px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .runner-label {
+    margin-bottom: 6px;
+    color: var(--text-dim);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .cli-badges {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .cli-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .cli-badge.on {
+    border-color: var(--green-border);
+    background: var(--green-soft);
+    color: var(--green);
+  }
+
+  .cli-badge.off {
+    background: var(--bg-subtle);
+    color: var(--text-dim);
+    text-decoration: line-through;
+    opacity: 0.75;
+  }
+
+  .cli-badge.playwright {
+    font-family: var(--sans);
+  }
+
+  .runner-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .runner-meta-box {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg-subtle);
+  }
+
+  .runner-concurrency {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .runner-concurrency b {
+    font-family: var(--mono);
+    font-size: 15px;
+  }
+
+  .concurrency-steps {
+    display: flex;
+    gap: 4px;
+  }
+
+  .concurrency-steps .btn {
+    min-width: 28px;
+    padding: 2px 7px;
+  }
+
+  .runner-heartbeat {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .runner-foot-link {
+    margin-top: 16px;
+  }
+
+  /* ---------- Layer 2: config & progress ---------- */
+  .l2-config {
+    margin: 4px 0 10px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg-subtle);
+  }
+
+  .l2-reach-hint,
+  .l2-no-runner {
+    margin-bottom: 10px;
+  }
+
+  .l2-field {
+    margin-bottom: 10px;
+    min-width: 0;
+  }
+
+  .l2-field label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .l2-field input,
+  .l2-field select {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-card);
+    color: var(--text);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .l2-field input::placeholder {
+    color: var(--text-dim);
+  }
+
+  .l2-field input:focus,
+  .l2-field select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
+  .l2-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 10px;
+  }
+
+  .l2-inline-link {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: underline;
+  }
+
+  .btn-layer2 {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .layer2-launch-card {
+    margin-bottom: 14px;
+    border-color: var(--accent-border);
+  }
+
+  .l2-launch-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 12px;
+  }
+
+  .layer2-card {
+    margin-bottom: 16px;
+  }
+
+  .l2-stages {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .l2-stage {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 10px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .l2-stage-index {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: 50%;
+    font-size: 11px;
+    font-family: var(--mono);
+  }
+
+  .l2-stage.active {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .l2-stage.active .l2-stage-index {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .l2-stage.done {
+    border-color: var(--green-border);
+    background: var(--green-soft);
+    color: var(--green);
+  }
+
+  .l2-stage.done .l2-stage-index {
+    border-color: var(--green);
+  }
+
+  .layer2-missions-head {
+    margin-bottom: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-muted);
+  }
+
+  .mission-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .mission-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 11px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-subtle);
+    min-width: 0;
+  }
+
+  .mission-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .mission-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  .mission-role,
+  .mission-goal,
+  .mission-expected,
+  .mission-checks {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .mission-checks {
+    margin: 0;
+    padding-left: 16px;
+  }
+
+  .mission-error {
+    color: var(--red);
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+
+  .mission-meta {
+    display: flex;
+    gap: 10px;
+    margin-top: 2px;
+    color: var(--text-dim);
+    font-size: 11.5px;
+    font-family: var(--mono);
+  }
+
+  .layer2-logs {
+    margin-top: 6px;
+    padding-top: 10px;
+  }
+
+  .log-ts {
+    flex-shrink: 0;
+    color: #64748b;
+  }
+
   /* ---------- Responsive ---------- */
   @media (max-width: 1020px) {
     .grid-4 {
@@ -2050,6 +2465,19 @@
 
     .acc-priv {
       padding: 4px 0;
+    }
+
+    .runner-body,
+    .l2-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .l2-launch-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .l2-stages {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 

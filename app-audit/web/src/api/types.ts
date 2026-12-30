@@ -85,6 +85,8 @@ export interface AuditReport {
   conclusion: string;
   conclusion_label: string;
   token_usage?: TokenUsage | null;
+  /** 若该体检已触发过 Layer 2 深度试跑，后端返回对应任务 ID。 */
+  layer2_job_id?: string;
 }
 
 /* ---------- 发起体检（POST /api/audits） ---------- */
@@ -114,6 +116,8 @@ export interface AuditTargetPayload {
   run_api_redteam: boolean;
   run_static: boolean;
   token_usage?: TokenUsage | null;
+  /** 可选：发起体检时一并触发的 Layer 2 分布式深度试跑配置。 */
+  layer2?: Layer2Config;
 }
 
 /* ---------- 总览看板（GET /api/dashboard） ---------- */
@@ -239,4 +243,83 @@ export interface CredentialSaveRequest {
   host: string;
   auth_value: string;
   label?: string;
+}
+
+/* ---------- Layer 2 分布式执行节点（Runners / Layer2） ---------- */
+
+export type SupportedAgent = "claude" | "codex" | "agy" | "opencode";
+
+export interface AgentCapability {
+  name: SupportedAgent;
+  path: string;
+  version: string;
+  available: boolean;
+}
+
+export interface RunnerNode {
+  runner_id: string;
+  name: string;
+  hostname: string;
+  os: string;
+  arch: string;
+  status: "online" | "paused" | "offline";
+  paused: boolean;
+  agents: AgentCapability[];
+  has_playwright: boolean;
+  max_concurrency: number;
+  active_jobs: number;
+  last_seen_at: string;
+  created_at: string;
+}
+
+export interface EnrollCodeResponse {
+  enroll_code: string;
+  expires_at: string;
+  install_command: string;
+  hub_url: string;
+}
+
+export interface Layer2Config {
+  enabled: boolean;
+  runner_id: string;
+  leader_agent: SupportedAgent;
+  leader_model: string;
+  worker_agent: SupportedAgent;
+  worker_model: string;
+  worker_concurrency: number;
+  max_steps_per_mission: number;
+}
+
+export interface TestMission {
+  mission_id: string;
+  title: string;
+  role: string;
+  goal: string;
+  boundary_checks: string[];
+  expected: string;
+  status: "pending" | "running" | "done" | "failed";
+  steps_taken: number;
+  findings_count: number;
+  error: string;
+}
+
+export interface Layer2Job {
+  job_id: string;
+  audit_id: string;
+  phase: "queued" | "preflight" | "planning" | "executing" | "reviewing" | "completed" | "failed";
+  config: Layer2Config;
+  assigned_runner_id: string;
+  missions: TestMission[];
+  logs: { ts?: string; level?: string; text: string }[];
+  error: string;
+  findings_added: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 更新节点配置时可提交的补丁字段。 */
+export interface RunnerPatch {
+  paused?: boolean;
+  max_concurrency?: number;
+  name?: string;
 }

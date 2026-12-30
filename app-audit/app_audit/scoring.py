@@ -40,7 +40,9 @@ def _dimension_coverage(
     if not probes:
         return ("full", "")
     ok_names = {p.name for p in probes if p.status == "ok"}
-    has_manual = "manual_or_scenario" in ok_names
+    has_manual = (
+        "manual_or_scenario" in ok_names or "layer2_exploratory" in ok_names
+    )
     has_browser = "browser_crawl" in ok_names
     has_redteam = "api_redteam" in ok_names
     has_static = "static_source" in ok_names

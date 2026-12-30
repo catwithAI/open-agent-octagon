@@ -66,6 +66,27 @@ export function formatDurationMs(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+/** 相对时间展示：刚刚 / N 秒前 / N 分钟前 / N 小时前 / N 天前；缺失或非法时返回占位符。 */
+export function formatRelativeTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const normalized = value.trim();
+  if (!normalized) return "—";
+  const safe = normalized.replace(/(\.\d{3})\d+/, "$1");
+  const date = new Date(safe);
+  if (Number.isNaN(date.getTime())) return normalized;
+  const diffMs = Date.now() - date.getTime();
+  if (diffMs < 0) return "刚刚";
+  const seconds = Math.floor(diffMs / 1000);
+  if (seconds < 10) return "刚刚";
+  if (seconds < 60) return `${seconds} 秒前`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  return `${days} 天前`;
+}
+
 export function hostOf(value: string): string {
   const raw = value.trim();
   if (!raw) return "";

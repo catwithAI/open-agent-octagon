@@ -1,7 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, readableError } from "../api/client";
-import type { AuditReport, Finding, Severity } from "../api/types";
+import type {
+  AuditReport,
+  Finding,
+  Layer2Config,
+  Layer2Job,
+  RunnerNode,
+  Severity,
+  SupportedAgent,
+  TestMission,
+} from "../api/types";
 import { Lightbox, type LightboxImage } from "../components/Lightbox";
 import { ErrorState, LoadingState } from "../components/States";
 import { useToast } from "../components/Toast";
@@ -29,6 +38,187 @@ import {
 } from "../lib/format";
 
 type SeverityFilter = "ALL" | Severity;
+
+const ACTIVE_LAYER2_PHASES: Layer2Job["phase"][] = [
+  "queued",
+  "preflight",
+  "planning",
+  "executing",
+  "reviewing",
+];
+
+function isActiveLayer2Phase(phase: Layer2Job["phase"]): boolean {
+  return ACTIVE_LAYER2_PHASES.includes(phase);
+}
+
+const LAYER2_STAGES = [
+  { key: "preflight", label: "连通性预检" },
+  { key: "planning", label: "Leader 规划" },
+  { key: "executing", label: "视觉 Worker 并发试跑" },
+  { key: "reviewing", label: "Leader 终审合并" },
+] as const;
+
+const LAYER2_PHASE_INDEX: Record<Layer2Job["phase"], number> = {
+  queued: 0,
+  preflight: 0,
+  planning: 1,
+  executing: 2,
+  reviewing: 3,
+  completed: 4,
+  failed: -1,
+};
+
+const MISSION_STATUS_LABEL: Record<TestMission["status"], string> = {
+  pending: "待执行",
+  running: "执行中",
+  done: "已完成",
+  failed: "失败",
+};
+
+const MISSION_STATUS_TONE: Record<TestMission["status"], string> = {
+  pending: "",
+  running: "cyan",
+  done: "green",
+  failed: "red",
+};
+
+function logTone(level?: string): "info" | "ok" | "warn" | "err" {
+  const normalized = (level ?? "").toLowerCase();
+  if (normalized === "error" || normalized === "err" || normalized === "fail") return "err";
+  if (normalized === "warn" || normalized === "warning") return "warn";
+  if (normalized === "ok" || normalized === "success" || normalized === "done") return "ok";
+  return "info";
+}
+
+function Layer2ProgressCard({ job }: { job: Layer2Job }) {
+  const currentIndex = LAYER2_PHASE_INDEX[job.phase];
+  const allDone = job.phase === "completed";
+  return (
+    <section
+      className="card layer2-card"
+      aria-label="Layer 2 深度试跑进度"
+      data-testid="layer2-job-card"
+    >
+      <div className="card-title">
+        <span>Layer 2 深度试跑进度</span>
+        <span className="card-sub">
+          {job.job_id ? `任务 ${job.job_id}` : "Layer 2 任务"}
+          {job.assigned_runner_id ? ` · 节点 ${job.assigned_runner_id}` : ""}
+          {` · 状态 ${job.phase}`}
+        </span>
+      </div>
+
+      {job.phase === "failed" ? (
+        <div className="notice error" role="alert" style={{ marginBottom: 12 }}>
+          Layer 2 执行失败：{job.error || "执行节点返回未知错误，请检查制品连通性或更换节点后重试。"}
+        </div>
+      ) : null}
+
+      <div className="l2-stages" role="list" aria-label="Layer 2 执行阶段">
+        {LAYER2_STAGES.map((stage, index) => {
+          const state = allDone
+            ? "done"
+            : currentIndex > index
+              ? "done"
+              : currentIndex === index
+                ? "active"
+                : "pending";
+          return (
+            <div
+              key={stage.key}
+              role="listitem"
+              className={`l2-stage ${state}`}
+              data-stage={stage.key}
+              data-state={state}
+            >
+              <span className="l2-stage-index">
+                {state === "done" ? "✓" : index + 1}
+              </span>
+              <span className="l2-stage-label">{stage.label}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      {job.findings_added > 0 ? (
+        <div className="card-sub" style={{ marginBottom: 10 }}>
+          本次 Layer 2 新增 <b>{job.findings_added}</b> 条缺陷证据，已合并入体检报告。
+        </div>
+      ) : null}
+
+      <div className="layer2-missions-head">
+        <span>TestMission 任务卡（{job.missions.length}）</span>
+      </div>
+      {job.missions.length === 0 ? (
+        <p className="card-sub">
+          {isActiveLayer2Phase(job.phase)
+            ? "Leader 正在规划业务边界测试任务…"
+            : "本次任务未产出 TestMission 任务卡。"}
+        </p>
+      ) : (
+        <div className="mission-grid">
+          {job.missions.map((mission) => (
+            <article
+              className="mission-card"
+              key={mission.mission_id}
+              data-testid={`mission-${mission.mission_id}`}
+            >
+              <div className="mission-head">
+                <span className="mission-title">{mission.title}</span>
+                <span className={`tag ${MISSION_STATUS_TONE[mission.status]}`.trim()}>
+                  {MISSION_STATUS_LABEL[mission.status]}
+                </span>
+              </div>
+              <div className="mission-role">
+                角色：<code className="ic">{mission.role || "—"}</code>
+              </div>
+              {mission.goal ? <div className="mission-goal">{mission.goal}</div> : null}
+              {mission.boundary_checks.length > 0 ? (
+                <ul className="mission-checks">
+                  {mission.boundary_checks.map((check, index) => (
+                    <li key={index}>{check}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {mission.expected ? (
+                <div className="mission-expected">预期：{mission.expected}</div>
+              ) : null}
+              {mission.error ? <div className="mission-error">错误：{mission.error}</div> : null}
+              <div className="mission-meta">
+                <span>步骤 {mission.steps_taken}</span>
+                <span>发现 {mission.findings_count}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      <details
+        className="adv-details layer2-logs"
+        open={isActiveLayer2Phase(job.phase) || undefined}
+      >
+        <summary>
+          <span className="adv-arrow" aria-hidden="true">
+            ▸
+          </span>
+          执行日志（{job.logs.length}）
+        </summary>
+        {job.logs.length === 0 ? (
+          <p className="card-sub">暂无执行日志。</p>
+        ) : (
+          <div className="run-log" role="log" aria-label="Layer 2 执行日志">
+            {job.logs.map((log, index) => (
+              <div key={index} className={`run-line ${logTone(log.level)}`}>
+                {log.ts ? <span className="log-ts">{log.ts}</span> : null}
+                <span>{log.text}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </details>
+    </section>
+  );
+}
 
 const SEVERITY_CHIPS: { value: SeverityFilter; label: string }[] = [
   { value: "ALL", label: "全部" },
@@ -140,6 +330,77 @@ export default function AuditDetailPage() {
   const [copyingMarkdown, setCopyingMarkdown] = useState(false);
   const toast = useToast();
 
+  const [layer2Job, setLayer2Job] = useState<Layer2Job | null>(null);
+  const [layer2PollToken, setLayer2PollToken] = useState(0);
+  const reloadedLayer2JobRef = useRef<string | null>(null);
+
+  const [launchOpen, setLaunchOpen] = useState(false);
+  const [launchRunners, setLaunchRunners] = useState<RunnerNode[]>([]);
+  const [launchRunnersLoaded, setLaunchRunnersLoaded] = useState(false);
+  const [launchRunnerId, setLaunchRunnerId] = useState("");
+  const [launchLeaderAgent, setLaunchLeaderAgent] = useState<SupportedAgent>("claude");
+  const [launchWorkerAgent, setLaunchWorkerAgent] = useState<SupportedAgent>("agy");
+  const [launching, setLaunching] = useState(false);
+
+  /* ---------- Layer 2 任务状态：首次查询 + 活跃阶段每 2.5s 轮询 ---------- */
+  useEffect(() => {
+    let active = true;
+    let timer: number | null = null;
+
+    const poll = async () => {
+      try {
+        const job = await api.getAuditLayer2(auditId);
+        if (!active) return;
+        setLayer2Job((previous) => {
+          // 刚触发完而轮询恰好遇到后端尚未落库的 404 时，保留已提交的本地任务。
+          if (job === null && previous && isActiveLayer2Phase(previous.phase)) return previous;
+          return job ?? previous;
+        });
+        if (job && job.phase === "completed" && reloadedLayer2JobRef.current !== job.job_id) {
+          reloadedLayer2JobRef.current = job.job_id;
+          setReloadToken((value) => value + 1);
+        }
+        if (job && isActiveLayer2Phase(job.phase)) {
+          timer = window.setTimeout(() => {
+            void poll();
+          }, 2500);
+        }
+      } catch {
+        // 查询失败不影响体检报告展示；活跃任务交由下一轮轮询重试。
+      }
+    };
+
+    void poll();
+    return () => {
+      active = false;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [auditId, layer2PollToken]);
+
+  /* ---------- 快速发起面板：按需加载在线节点 ---------- */
+  useEffect(() => {
+    if (!launchOpen) return;
+    let active = true;
+    setLaunchRunnersLoaded(false);
+    api
+      .listRunners()
+      .then((items) => {
+        if (!active) return;
+        setLaunchRunners(items);
+        const firstOnline = items.find((item) => item.status === "online" && !item.paused);
+        if (firstOnline) setLaunchRunnerId(firstOnline.runner_id);
+      })
+      .catch(() => {
+        if (active) setLaunchRunners([]);
+      })
+      .finally(() => {
+        if (active) setLaunchRunnersLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [launchOpen]);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -215,6 +476,45 @@ export default function AuditDetailPage() {
         ? tokenUsage.cache_hit_ratio * 100
         : tokenUsage.cache_hit_ratio;
 
+  const hasActiveLayer2 = Boolean(layer2Job && isActiveLayer2Phase(layer2Job.phase));
+  const hasIncompleteCoverage = report.dimensions.some((dim) => dim.coverage !== "full");
+  const canTriggerLayer2 = !hasActiveLayer2 && hasIncompleteCoverage;
+  const onlineLaunchRunners = launchRunners.filter(
+    (runner) => runner.status === "online" && !runner.paused,
+  );
+  const launchRunnerValue = onlineLaunchRunners.some(
+    (runner) => runner.runner_id === launchRunnerId,
+  )
+    ? launchRunnerId
+    : "";
+
+  async function handleTriggerLayer2() {
+    if (launching) return;
+    setLaunching(true);
+    const config: Layer2Config = {
+      enabled: true,
+      runner_id: launchRunnerValue,
+      leader_agent: launchLeaderAgent,
+      leader_model: "",
+      worker_agent: launchWorkerAgent,
+      worker_model: "",
+      worker_concurrency: 2,
+      max_steps_per_mission: 12,
+    };
+    try {
+      const job = await api.triggerAuditLayer2(id, config);
+      reloadedLayer2JobRef.current = null;
+      setLayer2Job(job);
+      setLaunchOpen(false);
+      setLayer2PollToken((value) => value + 1);
+      toast.show("已提交 Layer 2 深度试跑任务，正在等待执行节点认领");
+    } catch (err) {
+      toast.show(readableError(err), "error");
+    } finally {
+      setLaunching(false);
+    }
+  }
+
   async function handleCopyMarkdown() {
     if (copyingMarkdown) return;
     setCopyingMarkdown(true);
@@ -269,6 +569,16 @@ export default function AuditDetailPage() {
           </span>
         </div>
         <div className="breadcrumb-actions">
+          {canTriggerLayer2 ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-layer2"
+              aria-expanded={launchOpen}
+              onClick={() => setLaunchOpen((value) => !value)}
+            >
+              ⚡ 补充 Layer 2 深度试跑
+            </button>
+          ) : null}
           <a
             className="btn btn-sm"
             href={`/api/audits/${encodedId}/bug-list.html`}
@@ -297,6 +607,98 @@ export default function AuditDetailPage() {
           </button>
         </div>
       </div>
+
+      {launchOpen && canTriggerLayer2 ? (
+        <section
+          className="card layer2-launch-card"
+          aria-label="补充 Layer 2 深度试跑"
+          data-testid="layer2-launch-panel"
+        >
+          <div className="card-title">
+            <span>补充 Layer 2 深度试跑</span>
+            <span className="card-sub">
+              派单前先做 1 秒连通性预检，不通立即终止且不消耗任何模型 Token
+            </span>
+          </div>
+          <div className="l2-launch-grid">
+            <div className="field">
+              <label htmlFor="detail-layer2-runner">执行节点</label>
+              <select
+                id="detail-layer2-runner"
+                value={launchRunnerValue}
+                onChange={(event) => setLaunchRunnerId(event.target.value)}
+                disabled={launching}
+              >
+                <option value="">任意在线节点（自动分配）</option>
+                {onlineLaunchRunners.map((runner) => (
+                  <option key={runner.runner_id} value={runner.runner_id}>
+                    {runner.name}（{runner.hostname || runner.runner_id}）
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="detail-layer2-leader">Leader CLI</label>
+              <select
+                id="detail-layer2-leader"
+                value={launchLeaderAgent}
+                onChange={(event) =>
+                  setLaunchLeaderAgent(event.target.value as SupportedAgent)
+                }
+                disabled={launching}
+              >
+                <option value="claude">claude</option>
+                <option value="codex">codex</option>
+                <option value="agy">agy</option>
+                <option value="opencode">opencode</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="detail-layer2-worker">Worker CLI</label>
+              <select
+                id="detail-layer2-worker"
+                value={launchWorkerAgent}
+                onChange={(event) =>
+                  setLaunchWorkerAgent(event.target.value as SupportedAgent)
+                }
+                disabled={launching}
+              >
+                <option value="agy">agy</option>
+                <option value="opencode">opencode</option>
+                <option value="claude">claude</option>
+                <option value="codex">codex</option>
+              </select>
+            </div>
+          </div>
+          {launchRunnersLoaded && onlineLaunchRunners.length === 0 ? (
+            <div className="notice warn" style={{ marginBottom: 10 }}>
+              当前没有在线执行节点：请先前往{" "}
+              <Link to="/runners" className="l2-inline-link">
+                执行节点页
+              </Link>{" "}
+              接入一台电脑；也可选择「任意在线节点（自动分配）」等待节点上线。
+            </div>
+          ) : null}
+          <div className="probe-actions" style={{ marginTop: 4 }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handleTriggerLayer2()}
+              disabled={launching}
+            >
+              {launching ? "提交中…" : "开始"}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setLaunchOpen(false)}
+              disabled={launching}
+            >
+              取消
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       {/* ---------- Hero card ---------- */}
       <section className="detail-hero" aria-label="体检结论总览">
@@ -388,6 +790,9 @@ export default function AuditDetailPage() {
           </div>
         </section>
       ) : null}
+
+      {/* ---------- Layer 2 distributed deep-run progress ---------- */}
+      {layer2Job ? <Layer2ProgressCard job={layer2Job} /> : null}
 
       {/* ---------- 2-column middle row: dimensions + probes ---------- */}
       <div className="grid-12 detail-middle">
