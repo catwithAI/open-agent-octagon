@@ -1033,3 +1033,96 @@ def test_normalize_worker_action_parses_highlight_texts() -> None:
 
     a2 = _normalize_worker_action({"action": "finish", "highlight_texts": "****1111"})
     assert a2["highlight_texts"] == ["****1111"]
+
+
+def test_detect_service_offline_and_fingerprint_and_prompts() -> None:
+    from app_audit.local_runner.worker import (
+        _compute_screen_fingerprint,
+        _detect_service_offline,
+        _review_prompt,
+        _worker_step_prompt,
+    )
+
+    assert _detect_service_offline(502, "<html>502</html>", [], []) is not None
+    assert _detect_service_offline(200, "正常页面", [{"tag": "button"}], [{"status": 503, "path": "/api/x"}]) is not None
+    assert _detect_service_offline(200, "   ", [], []) is not None
+    assert _detect_service_offline(200, "502 Bad Gateway", [], []) is not None
+    assert _detect_service_offline(200, "洗车行核销台 欢迎登录", [{"tag": "button", "text": "登录"}], []) is None
+
+    fp1 = _compute_screen_fingerprint("页面 A", [{"tag": "button", "text": "提交", "value": "", "disabled": False}])
+    fp2 = _compute_screen_fingerprint("页面 A", [{"tag": "button", "text": "提交", "value": "", "disabled": False}])
+    fp3 = _compute_screen_fingerprint("页面 B", [{"tag": "button", "text": "提交", "value": "", "disabled": False}])
+    assert fp1 == fp2 and fp1 != fp3
+
+    step_p = _worker_step_prompt(
+        {"mission_id": "M1"},
+        3,
+        25,
+        "页面",
+        [],
+        [{"status": 403, "method": "POST", "path": "/api/actions/issueCard", "content_type": "application/json", "body": '{"message":"forbidden"}'}],
+        "/tmp/s.png",
+        stuck_hint="连续 2 步页面内容无变化",
+    )
+    assert "连续 2 步页面内容无变化" in step_p
+    assert "application/json" in step_p
+
+    rev_p = _review_prompt({"name": "洗车行"}, {}, [])
+    assert "content_type" in rev_p and "基础设施" in rev_p
+
+
+def test_execute_layer2_aborts_immediately_on_midrun_service_offline(tmp_path: Path) -> None:
+    from app_audit.local_runner.worker import execute_layer2_job_locally
+
+    review_called = False
+    executed_missions: list[str] = []
+
+    def fake_invoke(agent: str, prompt: str, **kwargs: Any) -> dict[str, Any]:
+        nonlocal review_called
+        if "规划" in prompt:
+            return {
+                "missions": [
+                    {"mission_id": "M1", "title": "任务一", "role": "店长", "goal": "g1", "expected": "e1"},
+                    {"mission_id": "M2", "title": "任务二", "role": "店员", "goal": "g2", "expected": "e2"},
+                    {"mission_id": "M3", "title": "任务三", "role": "店员", "goal": "g3", "expected": "e3"},
+                ]
+            }
+        review_called = True
+        return {"findings": []}
+
+    def fake_worker(mission: dict[str, Any], target: dict[str, Any], config: Any, screens_dir: Path) -> dict[str, Any]:
+        mid = mission["mission_id"]
+        executed_missions.append(mid)
+        if mid == "M1":
+            return {
+                "mission_id": mid,
+                "title": mission["title"],
+                "status": "failed",
+                "steps_taken": 2,
+                "findings": [],
+                "error": "被测服务离线（/api/actions/issueCard 返回 HTTP 502），已中止执行",
+                "env_offline": True,
+            }
+        return {"mission_id": mid, "title": mission["title"], "status": "done", "steps_taken": 1, "findings": [], "error": ""}
+
+    progress_events: list[dict[str, Any]] = []
+    res = execute_layer2_job_locally(
+        {
+            "job": {"job_id": "l2-off", "config": {"leader_agent": "agy", "worker_agent": "agy", "worker_concurrency": 1}},
+            "target": {"name": "洗车行", "base_url": "http://127.0.0.1:21000"},
+            "layer1_summary": {},
+        },
+        tmp_path / "screens",
+        progress_cb=progress_events.append,
+        preflight_fn=lambda url, cookie="": (True, "ok"),
+        invoke_fn=fake_invoke,
+        worker_fn=fake_worker,
+    )
+    assert res["status"] == "failed"
+    assert res["phase"] == "failed"
+    assert res.get("env_offline") is True
+    assert "502" in res["error"]
+    assert review_called is False
+    # Serial concurrency=1: after M1 signals offline, M2/M3 must not run.
+    assert executed_missions == ["M1"]
+    assert progress_events[-1]["phase"] == "failed"

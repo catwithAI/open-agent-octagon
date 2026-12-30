@@ -8,6 +8,7 @@ import os
 import platform
 import socket
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -245,11 +246,36 @@ def run_daemon_once(
         except Exception:
             pass
 
-    result = execute_layer2_job_locally(
-        payload,
-        screens_dir,
-        progress_cb=progress_cb,
-    )
+    stop_hb = threading.Event()
+    hb_thread: threading.Thread | None = None
+    if client is None:
+        def _keep_heartbeat_alive() -> None:
+            while not stop_hb.wait(20.0):
+                try:
+                    _request(
+                        "POST",
+                        base,
+                        "/api/runners/heartbeat",
+                        headers=headers,
+                        body={"active_jobs": 1},
+                        timeout=10.0,
+                    )
+                except Exception:
+                    pass
+
+        hb_thread = threading.Thread(target=_keep_heartbeat_alive, daemon=True)
+        hb_thread.start()
+
+    try:
+        result = execute_layer2_job_locally(
+            payload,
+            screens_dir,
+            progress_cb=progress_cb,
+        )
+    finally:
+        stop_hb.set()
+        if hb_thread is not None:
+            hb_thread.join(timeout=1.0)
 
     # Upload generated screenshots
     uploaded: set[str] = set()

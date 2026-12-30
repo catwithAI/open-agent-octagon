@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import re
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
+from concurrent.futures import CancelledError, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
@@ -425,21 +427,23 @@ def _worker_step_prompt(
     elements: list[dict[str, Any]],
     http_errors: list[dict[str, Any]],
     screenshot_path: str,
+    stuck_hint: str = "",
 ) -> str:
+    stuck_block = f"\n⚠ 防卡死提醒：{stuck_hint}\n" if stuck_hint else ""
     return f"""你是视觉测试 Worker，正在用 Playwright 真实操作被测 Web 应用完成一张 TestMission 任务卡。
 
 任务卡：
 {_safe_json(mission, 3000)}
 
-当前步骤：第 {step} / {max_steps} 步
+当前步骤：第 {step} / {max_steps} 步{stuck_block}
 当前页面可见文字摘要：
 {(body_text or '')[:1800]}
 
 当前页面可交互元素索引（target_index 请使用 index 字段）：
 {_safe_json(elements, 5000)}
 
-本步 HTTP >= 400 响应日志：
-{_safe_json(http_errors, 2000)}
+上一步触发的 HTTP >= 400 响应日志（含 content_type 与 body 摘要）：
+{_safe_json(http_errors, 2500)}
 
 现场截图文件：{screenshot_path}
 
@@ -458,7 +462,8 @@ def _worker_step_prompt(
 规则：
 - 每次只执行一个动作；任务完成或已确认缺陷时 action 使用 "finish"。
 - 真实执行主流程写入与边界/对账检查（例如剩 12 元就输入 12 确认，观察是否报余额不足）。
-- 若页面出现与预期矛盾的报错、算账不一致或凭空卡点，将 bug_suspected 设为 true，在 bug_detail 写明，并在 highlight_texts 列出页面上直接可见的问题文字片段（越精确越好，便于自动红框标注）。"""
+- 若页面出现与预期矛盾的报错、算账不一致或凭空卡点，将 bug_suspected 设为 true，在 bug_detail 写明，并在 highlight_texts 列出页面上直接可见的问题文字片段（越精确越好，便于自动红框标注）。
+- 若同一操作连续无变化或已被错误弹窗阻断，请不要重复点击同一按钮，应换路径或使用 action="finish" 结束本任务。"""
 
 
 def _normalize_worker_action(raw: dict[str, Any]) -> dict[str, Any]:
@@ -638,6 +643,55 @@ def _capture_annotated_step_shot(
             pass
 
 
+_OFFLINE_HTTP_STATUSES = {502, 503, 504}
+_OFFLINE_BODY_MARKERS = (
+    "502 bad gateway",
+    "503 service unavailable",
+    "504 gateway time-out",
+    "504 gateway timeout",
+    "bad gateway",
+    "service temporarily unavailable",
+)
+
+
+def _detect_service_offline(
+    nav_status: int | None,
+    body_text: str,
+    elements: list[dict[str, Any]],
+    http_errors: list[dict[str, Any]],
+) -> str | None:
+    """Detect mid-run target service outage (502/503/504 or completely blank page) to abort immediately."""
+    if nav_status in _OFFLINE_HTTP_STATUSES:
+        return f"被测服务离线（主页面返回 HTTP {nav_status}），已中止执行"
+    for err in http_errors:
+        st = int(err.get("status") or 0)
+        if st in _OFFLINE_HTTP_STATUSES:
+            path = str(err.get("path") or "/")
+            return f"被测服务离线（{path} 返回 HTTP {st}），已中止执行"
+    clean_body = (body_text or "").strip()
+    lower_body = clean_body.lower()
+    for marker in _OFFLINE_BODY_MARKERS:
+        if marker in lower_body and len(clean_body) < 800:
+            return f"被测服务离线（页面显示 {marker}），已中止执行"
+    if len(clean_body) < 5 and len(elements) == 0:
+        return "被测服务离线或已休眠（页面白屏且无任何可交互元素），已中止执行"
+    return None
+
+
+def _compute_screen_fingerprint(
+    body_text: str,
+    elements: list[dict[str, Any]],
+) -> str:
+    """Build a lightweight page-state fingerprint to detect stuck loops."""
+    el_sig = [
+        (e.get("tag"), e.get("text"), e.get("value"), e.get("disabled"))
+        for e in (elements or [])[:60]
+        if isinstance(e, dict)
+    ]
+    payload = (body_text or "").strip()[:2000] + "\n" + json.dumps(el_sig, ensure_ascii=False)
+    return hashlib.sha1(payload.encode("utf-8", errors="ignore")).hexdigest()[:16]
+
+
 def run_vision_worker_mission(
     mission: dict[str, Any],
     target: dict[str, Any],
@@ -645,6 +699,7 @@ def run_vision_worker_mission(
     screens_dir: str | Path,
     *,
     invoke_fn: Callable[..., Any] | None = None,
+    abort_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Run one mission with a Runner-managed Playwright loop driven by the Worker CLI."""
     mission_id = str(mission.get("mission_id") or "M1")
@@ -667,7 +722,13 @@ def run_vision_worker_mission(
         "repro_steps": [],
         "logs": [],
         "error": "",
+        "env_offline": False,
     }
+    if abort_event is not None and abort_event.is_set():
+        result["status"] = "failed"
+        result["env_offline"] = True
+        result["error"] = "被测服务已离线，跳过该任务"
+        return result
     if not base_url:
         result["status"] = "failed"
         result["error"] = "target.base_url 为空"
@@ -706,20 +767,75 @@ def run_vision_worker_mission(
                     if resp.status >= 400:
                         path = urlparse(url).path
                         query = urlparse(url).query
+                        ct = ""
+                        try:
+                            ct = str(resp.headers.get("content-type") or "").split(";")[0].strip()
+                        except Exception:
+                            pass
+                        body_snippet = ""
+                        try:
+                            body_snippet = re.sub(r"\s+", " ", resp.text()[:240]).strip()
+                        except Exception:
+                            pass
                         http_errors.append(
                             {
                                 "status": resp.status,
                                 "method": resp.request.method,
                                 "path": path + (("?" + query) if query else ""),
+                                "content_type": ct,
+                                "body": body_snippet[:200],
                             }
                         )
                 except Exception:
                     pass
 
             page.on("response", on_response)
-            page.goto(base_url, wait_until="networkidle", timeout=20000)
+            try:
+                nav_resp = page.goto(base_url, wait_until="networkidle", timeout=20000)
+                nav_status = nav_resp.status if nav_resp is not None else None
+            except Exception as nav_exc:
+                err_txt = str(nav_exc)[:240]
+                if any(k in err_txt for k in ("ERR_CONNECTION_REFUSED", "ERR_NAME_NOT_RESOLVED", "ERR_CONNECTION_RESET", "Timeout")):
+                    if abort_event is not None:
+                        abort_event.set()
+                    result["status"] = "failed"
+                    result["env_offline"] = True
+                    result["error"] = f"被测服务离线或连接超时（{err_txt}），已中止执行"
+                    try:
+                        browser.close()
+                    except Exception:
+                        pass
+                    return result
+                raise
+
             page.wait_for_timeout(500)
             _dismiss_banner(page)
+
+            # Check immediate outage / blank landing before login or LLM call.
+            try:
+                init_elements = page.evaluate(_DOM_SUMMARY_JS)
+                if not isinstance(init_elements, list):
+                    init_elements = []
+            except Exception:
+                init_elements = []
+            try:
+                init_body = (page.inner_text("body") or "").strip()
+            except Exception:
+                init_body = ""
+            init_offline = _detect_service_offline(nav_status, init_body, init_elements, http_errors)
+            if init_offline:
+                if abort_event is not None:
+                    abort_event.set()
+                result["status"] = "failed"
+                result["env_offline"] = True
+                result["error"] = init_offline
+                logs.append({"step": 0, "event": "env_offline", "detail": init_offline})
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+                result["logs"] = logs
+                return result
 
             # Login as mission role when a login form is present.
             acc = _find_account(target, role)
@@ -745,9 +861,18 @@ def run_vision_worker_mission(
             except Exception:
                 login_shot = ""
 
+            last_fingerprint = ""
+            unchanged_streak = 0
+            last_action_was_wait = False
+
             for step in range(1, max_steps + 1):
+                if abort_event is not None and abort_event.is_set():
+                    result["status"] = "failed"
+                    result["env_offline"] = True
+                    result["error"] = "其他任务检测到被测服务离线，已中止执行"
+                    break
+
                 steps_taken = step
-                http_errors.clear()
                 shot_path = str(screens_path / f"{mission_id}-step-{step}.png")
                 try:
                     page.screenshot(path=shot_path)
@@ -758,19 +883,58 @@ def run_vision_worker_mission(
                     elements = page.evaluate(_DOM_SUMMARY_JS)
                 except Exception:
                     elements = []
+                if not isinstance(elements, list):
+                    elements = []
                 try:
                     body_text = (page.inner_text("body") or "").strip()
                 except Exception:
                     body_text = ""
+
+                step_http_errors = list(http_errors)
+                http_errors.clear()
+
+                offline_reason = _detect_service_offline(None, body_text, elements, step_http_errors)
+                if offline_reason:
+                    if abort_event is not None:
+                        abort_event.set()
+                    result["status"] = "failed"
+                    result["env_offline"] = True
+                    result["error"] = offline_reason
+                    logs.append({"step": step, "event": "env_offline", "detail": offline_reason})
+                    break
+
+                cur_fingerprint = _compute_screen_fingerprint(body_text, elements)
+                if last_fingerprint and cur_fingerprint == last_fingerprint and not last_action_was_wait:
+                    unchanged_streak += 1
+                else:
+                    unchanged_streak = 0
+                last_fingerprint = cur_fingerprint
+
+                if unchanged_streak >= 3:
+                    logs.append(
+                        {
+                            "step": step,
+                            "event": "stuck_early_stop",
+                            "detail": "连续 3 步页面状态无变化，触发防卡死早停",
+                        }
+                    )
+                    break
+
+                stuck_hint = (
+                    "连续 2 步页面内容无任何变化！请立即换路径、关闭弹窗或用 action=\"finish\" 结束，切勿重复点击同一按钮。"
+                    if unchanged_streak == 2
+                    else ""
+                )
 
                 prompt = _worker_step_prompt(
                     mission,
                     step,
                     max_steps,
                     body_text,
-                    elements if isinstance(elements, list) else [],
-                    list(http_errors),
+                    elements,
+                    step_http_errors,
                     shot_path,
+                    stuck_hint=stuck_hint,
                 )
                 try:
                     raw = _invoke(
@@ -810,11 +974,13 @@ def run_vision_worker_mission(
                 actual_parts = []
                 if act["observation"]:
                     actual_parts.append(act["observation"])
-                if http_errors:
+                if step_http_errors:
                     actual_parts.append(
                         "HTTP 错误: "
                         + "; ".join(
-                            f"{e['status']} {e['method']} {e['path']}" for e in http_errors[:3]
+                            f"{e['status']} {e['method']} {e['path']}"
+                            + (f" ({e['content_type']}: {e['body'][:80]})" if e.get("body") else "")
+                            for e in step_http_errors[:3]
                         )
                     )
                 step_record = {
@@ -842,7 +1008,7 @@ def run_vision_worker_mission(
                             "mission_id": mission_id,
                             "title": detail[:60],
                             "detail": detail,
-                            "evidence": f"mission={mission_id} step={step} {json.dumps(http_errors[:3], ensure_ascii=False)}",
+                            "evidence": f"mission={mission_id} step={step} {json.dumps(step_http_errors[:3], ensure_ascii=False)}",
                             "repro": f"按任务「{title}」复现",
                             "repro_steps": [dict(s) for s in repro_steps],
                             "screenshot": shot_path or None,
@@ -853,10 +1019,19 @@ def run_vision_worker_mission(
                 if act["action"] in ("finish", "done", "stop"):
                     break
 
+                last_action_was_wait = act["action"] == "wait"
+
                 # Execute the selected action in Playwright.
                 try:
                     if act["action"] == "goto" and act["value"]:
-                        page.goto(act["value"], wait_until="networkidle", timeout=15000)
+                        goto_resp = page.goto(act["value"], wait_until="networkidle", timeout=15000)
+                        if goto_resp is not None and goto_resp.status in _OFFLINE_HTTP_STATUSES:
+                            if abort_event is not None:
+                                abort_event.set()
+                            result["status"] = "failed"
+                            result["env_offline"] = True
+                            result["error"] = f"被测服务离线（跳转到 {act['value']} 返回 HTTP {goto_resp.status}），已中止执行"
+                            break
                     elif act["action"] == "wait":
                         try:
                             wait_ms = int(act["value"] or "800")
@@ -935,6 +1110,7 @@ def _review_prompt(
 4. dimension 只能是：core_flow、zero_basic_errors、no_critical_bugs、zero_invented_friction、no_overbuilding。
 5. root_cause 只能是：model_impl、blueprint_compiler、scaffold_runtime、self_test_gap、unknown。
 6. 重点识别：业务边界与算账自相矛盾、跨页对账不一致、需求减法与凭空卡点。
+7. 必须结合 HTTP 日志中的 content_type 与 body 区分「应用业务权限/校验报错（如 JSON 错误响应）」与「网关/代理/基础设施返回的环境错误（如 HTML 403/502/503 或白屏离线）」——后者属于环境故障而非产品缺陷，必须剔除。
 
 被测目标：
 {_safe_json(target, 5000)}
@@ -1175,8 +1351,22 @@ def execute_layer2_job_locally(
     # Phase 2: Parallel vision workers.
     concurrency = max(1, int(_cfg(config, "worker_concurrency", 3) or 3))
     mission_results: list[dict[str, Any]] = []
+    abort_event = threading.Event()
+    offline_error = ""
 
     def _run_one(index: int, mission: dict[str, Any]) -> dict[str, Any]:
+        if abort_event.is_set():
+            return {
+                "mission_id": mission.get("mission_id", f"M{index + 1}"),
+                "title": mission.get("title", ""),
+                "status": "failed",
+                "steps_taken": 0,
+                "findings": [],
+                "repro_steps": [],
+                "logs": [],
+                "error": "被测服务已离线，跳过该任务",
+                "env_offline": True,
+            }
         try:
             if worker_fn is not None:
                 res = worker_fn(mission, target, config, screens_path)
@@ -1187,6 +1377,7 @@ def execute_layer2_job_locally(
                     config,
                     screens_path,
                     invoke_fn=invoke_fn,
+                    abort_event=abort_event,
                 )
             if not isinstance(res, dict):
                 res = {
@@ -1202,6 +1393,8 @@ def execute_layer2_job_locally(
             res.setdefault("steps_taken", 0)
             res.setdefault("status", "done")
             res.setdefault("error", "")
+            if res.get("env_offline"):
+                abort_event.set()
             return res
         except Exception as exc:
             return {
@@ -1224,14 +1417,26 @@ def execute_layer2_job_locally(
             }
             for fut in as_completed(future_map):
                 idx = future_map[fut]
-                res = fut.result()
+                card = mission_cards[idx]
+                try:
+                    res = fut.result()
+                except CancelledError:
+                    card["status"] = "failed"
+                    card["error"] = "被测服务已离线，任务已取消"
+                    continue
                 mission_results.append(res)
                 findings_count = len(res.get("findings") or [])
-                card = mission_cards[idx]
                 card["status"] = "done" if res.get("status") == "done" else "failed"
                 card["steps_taken"] = int(res.get("steps_taken") or 0)
                 card["findings_count"] = findings_count
                 card["error"] = str(res.get("error") or "")
+                if res.get("env_offline"):
+                    abort_event.set()
+                    if not offline_error:
+                        offline_error = card["error"] or "被测服务中途离线，已中止深度试跑"
+                    for pending_fut in future_map:
+                        if not pending_fut.done():
+                            pending_fut.cancel()
                 logs.append(
                     {
                         "phase": "executing",
@@ -1253,6 +1458,31 @@ def execute_layer2_job_locally(
                         },
                     },
                 )
+
+    # Mid-run service outage: abort immediately without Leader review or polluting findings.
+    if offline_error or abort_event.is_set():
+        final_err = offline_error or "被测服务中途离线，已中止深度试跑"
+        logs.append({"phase": "executing", "level": "error", "message": final_err})
+        _emit_progress(
+            progress_cb,
+            {
+                "phase": "failed",
+                "missions": mission_cards,
+                "error": final_err,
+                "log_entry": {"phase": "failed", "level": "error", "message": final_err},
+            },
+        )
+        return {
+            "status": "failed",
+            "phase": "failed",
+            "env_offline": True,
+            "error": final_err,
+            "findings": [],
+            "missions": mission_cards,
+            "mission_results": mission_results,
+            "logs": logs,
+            "steps_taken": sum(int(m.get("steps_taken") or 0) for m in mission_cards),
+        }
 
     # Phase 3: Leader review.
     _emit_progress(progress_cb, {"phase": "reviewing", "missions": mission_cards, "log_entry": {"phase": "reviewing", "message": "Leader 正在终审定级"}})
