@@ -412,7 +412,7 @@
         </div>
         <div class="sample-switcher">
           <span class="tag">口径：默认 100 分扣分 + P0/P1 熔断</span>
-          <span class="tag purple">已对齐 octagon-verdict-v1</span>
+          <span class="tag purple">自动采集可复现步骤与截图</span>
         </div>
       </div>
 
@@ -531,7 +531,7 @@
           <button class="btn sm" onclick="toast('已导出单文件离线 bug-list.html（内嵌全部步骤截图）')">导出 bug-list.html</button>
           <button class="btn sm" onclick="toast('已导出 bug-list.md + screens/ 截图包')">导出 bug-list.md</button>
           <button class="btn sm" onclick="toast('已复制 Markdown 成绩单（可直贴飞书/PR）')">复制 Markdown</button>
-          <button class="btn sm" onclick="toast('已导出 verdict.json（可接入 release-gate）')">导出 Verdict</button>
+          <button class="btn sm" onclick="toast('已导出 audit-report.json（含完整评分与缺陷明细）')">导出 JSON 报告</button>
         </div>
       </div>
 
@@ -548,8 +548,8 @@
 
         <div class="card">
           <div class="card-title">
-            <span>探针执行回执 &amp; Octagon 契约输出</span>
-            <span class="tag purple">octagon-verdict-v1</span>
+            <span>探针执行回执</span>
+            <span class="tag purple">Layer 1 全自动黑盒</span>
           </div>
           <div id="detailProbes"></div>
         </div>
@@ -754,7 +754,7 @@
         name: '社区洗车行次卡储值核销',
         url: 'https://21000-2026-1229-0907-97023c59-test.alpha.bladeai.site',
         agent: 'blade-agent', model: 'local/Qwen4-35B-A3B-FP8', mode: 'enterprise',
-        grade: 'D', score: 48, verdict: 'block',
+        grade: 'D', score: 48, conclusion: '不通过 · 建议拦截', conclusionTone: 'red',
         reason: '触发 P0 熔断（1 项恶性缺陷）：普通角色（clerk/小李）可直接篡改高权账号（manager/老陈）',
         dims: [
           { label: '主流程可用性', score: 20, max: 30, ded: 10, count: 1 },
@@ -859,7 +859,7 @@
         name: '销售售前项目管理系统（CRM）',
         url: 'https://21000-2026-1229-0422-d528b88c-test.alpha.bladeai.site',
         agent: 'blade-agent', model: 'local/Qwen4-35B-A3B-FP8', mode: 'enterprise',
-        grade: 'D', score: 39, verdict: 'block',
+        grade: 'D', score: 39, conclusion: '不通过 · 建议拦截', conclusionTone: 'red',
         reason: '触发 P0 熔断（1 项恶性缺陷）：普通销售可直接篡改主管账号，且全站四页常驻红框报错',
         dims: [
           { label: '主流程可用性', score: 20, max: 30, ded: 10, count: 1 },
@@ -953,7 +953,7 @@
       'wash-agile': {
         id: 'wash-agile', shortName: '洗车行·敏捷', name: '社区洗车行（敏捷模式对照）', url: 'http://127.0.0.1:21002',
         agent: 'blade-agent', model: 'local/Qwen4-35B-A3B-FP8', mode: 'agile',
-        grade: 'C', score: 68, verdict: 'block',
+        grade: 'C', score: 68, conclusion: '不通过 · 需返工', conclusionTone: 'red',
         reason: '仅可演示/需返工（3 项 P1 缺陷，总分 68 < 70）',
         dims: [
           { label: '主流程可用性', score: 20, max: 30, ded: 10, count: 1 },
@@ -979,7 +979,7 @@
       'wash-pro': {
         id: 'wash-pro', shortName: '洗车行·强模型', name: '社区洗车行（强模型对照）', url: 'http://127.0.0.1:21003',
         agent: 'blade-agent', model: 'strong-model-baseline', mode: 'enterprise',
-        grade: 'B', score: 86, verdict: 'warn',
+        grade: 'B', score: 86, conclusion: '准生产 · 建议小范围试用', conclusionTone: 'purple',
         reason: '准生产/可小范围试用（0 P0 / 0 核心 P1 / 2 P2，总分 86）',
         dims: [
           { label: '主流程可用性', score: 30, max: 30, ded: 0, count: 0 },
@@ -1005,7 +1005,7 @@
       'queue-a': {
         id: 'queue-a', shortName: '餐厅叫号·强模型', name: '餐厅预约取号叫号（强模型对照）', url: 'http://127.0.0.1:21004',
         agent: 'blade-agent', model: 'strong-model-baseline', mode: 'enterprise',
-        grade: 'A', score: 93, verdict: 'pass',
+        grade: 'A', score: 93, conclusion: '通过 · 可直接上线', conclusionTone: 'green',
         reason: '一次生产可用（0 P0 / 0 P1 / 2 P2，总分 93）',
         dims: [
           { label: '主流程可用性', score: 30, max: 30, ded: 0, count: 0 },
@@ -1249,14 +1249,14 @@
 
     function renderDetail() {
       const s = getAuditRecord(activeAuditUid);
-      const vColor = s.verdict === 'pass' ? 'green' : s.verdict === 'warn' ? 'purple' : 'red';
+      const cColor = s.conclusionTone || 'red';
       document.getElementById('detailUniqueKey').innerHTML = `<span>唯一键：</span><b>${s.scenario}</b> · <code class="ic">${s.model}</code> · <span class="mono-time">${s.auditedAt}</span>`;
 
       document.getElementById('detailHero').innerHTML = `
         <div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             <h2 style="font-size:20px;">${s.scenario}</h2>
-            <span class="tag ${vColor}">Verdict: ${s.verdict}</span>
+            <span class="tag ${cColor}">结论：${s.conclusion}</span>
             <span class="tag">${s.agent} / ${s.mode}</span>
           </div>
           <div style="font-size:12.5px;color:var(--text-muted);margin-top:6px;">URL: <code style="font-family:var(--mono);">${s.url}</code> · Model: <code class="ic">${s.model}</code> · 体检时间: <span class="mono-time">${s.auditedAt}</span></div>
@@ -1497,8 +1497,8 @@
         ['ok', '[1/4] browser_crawl: 已启动 Chromium，遍历多角色视图并采集步骤截图'],
         ['warn', '      ↳ 已记录页面交互、网络错误与静态异味证据'],
         ['err', '[2/4] api_redteam: 完成跨角色 API 越权探针（命中项已自动复原）'],
-        ['ok', `[3/4] scoring: 总分 ${sample.score}/100 → Grade ${sample.grade} (Verdict: ${sample.verdict})`],
-        ['ok', '✓ 已入库总览体检表，并生成 bug-list.html / verdict.json'],
+        ['ok', `[3/4] scoring: 总分 ${sample.score}/100 → Grade ${sample.grade}（${sample.conclusion}）`],
+        ['ok', '✓ 已入库总览体检表，并生成 bug-list.html / audit-report.json'],
       ];
       lines.forEach(([cls, text], idx) => {
         setTimeout(() => {
