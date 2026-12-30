@@ -120,6 +120,15 @@ class AuditStore:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS audit_targets (
+                    audit_id TEXT PRIMARY KEY,
+                    target_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS enroll_codes (
                     code_hash TEXT PRIMARY KEY,
                     note TEXT,
@@ -860,6 +869,45 @@ class AuditStore:
                 "SELECT * FROM layer2_jobs WHERE job_id = ?", (job_id,)
             ).fetchone()
             return self._row_to_layer2_job(row) if row else None
+
+    def save_audit_target(self, audit_id: str, target_dict: dict[str, Any]) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO audit_targets (audit_id, target_json, updated_at)
+                VALUES (?, ?, ?)
+                """,
+                (audit_id, json.dumps(target_dict, ensure_ascii=False), now),
+            )
+            conn.commit()
+
+    def get_audit_target(self, audit_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT target_json FROM audit_targets WHERE audit_id = ?",
+                (audit_id,),
+            ).fetchone()
+            if row and row["target_json"]:
+                try:
+                    data = json.loads(row["target_json"])
+                    if isinstance(data, dict):
+                        return data
+                except ValueError:
+                    pass
+            # Fallback to any prior Layer 2 job saved for this audit.
+            jrow = conn.execute(
+                "SELECT target_json FROM layer2_jobs WHERE audit_id = ? ORDER BY created_at DESC LIMIT 1",
+                (audit_id,),
+            ).fetchone()
+            if jrow and jrow["target_json"]:
+                try:
+                    data = json.loads(jrow["target_json"])
+                    if isinstance(data, dict):
+                        return data
+                except ValueError:
+                    pass
+        return None
 
     def get_latest_layer2_job_for_audit(self, audit_id: str) -> Layer2Job | None:
         with self._connect() as conn:

@@ -190,6 +190,7 @@ def create_app(
         aid = new_audit_id()
         report = run_audit(target, out_root=out_root, audit_id=aid)
         store.save(report)
+        store.save_audit_target(aid, target.model_dump(mode="json"))
         if target.layer2 and target.layer2.enabled:
             config = target.layer2.model_copy(update={"enabled": True})
             job = store.create_layer2_job(
@@ -419,12 +420,38 @@ def create_app(
             worker_concurrency=req.worker_concurrency,
             max_steps_per_mission=req.max_steps_per_mission,
         )
+        saved_target = store.get_audit_target(audit_id) or {}
+        inherited_prompt = req.user_prompt or str(saved_target.get("user_prompt") or "")
+        inherited_accounts = (
+            [a.model_dump(mode="json") for a in req.accounts]
+            if req.accounts
+            else list(saved_target.get("accounts") or [])
+        )
+        inherited_cookie = req.gateway_cookie or str(saved_target.get("gateway_cookie") or "")
+        inherited_cred_host = str(saved_target.get("credential_host") or "")
+        if not inherited_cookie:
+            for cand_host in (inherited_cred_host, urlparse(report.base_url).hostname or ""):
+                if not cand_host:
+                    continue
+                cred = store.get_credential(cand_host)
+                if cred:
+                    try:
+                        inherited_cookie = normalize_auth(cred["auth_value"]).gateway_cookie
+                        break
+                    except ValueError:
+                        pass
+        elif "=" not in inherited_cookie:
+            try:
+                inherited_cookie = normalize_auth(inherited_cookie).gateway_cookie
+            except ValueError:
+                pass
         target_dict = {
             "name": report.target_name,
             "base_url": report.base_url,
-            "user_prompt": req.user_prompt,
-            "accounts": [a.model_dump(mode="json") for a in req.accounts],
-            "gateway_cookie": req.gateway_cookie,
+            "user_prompt": inherited_prompt,
+            "accounts": inherited_accounts,
+            "gateway_cookie": inherited_cookie,
+            "credential_host": inherited_cred_host,
             "agent": report.agent,
             "model": report.model,
             "mode": report.mode,

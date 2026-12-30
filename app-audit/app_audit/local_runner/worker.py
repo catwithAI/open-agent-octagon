@@ -159,6 +159,29 @@ def preflight_reachability(
                     f"预检失败：被测地址返回 HTTP {status}（服务未就绪或已休眠），"
                     "请检查本机网络与制品地址后重试",
                 )
+            final_url = str(getattr(resp, "url", "") or "")
+            orig_host = (urlparse(url).hostname or "").lower()
+            final_host = (urlparse(final_url).hostname or "").lower() if final_url else ""
+            if final_host and orig_host and final_host != orig_host and any(
+                kw in final_host for kw in ("oauth", "auth", "sso", "login")
+            ):
+                return (
+                    False,
+                    f"预检失败：访问被网关重定向至统一认证页（{final_host}），"
+                    "请检查 gateway_cookie / blade_token 是否有效或已过期",
+                )
+            body_text = ""
+            try:
+                raw_text = getattr(resp, "text", "")
+                if isinstance(raw_text, str):
+                    body_text = raw_text[:4000]
+            except Exception:
+                body_text = ""
+            if "Blade Auth" in body_text and "统一身份认证" in body_text:
+                return (
+                    False,
+                    "预检失败：被测地址被 Blade Auth 网关拦截，请检查 gateway_cookie / blade_token 是否有效或已过期",
+                )
             return True, f"预检通过：目标地址可达（HTTP {status}）"
         # Stdlib fallback for portable installs without httpx.
         import urllib.error

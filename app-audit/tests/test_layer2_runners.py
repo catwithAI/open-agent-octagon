@@ -934,3 +934,84 @@ def test_extract_json_object_unwraps_agy_response_envelope() -> None:
     parsed = adapters.extract_json_object(raw)
     assert parsed["missions"][0]["mission_id"] == "M1"
     assert parsed["missions"][0]["title"] == "余额边界"
+
+
+def test_preflight_blocks_blade_auth_gateway_redirect() -> None:
+    class _RedirectResp:
+        status_code = 200
+        url = "https://oauth-zt.alpha.bladeai.com.cn/login?redirect=..."
+        text = "<html><title>Blade Auth</title><body>Blade Auth 统一身份认证</body></html>"
+
+    class _FakeClient:
+        def get(self, url, **kwargs):
+            return _RedirectResp()
+
+    ok, msg = worker.preflight_reachability(
+        "https://21000-2026-1229-0907-97023c59-test.alpha.bladeai.site/",
+        "",
+        client=_FakeClient(),
+    )
+    assert ok is False
+    assert "网关" in msg or "统一认证" in msg
+
+
+def test_trigger_layer2_inherits_saved_audit_target_cookie_accounts_and_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app_audit.models import AuditReport, DimensionScore
+
+    def _fake_run_audit(target, *, out_root, audit_id):
+        return AuditReport(
+            audit_id=audit_id,
+            target_name=target.name,
+            base_url=target.base_url,
+            grade="B",
+            grade_reason="ok",
+            total_score=85,
+            dimensions=[
+                DimensionScore(
+                    key="core_flow", label="主流程可用性", max_score=30, score=30, deductions=0, finding_count=0
+                )
+            ],
+            counts={"P0": 0, "P1": 0, "P2": 0, "total": 0},
+            root_cause_counts={},
+            findings=[],
+            probes=[],
+        )
+
+    monkeypatch.setattr("app_audit.api.run_audit", _fake_run_audit)
+    app = create_app(db_path=tmp_path / "a.db", artifacts_root=tmp_path / "reports")
+    client = TestClient(app)
+
+    create_resp = client.post(
+        "/api/audits",
+        json={
+            "name": "洗车行",
+            "base_url": "https://21000-test.alpha.bladeai.site",
+            "gateway_cookie": "blade_token=secret_tok",
+            "user_prompt": "做个洗车行次卡核销系统",
+            "accounts": [
+                {"label": "老陈", "role": "manager", "identity": "laochen@shop.local", "password": "pw", "is_privileged": True}
+            ],
+        },
+    )
+    assert create_resp.status_code == 200
+    audit_id = create_resp.json()["audit_id"]
+
+    # Later trigger Layer 2 with minimal config (no cookie/accounts/prompt passed again)
+    l2_resp = client.post(f"/api/audits/{audit_id}/layer2", json={"leader_agent": "agy"})
+    assert l2_resp.status_code == 200
+    job_id = l2_resp.json()["job_id"]
+
+    # Enroll runner and poll -> claimed payload must include inherited cookie, accounts, and prompt!
+    code = client.post("/api/runners/enroll-codes", json={}).json()["enroll_code"]
+    tok = client.post(
+        "/api/runners/enroll",
+        json={"enroll_code": code, "name": "mac", "agents": _agents(), "has_playwright": True},
+    ).json()["machine_token"]
+    polled = client.post("/api/runners/poll", headers={"Authorization": f"Bearer {tok}"}).json()["job"]
+    assert polled["job"]["job_id"] == job_id
+    assert polled["target"]["gateway_cookie"] == "blade_token=secret_tok"
+    assert polled["target"]["user_prompt"] == "做个洗车行次卡核销系统"
+    assert len(polled["target"]["accounts"]) == 1
+    assert polled["target"]["accounts"][0]["identity"] == "laochen@shop.local"
