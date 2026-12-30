@@ -51,12 +51,13 @@
   │           · 业务逻辑中硬编码具体员工姓名
   │           · index.html / CSS 外链公网 CDN、登录页明文展示测试密码
   │
-  ├── Layer 2 · 业务主流程与对账验证（v1 支持通过 manual_findings 合并入分；v2 脚本化）
-  │     · 端到端业务闭环（录入 → 流转 → 撤销/异常 → 刷新持久化）
-  │     · 关键数字对账（看板汇总 == 明细之和）
-  │     · 二期小改动续改回归（不改崩原主流程、不丢存量数据）
+  ├── Layer 2 · BYOA 分布式 AI 深度试跑（已实现，详见 layer2-distributed-runner.md）
+  │     · 1 秒 Pre-flight 连通性预检（网络不通立即终止，0 Token 损耗）
+  │     · 强模型 Leader（用户本机 claude / codex / agy / opencode）拆解边界与对账任务
+  │     · 多路快速视觉 Worker 并发驱动 Playwright 真实写入/核销/撤销/对账并逐帧截图
+  │     · Leader 终审去重定级后合并入原 AuditReport，覆盖度升级为 full
   │
-  └── Layer 3 · 减法与卡点审查（v1 支持人工复核录入；v2 接 LLM 自动对照原始需求）
+  └── Layer 3 · 减法与卡点审查（随 Layer 2 探索任务一并覆盖，同时支持 manual_findings 补充）
         · 逐菜单/弹窗对照 user_prompt 清点「额外建设项」与「漏做承诺项」
         · 评估零培训业务员首笔操作面临的「凭空概念与多余卡点」
 ```
@@ -64,11 +65,12 @@
 ### 2.3 极简接入：从原对话链接自动解析（Resolver 插件）
 为避免每次发起体检都手工粘贴活体 URL、账号、模型、源码路径与原始需求，同时又不破坏 `app-audit` 与被测 Agent 的解耦原则，在提交体检之前增加一层可选的 **Target Resolver（`POST /api/resolvers/blade-agent` / `app-audit resolve`）**：
 - **最小输入**：仅需 1 条 BA 对话链接（如 `https://agent-zt.alpha.bladeai.com.cn/p/3/chat/{session_id}`）+ 鉴权凭证（`blade_token` Cookie 或 PAT Key，按域名保存一次即可复用）。
-- **自动并行拉取 4 个现有 BA REST 接口**（免 SSH）：
+- **自动并行拉取 5 个现有 BA REST 接口**（免 SSH）：
   1. `GET /api/sessions/{session_id}` → 制品名称、使用模型、Solution/模式；
-  2. `GET /api/sessions/{session_id}/ports` → 活体预览地址（多端口时优先选择 Web 前端端口并支持切换）；
-  3. `GET /api/sessions/{session_id}/messages` → 第 1 条用户消息作为原始需求原话；从末尾助手交付消息抽取多角色测试账号，并按角色关键词自动标记高权账号；
-  4. `GET /api/sessions/{session_id}/ls` + `GET /api/sessions/{session_id}/files/{path}` → 拉取前端与蓝图源码快照到本地临时目录供 Layer 1c 静态扫描，并从登录页 / seed 文件对测试账号做兜底补全；网关鉴权 Cookie 直接复用当前 `blade_token`。
+  2. `GET /api/sessions/{session_id}/stats` → 生成过程累计 Token 开销（主会话 + 子代理、缓存命中率、请求数、耗时，BA 口径；旧版 404 时温和降级）；
+  3. `GET /api/sessions/{session_id}/ports` → 活体预览地址（多端口时优先选择 Web 前端端口并支持切换）；
+  4. `GET /api/sessions/{session_id}/messages` → 第 1 条用户消息作为原始需求原话；从末尾助手交付消息抽取多角色测试账号，并按角色关键词自动标记高权账号；
+  5. `GET /api/sessions/{session_id}/ls`（含 `/ls/{workspace_path}` 有界递归穿透 `project-*` 子目录）+ `GET /api/sessions/{session_id}/files/{path}` → 拉取前端与蓝图源码快照到本地临时目录供 Layer 1c 静态扫描，从 `index.html <title>` 补全业务名、并从登录页 / seed 文件对测试账号做兜底补全；网关鉴权 Cookie 直接复用当前 `blade_token`。
 - **保持平台无关**：Resolver 输出的仍是标准 `AuditTarget` JSON；测非 BA 制品（如 Claude Code、本地端口）时可切回「手动填写」或接入其他 Resolver，探针与评分引擎完全无感知。
 
 ---
@@ -101,9 +103,8 @@
 
 ## 5. 演进路线
 
-- **v1（已完成）**：独立服务骨架、5 维熔断评分、Layer 1 三路黑盒探针、JSON/MD/离线 HTML/`Verdict` 输出、SQLite 持久化、FastAPI 与 CLI、8 条单测 + Monorepo 边界测试。
-- **v1.1（短期打磨）**：过滤 `/favicon.ico` 在浏览器 console 侧的 404 噪音；增强按钮点击探针覆盖「安全提交 + 回滚」探测更多隐藏 400（如 `freezeCard`）。
-- **v2（场景化与矩阵化）**：
-  - 建立贴近生活的标准测试题库（洗车行次卡核销、餐厅预约取号叫号、羽毛球馆/自习室时段预约、食堂团餐预订、物业报修工单）与对应 Layer 2 业务断言；
-  - 接入可选 LLM 减法审查器，自动对比「原始需求 vs 实际菜单/页面」量化额外建设与凭空卡点；
-  - 对接 `kernel/` 与前端矩阵看板，横向对比不同模型/模式/Agent 的 Grade 与高频问题排行。
+- **v1（已完成）**：独立服务骨架、5 维熔断评分（含覆盖度透明标识）、Layer 1 三路黑盒探针（含表格行内安全链接点击、自动关闭预览浮层、`/favicon.ico` 过滤）、JSON/MD/离线 HTML 与带步骤截图 `bug-list.html`、BA 对话链接一键解析器（含递归子项目源码快照与 `/stats` Token 统计）、域名脱敏凭证复用、React Web 控制台与看板（零外链）、CI 门禁与 Monorepo 边界测试。
+- **Layer 2 BYOA 分布式执行节点（已完成 Phase 1，见 [`layer2-distributed-runner.md`](./layer2-distributed-runner.md)）**：参考 Towery 的 `install-runner.sh` + `AUDIT_ENROLL_CODE` 一键接入、1 秒 Pre-flight 连通性预检、`claude / codex / agy / opencode` 适配、Leader 规划/终审 + 多路 Playwright 视觉 Worker 并发试跑、Web「执行节点」管理页与详情实时进度追踪。
+- **后续演进（v2 矩阵与统一计费）**：
+  - 建立贴近生活的标准测试题库（洗车行次卡核销、餐厅预约取号叫号、羽毛球馆/自习室时段预约、食堂团餐预订、物业报修工单）用于版本/模型回归打榜；
+  - 对接 `kernel/` 统一驱动多 Agent 批量跑榜，并按 `attempt_id` 关联 Octagon 统一账本的 Token 与费用统计。
