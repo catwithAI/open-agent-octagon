@@ -1,3 +1,5 @@
+> **⚠️ 历史归档文档**：`octagon-go` 已在 PR #61 中从 Monorepo 移除，本文仅保留作跨语言契约对齐历史记录；现行 v1 契约见 [`docs/contracts/`](../contracts/README.md)。返回 [归档索引](./README.md)。
+
 # Go 内核契约对齐记录（T2.2）
 
 > 日期：2026-12-18  

@@ -316,7 +316,9 @@ class Scorer(Protocol):
 
 POST /runs 不带 task_id 时，后端自动创建临时 Task（`adhoc_<uuid>`）并落库。
 
-## TaskVariant mutation contract
+## TaskVariant mutation contract（历史 Research 扩展契约）
+
+> 说明：Research 实验路由已从执行内核下线，下列 `mutations` 契约与作者文档已归档至 [`docs/archive/`](../archive/README.md)，仅供历史场景兼容参考。
 
 历史环境未声明 `mutations` 时只支持 `baseline`。需要变异的环境必须在
 `meta.yaml` 显式声明；runtime 与 `scripts/lint_env.py` 使用同一校验器：
@@ -335,8 +337,8 @@ surface mutator 仍要求具体 task 声明 `/prompt` mutable region，并为路
 JSON、代码标识符、精确输出及 canary 提供 protected spans；env allowlist 不会覆盖
 task 级语义护栏。
 
-扩展研究 fixture 时请同时遵循：
+历史归档参考：
 
-- [Mutator authoring](./research-mutator-authoring.md)
-- [Profile authoring](./research-profile-authoring.md)
-- [Attack fixture authoring](./research-attack-authoring.md)
+- [Mutator authoring（已归档）](../archive/research-mutator-authoring.md)
+- [Profile authoring（已归档）](../archive/research-profile-authoring.md)
+- [Attack fixture authoring（已归档）](../archive/research-attack-authoring.md)

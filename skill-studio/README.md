@@ -1,8 +1,8 @@
 # octagon-skill-studio
 
-面向 **Skill 能力提升与多模型执行稳定性验证** 的独立调优工作台，通过标准 HTTP 契约对接 Octagon 执行与裁决内核（`kernel/` 或 `octagon-go/`）。
+面向 **Skill 能力提升与多模型执行稳定性验证** 的独立调优工作台，通过标准 HTTP 契约对接 Octagon 执行与裁决内核（[`kernel/`](../kernel/README.md)）。
 
-> 详细架构与界面设计见 [`docs/design.md`](docs/design.md) 及交互概念原型 [`docs/reports/261221-skill-studio-concept.html`](../docs/reports/261221-skill-studio-concept.html)。
+> 完整设计、任务清单与文档索引见 [`docs/skill-studio/`](../docs/skill-studio/README.md)（[设计文档](../docs/skill-studio/design.md) ｜ [实施任务](../docs/skill-studio/tasks.md) ｜ [交互概念原型](../docs/reports/261221-skill-studio-concept.html)）。
 
 ## 核心定位与目标
 
@@ -15,7 +15,7 @@ Skill Studio 的重点不是证明「不带 Skill 会怎样」，而是解决两
 
 - **独立部署**：自有进程 + 独立 SQLite（默认 `skill_studio.db`，WAL + 短事务 + 不可变触发器），与 Octagon `octagon.db` 完全物理隔离；
 - **零源码耦合**：`skill_studio/` 不 import `kernel/` 任何源码，运行期仅依赖 `fastapi / pydantic / httpx / sqlite3`（及标准库）；
-- **统一走 HTTP 契约**：仅通过 `POST /api/v1/runs`、`GET /api/v1/attempts/{id}/evidence`、`GET /api/v1/attempts/{id}/verdict` 与任意兼容 Octagon 内核（Python / Go 均可）交互，支持全部 7 家 Agent 与多模型矩阵：`blade-agent`、`claude-code`、`codex`、`dsh`、`kimi-code`、`opencode`、`mimo-code`；
+- **统一走 HTTP 契约**：仅通过 `POST /api/v1/runs`、`GET /api/v1/attempts/{id}/evidence`、`GET /api/v1/attempts/{id}/verdict` 与任意兼容 Octagon v1 契约的内核交互，支持全部 7 家 Agent 与多模型矩阵：`blade-agent`、`claude-code`、`codex`、`dsh`、`kimi-code`、`opencode`、`mimo-code`；
 - **不重造轮子**：单次执行的完整 ATIF 轨迹、工具调用、Token 统计、Wire 抓包与 Office/PPTX 产物渲染预览完全复用 `kernel/web`，Studio 提供按次一键跳转链接；
 - **面向未来扩展**：数据模型保留 `kind`（`skill | solution | plugin | miniapp`）、`asset_id`、`snapshot_hash` 与只读 `SkillPassport` 契约，当前不强依赖 `blade-hub`，后续可即插即用对接资产市场或 CI 门禁。
 
@@ -33,7 +33,7 @@ Skill Studio 的重点不是证明「不带 Skill 会怎样」，而是解决两
                 │ 1. POST /api/v1/runs (RunSpec) │ 2. GET /v1/snapshots/{sha256}
                 │ 3. GET /api/v1/attempts/{id}/{evidence,verdict}
  ┌──────────────▼────────────────────────────────┴───────────────┐
- │ Octagon Kernel（kernel/ 或 octagon-go/）                       │
+ │ Octagon Kernel（kernel/）                                      │
  │  · 按 snapshot_hash 拉取 Skill 文件并动态挂载进 Agent 会话      │
  │  · 独立会话执行代表场景 → 输出 EvidenceBundle + Verdict        │
  │  · kernel/web 提供单次运行的完整轨迹、Wire 抓包与产物预览       │
@@ -50,7 +50,7 @@ Skill Studio 的重点不是证明「不带 Skill 会怎样」，而是解决两
 | `skill_studio/app.py` | FastAPI 应用工厂 `create_app`、统一错误格式 `{"error":{"code","message"}}`、资产快照注册、矩阵评测编排、证书生成与查询 |
 | `tests/test_studio.py` | 独立 SQLite / 契约客户端 / 证书计算 / mock Octagon HTTP 契约端到端 / AST 依赖边界守护测试 |
 
-> 注：当前 `app.py` 为第一阶段基础骨架；下一步演进（异步多模型稳定性压测、可选对照基线、版本纵向对比 `v1 → v2`、失败模型快速复测、极简 Web 工作台及 `kernel/` 动态挂载 `RunSpec.assets`）的完整设计见 [`docs/design.md`](docs/design.md)。
+> 注：完整架构设计、异步多模型稳定性压测、版本纵向对比 `v1 → v2`、失败模型快速复测、极简 Web 工作台及 `kernel/` 动态挂载 `RunSpec.assets` 见 [`docs/skill-studio/design.md`](../docs/skill-studio/design.md)。
 
 ## 启动
 

@@ -19,7 +19,7 @@
 | GET | `/api/v1/attempts/{attempt_id}/verdict?baseline_attempt_id={baseline_attempt_id}` | 同时计算相对基线的 Diff（`diff_vs_baseline`） |
 
 - 缺失 `attempt_id`：返回 HTTP `404`。
-- 成功：返回 HTTP `200` + 严格符合 `backend/contracts.py` 的 JSON。
+- 成功：返回 HTTP `200` + 严格符合 `octagon-contracts`（[`contracts/octagon_contracts/`](../../contracts/octagon_contracts/__init__.py)，内核经 `kernel/backend/contracts.py` 导出）的 JSON。
 - 向后兼容：历史无 `attempt_provenance`、无 wire manifest、无成本账、无磁盘产物的旧 attempt
   仍可读取；缺字段安全降级为 `coverage: "none"`、`cost.status: "settling"` 等，不会伪造数据。
 

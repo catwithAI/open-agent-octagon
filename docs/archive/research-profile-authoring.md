@@ -1,3 +1,5 @@
+> **⚠️ 历史归档文档**：Research Profile 路由已从执行内核下线，本文仅供历史参考；现行内核接口见 [`docs/kernel/frontend-and-api.md`](../kernel/frontend-and-api.md)。返回 [归档索引](./README.md)。
+
 # Research Profile Authoring
 
 Profile 是版本化、无 secret 的协议默认值，不是自动执行模板。文件放在 `profiles/*.yaml`，

@@ -1,6 +1,6 @@
 # 内核接口与极简控制台
 
-> 详细设计规格见 [`docs/specs/261218-kernel-api-and-console/design.md`](specs/261218-kernel-api-and-console/design.md)。
+> 详细设计规格见 [`docs/specs/261218-kernel-api-and-console/design.md`](../specs/261218-kernel-api-and-console/design.md)。
 
 ## 前端定位与结构（`kernel/web/`）
 
@@ -66,7 +66,7 @@ kernel/web/src/
 
 ### 1. v1 三契约主接口（跨服务与跨语言标准面）
 
-`kernel/` 遵守该契约，并由 [`kernel/tests/contract/test_v1_conformance.py`](../kernel/tests/contract/test_v1_conformance.py) 做一致性校验：
+`kernel/` 遵守该契约，并由 [`kernel/tests/contract/test_v1_conformance.py`](../../kernel/tests/contract/test_v1_conformance.py) 做一致性校验：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

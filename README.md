@@ -19,6 +19,7 @@ comparison** is the primary use case; side-by-side comparison of different agent
 | **Skill Studio** ([`skill-studio/`](skill-studio/)) | **Skill evaluation & iteration workbench.** Standalone Skill evaluation, multi-model matrix comparison, failure diagnosis, and `SKILL.md` iteration. |
 | **Evals** ([`evals/`](evals/)) | **Decoupled scoring & judge service.** Consumes completed runs and produces dimension-level scores; scoring is decoupled from the execution kernel. |
 | **Release Gate** ([`release-gate/`](release-gate/)) | **CI/CD release gate CLI.** Consumes `Verdict` and enforces tiered exit codes: `0` = pass/warn, `2` = block, `3` = infra_error. |
+| **App Audit** ([`app-audit/`](app-audit/)) | **Live web artifact production-readiness audit service.** Runs black-box Playwright UI crawling, cross-role API red-team checks, and static checks against live web apps, producing a 5-dimension grade (`A–D / ERR`) and `Verdict`. |
 
 Stack: Python 3.12+ / FastAPI / SQLite / uv (`kernel/`), React + Vite + TypeScript (`kernel/web/`).
 
@@ -31,11 +32,12 @@ All core services live side-by-side at the repository root — logically decoupl
 | [`kernel/`](kernel/) | **Python execution & collection kernel** (FastAPI backend `backend/` + minimal Chinese console `web/` + scenario SDK `octagon/`) | `cd kernel && uv run pytest -q` / `cd kernel/web && npx tsc -b && npm test` |
 | [`release-gate/`](release-gate/) | **CI release gate CLI** (consumes `Verdict` API; tiered exit codes, shadow ledger, audited overrides) | `cd release-gate && uv sync --extra dev && uv run pytest -q` |
 | [`skill-studio/`](skill-studio/) | **Standalone Skill Studio service** (isolated SQLite, HTTP-only calls to any kernel, issues `SkillPassport`) | `cd skill-studio && uv sync --extra dev && uv run pytest -q` |
-| [`evals/`](evals/) | **Standalone scoring & judge service** (formerly `open-octagon-evals`) | `cd evals && pytest` |
+| [`evals/`](evals/) | **Standalone scoring & judge service** (`octagon-evals`) | `cd evals && uv run --extra dev pytest -q` |
+| [`app-audit/`](app-audit/) | **Live web artifact production-readiness audit service** (`octagon-app-audit`: 5-dimension black-box probes + `Verdict`) | `cd app-audit && uv sync --extra dev --extra server && uv run pytest -q` |
 | [`contracts/`](contracts/) | **Shared v1 contract models** (`octagon-contracts`: zero-dependency Python models for `RunSpec` / `EvidenceBundle` / `Verdict`) | `cd contracts && uv run --with pytest pytest -q` |
 | [`envs/`](envs/) | Shared example scenarios (real production scenario suites stay in separate private repos) | — |
 | [`docker/`](docker/) | Shared agent runtime sandbox image (`docker/agent-runtime`) | `make sandbox-image` |
-| [`docs/`](docs/) | Shared architecture, v1 contract specs, and evolution reports | — |
+| [`docs/`](docs/README.md) | Unified monorepo documentation hub (cross-service architecture, per-service guides, specs, reports & archive) | — |
 
 Run all kernel + service tests from the repo root:
 
@@ -67,7 +69,7 @@ it scans the `envs_path` directory and dynamically loads each scenario's
 └──────────────┘                         └────────────────────┘
 ```
 
-The full contract for writing scenarios is in [docs/environments.md](docs/environments.md).
+The full contract for writing scenarios is in [docs/kernel/environments.md](docs/kernel/environments.md).
 
 ---
 
@@ -187,18 +189,18 @@ framework changes for those envs; judge anchors depend on `judge_result.json` su
 
 ## Docs
 
-- [docs/architecture.md](docs/architecture.md) — architecture & data flow
-- [docs/frontend-and-api.md](docs/frontend-and-api.md) — kernel API boundary & minimal console
-- [docs/specs/261218-kernel-api-and-console/design.md](docs/specs/261218-kernel-api-and-console/design.md) — execution kernel API convergence & minimal console design
-- [docs/specs/261218-platform-split-and-contracts/design.md](docs/specs/261218-platform-split-and-contracts/design.md) — platform split & v1 contracts (`RunSpec` / `EvidenceBundle` / `Verdict`)
-- [docs/reports/261218-octagon-strategic-evolution.md](docs/reports/261218-octagon-strategic-evolution.md) — strategic evolution report
+Start from the unified documentation hub: **[docs/README.md](docs/README.md)**.
+
+- [docs/architecture.md](docs/architecture.md) — monorepo architecture & data flow
+- [docs/scoring-principles.md](docs/scoring-principles.md) — shared evaluation principles
+- [docs/kernel/README.md](docs/kernel/README.md) — Kernel guides ([frontend & API](docs/kernel/frontend-and-api.md), [agents](docs/kernel/agents.md), [scenarios](docs/kernel/environments.md), [prerequisites](docs/kernel/env-prerequisites.md), [Wire observability](docs/kernel/wire-observability.md), [comparison](docs/kernel/comparison.md))
+- [docs/contracts/README.md](docs/contracts/README.md) — v1 contracts & [Verdict/EvidenceBundle HTTP consumer guide](docs/contracts/verdict-api-contract.md)
+- [docs/skill-studio/README.md](docs/skill-studio/README.md) — Skill Studio design & tasks
+- [docs/evals/README.md](docs/evals/README.md) — Evals scoring architecture, pi-judge & scenario spec v2
+- [docs/release-gate/README.md](docs/release-gate/README.md) — Release Gate CLI & probe certification spec
+- [docs/app-audit/README.md](docs/app-audit/README.md) — App Audit design & 5-dimension scoring rubric
+- [docs/specs/README.md](docs/specs/README.md) & [docs/reports/README.md](docs/reports/README.md) — design specs & strategic reports
 - [kernel/tests/contract/README.md](kernel/tests/contract/README.md) — language-agnostic v1 HTTP contract conformance suite
-- [docs/environments.md](docs/environments.md) — scenario & task spec (read before writing scenarios)
-- [docs/env-prerequisites.md](docs/env-prerequisites.md) — scenario prerequisite tiers
-- [docs/scoring-principles.md](docs/scoring-principles.md) — scoring principles
-- [docs/wire-observability.md](docs/wire-observability.md) — Wire observability (capture tiers, redaction boundary, threat model)
-- [docs/wire-observability-demo.md](docs/wire-observability-demo.md) — Wire end-to-end demo
-- [docs/comparison.md](docs/comparison.md) — multi-model comparison & evidence diff design
 
 ---
 
@@ -233,6 +235,7 @@ Octagon 让 Blade Agent 或任意受支持模型运行在内置场景或 Skill �
 | **Skill Studio**（[`skill-studio/`](skill-studio/)） | **Skill 评测与迭代工作台。** 独立完成 Skill 评测、多模型矩阵对比、失败诊断与 `SKILL.md` 迭代。 |
 | **Evals**（[`evals/`](evals/)） | **解耦的评分与裁决服务。** 消费已完成的 run 并产出维度级评分；评分与执行内核解耦。 |
 | **Release Gate**（[`release-gate/`](release-gate/)） | **CI/CD 发版门禁 CLI。** 消费 `Verdict`，按分层退出码执行：`0` = 放行/告警，`2` = 阻断，`3` = 基础设施错误（infra_error）。 |
+| **App Audit**（[`app-audit/`](app-audit/)） | **活体 Web 制品生产可用度评测服务。** 对真实运行的 Web 应用执行多角色黑盒爬点、跨角色 API 越权红队与源码静态检查，输出五维底线分（`A–D / ERR`）与 `Verdict`。 |
 
 技术栈：Python 3.12+ / FastAPI / SQLite / uv（`kernel/`）、React + Vite + TypeScript（`kernel/web/`）。
 
@@ -245,11 +248,12 @@ Octagon 让 Blade Agent 或任意受支持模型运行在内置场景或 Skill �
 | [`kernel/`](kernel/) | **Python 执行与采集内核**（FastAPI 后端 `backend/` + 极简中文控制台 `web/` + 场景运行时 `octagon/`） | `cd kernel && uv run pytest -q` / `cd kernel/web && npx tsc -b && npm test` |
 | [`release-gate/`](release-gate/) | **CI 发版门禁 CLI**（消费 `Verdict` API，支持红黄灯退出码、影子模式账本、带审计例外放行） | `cd release-gate && uv sync --extra dev && uv run pytest -q` |
 | [`skill-studio/`](skill-studio/) | **独立 Skill Studio 服务**（独立 SQLite、HTTP 调任意内核、生成含对照组净增益的 `SkillPassport`） | `cd skill-studio && uv sync --extra dev && uv run pytest -q` |
-| [`evals/`](evals/) | **独立评分与裁决服务**（原 `open-octagon-evals`） | `cd evals && pytest` |
+| [`evals/`](evals/) | **独立评分与裁决服务**（`octagon-evals`） | `cd evals && uv run --extra dev pytest -q` |
+| [`app-audit/`](app-audit/) | **活体 Web 制品生产可用度评测服务**（`octagon-app-audit`：五维底线黑盒体检 + `Verdict`） | `cd app-audit && uv sync --extra dev --extra server && uv run pytest -q` |
 | [`contracts/`](contracts/) | **共享 v1 契约模型**（`octagon-contracts`：零依赖 Python 模型，定义 `RunSpec` / `EvidenceBundle` / `Verdict`） | `cd contracts && uv run --with pytest pytest -q` |
 | [`envs/`](envs/) | 共享示例评测场景（真实业务场景库保持独立私仓挂载） | — |
 | [`docker/`](docker/) | 共享 Agent 运行时沙盒镜像（`docker/agent-runtime`） | `make sandbox-image` |
-| [`docs/`](docs/) | 共享架构、契约规格与调研报告 | — |
+| [`docs/`](docs/README.md) | 统一文档中心（跨服务架构、各子服务指南、设计规格、阶段报告与历史归档） | — |
 
 在仓库根目录一键跑全部服务测试：
 
@@ -278,7 +282,7 @@ make test-services  # 独立服务测试套件
 └──────────────┘                     └────────────────────┘
 ```
 
-写场景的完整契约见 [docs/environments.md](docs/environments.md)。
+写场景的完整契约见 [docs/kernel/environments.md](docs/kernel/environments.md)。
 
 ---
 
@@ -387,18 +391,18 @@ judge 锚点依赖 `scoring-work` 中保留的 `judge_result.json`。
 
 ## 文档
 
-- [docs/architecture.md](docs/architecture.md) — 架构与数据流
-- [docs/frontend-and-api.md](docs/frontend-and-api.md) — 内核接口与极简控制台说明
-- [docs/specs/261218-kernel-api-and-console/design.md](docs/specs/261218-kernel-api-and-console/design.md) — 执行内核接口收敛与极简控制台设计
-- [docs/specs/261218-platform-split-and-contracts/design.md](docs/specs/261218-platform-split-and-contracts/design.md) — 平台拆分与 v1 三契约（`RunSpec` / `EvidenceBundle` / `Verdict`）
-- [docs/reports/261218-octagon-strategic-evolution.md](docs/reports/261218-octagon-strategic-evolution.md) — 战略演进报告
+全仓统一文档入口：**[docs/README.md](docs/README.md)**。
+
+- [docs/architecture.md](docs/architecture.md) — Monorepo 架构与数据流
+- [docs/scoring-principles.md](docs/scoring-principles.md) — 跨服务通用评测原则
+- [docs/kernel/README.md](docs/kernel/README.md) — 执行内核文档（[接口与控制台](docs/kernel/frontend-and-api.md)、[Agent 接入](docs/kernel/agents.md)、[场景与任务规范](docs/kernel/environments.md)、[场景前置依赖](docs/kernel/env-prerequisites.md)、[Wire 观测](docs/kernel/wire-observability.md)、[对比分析设计](docs/kernel/comparison.md)）
+- [docs/contracts/README.md](docs/contracts/README.md) — v1 三契约与 [EvidenceBundle/Verdict HTTP 消费指南](docs/contracts/verdict-api-contract.md)
+- [docs/skill-studio/README.md](docs/skill-studio/README.md) — Skill Studio 设计方案与实施清单
+- [docs/evals/README.md](docs/evals/README.md) — Evals 独立评分层架构、pi-judge 与场景契约 v2
+- [docs/release-gate/README.md](docs/release-gate/README.md) — Release Gate 门禁 CLI 与 Probe 探针认证规范
+- [docs/app-audit/README.md](docs/app-audit/README.md) — App Audit 设计方案与五维底线评分标准
+- [docs/specs/README.md](docs/specs/README.md) & [docs/reports/README.md](docs/reports/README.md) — 设计规格与阶段调研报告
 - [kernel/tests/contract/README.md](kernel/tests/contract/README.md) — 语言无关 v1 HTTP 契约一致性测试套件
-- [docs/environments.md](docs/environments.md) — 场景与任务规范（写场景必读）
-- [docs/env-prerequisites.md](docs/env-prerequisites.md) — 场景前置依赖分级
-- [docs/scoring-principles.md](docs/scoring-principles.md) — 评分原则
-- [docs/wire-observability.md](docs/wire-observability.md) — Wire 通信观测（采集档位、脱敏边界、威胁模型）
-- [docs/wire-observability-demo.md](docs/wire-observability-demo.md) — Wire 观测端到端演示
-- [docs/comparison.md](docs/comparison.md) — 多模型对比与证据差异分析设计
 
 ---
 

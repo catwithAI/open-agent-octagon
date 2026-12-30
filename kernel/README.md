@@ -64,7 +64,8 @@ npx tsc -b && npm test && npm run build
 
 ## 契约与架构文档
 
-- [Monorepo 总览](../README.md)
-- [内核接口与极简控制台说明](../docs/frontend-and-api.md)
+- [Monorepo 总览](../README.md) ｜ [全仓文档中心](../docs/README.md)
+- [Kernel 文档导航](../docs/kernel/README.md)
+- [内核接口与极简控制台说明](../docs/kernel/frontend-and-api.md)
 - [执行内核接口收敛与极简控制台设计](../docs/specs/261218-kernel-api-and-console/design.md)
 - [平台拆分与契约演进清单](../docs/specs/261218-platform-split-and-contracts/tasks.md)

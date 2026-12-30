@@ -1,7 +1,7 @@
 # Skill Studio 设计文档：Skill 能力提升与多模型稳定性调优工作台
 
 > **更新日期**：2026-12-21  
-> **关联概念原型**：[`docs/reports/261221-skill-studio-concept.html`](../../docs/reports/261221-skill-studio-concept.html)  
+> **关联概念原型**：[`docs/reports/261221-skill-studio-concept.html`](../reports/261221-skill-studio-concept.html)  
 > **范围**：打通 `skill-studio/` ↔ `kernel/` 闭环（本期不依赖 `blade-hub`，保留兼容字段以便后续即插即用）
 
 ---

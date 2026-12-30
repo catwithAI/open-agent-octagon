@@ -1,7 +1,7 @@
 # Skill Studio 实施任务清单（`tasks.md`）
 
-> **设计依据**：[`docs/design.md`](design.md)  
-> **交互原型**：[`docs/reports/261221-skill-studio-concept.html`](../../docs/reports/261221-skill-studio-concept.html)  
+> **设计依据**：[`docs/skill-studio/design.md`](./design.md)  
+> **交互原型**：[`docs/reports/261221-skill-studio-concept.html`](../reports/261221-skill-studio-concept.html)  
 > **目标**：打通 `skill-studio/` ↔ `kernel/` 完整闭环，聚焦 **提升 Skill 能力** 与 **保证多模型执行稳定性**，严格保持两服务零源码耦合（仅通过 HTTP 契约交互）。
 
 ---
@@ -122,7 +122,7 @@
 
 ### T5：`skill-studio/web/` — 极简 3 页中文 Web 工作台
 - **范围**：`skill-studio/web/`（新增 React + Vite + TypeScript + Tailwind 项目，沿用 `kernel/web` 视觉规范与深浅色主题）
-- **目标**：严格按 [`261221-skill-studio-concept.html`](../../docs/reports/261221-skill-studio-concept.html) 实现 3 个核心页面，不重造轨迹/产物预览轮子。
+- **目标**：严格按 [`261221-skill-studio-concept.html`](../reports/261221-skill-studio-concept.html) 实现 3 个核心页面，不重造轨迹/产物预览轮子。
 - **子项**：
   - [x] **T5.1 项目脚手架与基础框架**：
     - Vite + React + TypeScript + Tailwind + Vitest；顶部导航、深浅色主题切换、API Client（代理 `/v1`）。

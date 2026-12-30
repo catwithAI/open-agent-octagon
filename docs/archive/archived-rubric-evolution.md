@@ -1,9 +1,11 @@
+> **⚠️ 历史归档文档**：`backend/rubric_evolution/` 已在 PR #61 中从执行内核彻底移除；现行确定性门禁与探针规范见 [`docs/release-gate/extracted-probes-and-gate.md`](../release-gate/extracted-probes-and-gate.md)。返回 [归档索引](./README.md)。
+
 # Rubric Evolution 归档与剥离记录
 
 - **记录日期**：2026-12-18
 - **对应任务**：T1.4 主仓瘦身：剥离已冻结的 `rubric_evolution` 运行时钩子（`chore/detach-rubric-evolution`）
 - **状态**：运行时钩子已断开；目录与历史表暂留，后续独立清理 PR 处理
-- **关联设计**：[`design.md`](../../../self_codes/open-agent-octagon/docs/specs/261218-platform-split-and-contracts/design.md) 第 5 节；审计报告 `docs/reports/261127-project-evaluation/`
+- **关联设计**：[`design.md`](../specs/261218-platform-split-and-contracts/design.md) 第 5 节；审计报告 [`docs/reports/261127-project-evaluation/`](../reports/261127-project-evaluation/README.md)
 
 ---
 

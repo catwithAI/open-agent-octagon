@@ -1,3 +1,5 @@
+> **⚠️ 历史归档文档**：Research 子系统路由已从执行内核下线，本文为历史内部发布记录；现行架构见 [`docs/architecture.md`](../architecture.md)。返回 [归档索引](./README.md)。
+
 # Research Capability Expansion — Internal Release Notes
 
 状态：实现完成，所有新 capability 默认关闭。验收仅使用 fixture、临时 SQLite 与 fake

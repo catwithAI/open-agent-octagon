@@ -354,7 +354,7 @@ def flight_search(departure: str, destination: str, departure_date: str, ...) ->
 Claude Code 是三个 adapter 中 wire injection 能力位最全的：`process_env` /
 `llm_base_url` / `llm_headers`（合并进 `ANTHROPIC_CUSTOM_HEADERS`）/
 `mcp_rewrites` 全部支持。仅当模型走命名第三方 provider 时才挂 HTTP 反代和
-MCP stdio tap，详见 [architecture.md](./architecture.md) 的 "Wire 可观测性子系统"。
+MCP stdio tap，详见 [architecture.md](../architecture.md) 的 "Wire 可观测性子系统"。
 
 ### 失败分类
 

@@ -31,11 +31,11 @@ Probe（探针）是 **scorer 的确定性单元测试**：每个可进入硬门
 
 | 文件 / 目录 | 职责 |
 |---|---|
-| `backend/probes.py` | 探针清单模型 `ProbeSpec`、执行器 `verify_env_probes(env_dir)`、报告模型 `ProbeReport` / `ProbeResult` / `DimensionCertification` |
-| `scripts/verify_probes.py` | CLI 入口，扫描带 `probes/manifest.yaml` 的 env 并输出 JSON 报告 |
+| `kernel/backend/probes.py` | 探针清单模型 `ProbeSpec`、执行器 `verify_env_probes(env_dir)`、报告模型 `ProbeReport` / `ProbeResult` / `DimensionCertification` |
+| `kernel/scripts/verify_probes.py` | CLI 入口，扫描带 `probes/manifest.yaml` 的 env 并输出 JSON 报告 |
 | `envs/example-coding/probes/` | coding 类示例场景的 1 好 + 2 坏离线样本与 `manifest.yaml` |
 | `envs/example-tool-use/probes/` | tool-use / skill 类示例场景的 1 好 + 2 坏离线样本与 `manifest.yaml` |
-| `tests/test_probes.py` | 单测：内置探针全绿、报告结构、manifest 校验、CLI exit 0/1 |
+| `kernel/tests/test_probes.py` | 单测：内置探针全绿、报告结构、manifest 校验、CLI exit 0/1 |
 
 **当前不修改**：`backend/main.py`、`backend/api.py`、既有 `envs/*/scorer.py`。
 探针框架仅只读调用 scorer 的正式评分接口。

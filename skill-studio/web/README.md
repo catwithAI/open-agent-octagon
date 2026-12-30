@@ -3,7 +3,8 @@
 Skill Studio 的极简 3 页中文工作台：管理不可变 Skill 快照、跑多模型 × 多次重复的稳定性评测、查看 L1 归因与 `SkillPassport`，并针对失败模型改写复测。
 
 - 技术栈：React 18 + TypeScript + Vite + Tailwind CSS + React Router + Vitest + Testing Library
-- 视觉规范：沿用 `docs/reports/261221-skill-studio-concept.html` 的深 / 浅色令牌与卡片布局
+- 视觉规范：沿用 [`261221-skill-studio-concept.html`](../../docs/reports/261221-skill-studio-concept.html) 的深 / 浅色令牌与卡片布局
+- 相关文档：[`docs/skill-studio/`](../../docs/skill-studio/README.md) ｜ [`skill-studio/README.md`](../README.md)
 - 后端：`skill-studio`（默认 `http://127.0.0.1:8090`），前端只通过 `/v1` HTTP 契约交互
 
 ## 页面

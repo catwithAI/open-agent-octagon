@@ -1,3 +1,5 @@
+> **⚠️ 历史归档文档**：本文为 2026-09-21 特定评测机（49 号机）的历史配置快照，含旧仓库结构与已弃用配置项，不再作为现行运维手册；请以 [`kernel/octagon.yaml.example`](../../kernel/octagon.yaml.example) 为准。返回 [归档索引](./README.md)。
+
 # 评测机配置速查
 
 写给「要跑横评、但不想读完 339 行 octagon.yaml」的人。

@@ -1,3 +1,5 @@
+> **⚠️ 历史归档文档**：Research 实验与 Mutator 路由已从执行内核下线，本文仅供历史参考；现行场景规范见 [`docs/kernel/environments.md`](../kernel/environments.md)。返回 [归档索引](./README.md)。
+
 # Research Mutator Authoring
 
 Mutator 必须是纯函数：输入 `MutationInput + VariantSpec`，输出确定性 prompt/context delta，
