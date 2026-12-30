@@ -1,0 +1,1274 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Octagon App Audit — 软件工厂制品生产可用度控制台与看板（概念原型）</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --bg-elev: #111827;
+      --bg-card: #151d2e;
+      --bg-subtle: #1c263b;
+      --border: #25324a;
+      --border-strong: #354769;
+      --text: #eef2f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.14);
+      --accent-border: rgba(59, 130, 246, 0.42);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.14);
+      --green-border: rgba(16, 185, 129, 0.4);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --amber-border: rgba(245, 158, 11, 0.4);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.14);
+      --red-border: rgba(239, 68, 68, 0.4);
+      --purple: #8b5cf6;
+      --purple-soft: rgba(139, 92, 246, 0.15);
+      --purple-border: rgba(139, 92, 246, 0.42);
+      --cyan: #06b6d4;
+      --cyan-soft: rgba(6, 182, 212, 0.14);
+      --cyan-border: rgba(6, 182, 212, 0.4);
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    }
+
+    [data-theme="light"] {
+      --bg: #f4f6fb;
+      --bg-elev: #ffffff;
+      --bg-card: #ffffff;
+      --bg-subtle: #eef2f8;
+      --border: #dce3ef;
+      --border-strong: #c2cde0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-dim: #64748b;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.09);
+      --accent-border: rgba(37, 99, 235, 0.35);
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.1);
+      --green-border: rgba(5, 150, 105, 0.35);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.1);
+      --amber-border: rgba(217, 119, 6, 0.35);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.1);
+      --red-border: rgba(220, 38, 38, 0.35);
+      --purple: #7c3aed;
+      --purple-soft: rgba(124, 58, 237, 0.1);
+      --purple-border: rgba(124, 58, 237, 0.35);
+      --cyan: #0891b2;
+      --cyan-soft: rgba(8, 145, 178, 0.1);
+      --cyan-border: rgba(8, 145, 178, 0.35);
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--bg-elev) 90%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+    .brand-logo {
+      width: 28px; height: 28px; border-radius: 8px;
+      background: linear-gradient(135deg, var(--red), var(--amber));
+      display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 800;
+    }
+    .brand-tag {
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border);
+    }
+    .nav-tabs {
+      display: flex; align-items: center; gap: 4px; background: var(--bg-subtle);
+      padding: 4px; border-radius: 10px; border: 1px solid var(--border); overflow-x: auto;
+    }
+    .nav-tab {
+      border: none; background: transparent; color: var(--text-muted);
+      font-size: 13px; font-weight: 500; padding: 6px 14px; border-radius: 7px;
+      cursor: pointer; white-space: nowrap; transition: all 0.15s;
+    }
+    .nav-tab:hover { color: var(--text); }
+    .nav-tab.active { background: var(--bg-card); color: var(--text); font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,0.18); }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; border-radius: 8px;
+      font-size: 12.5px; font-weight: 600; padding: 7px 13px; cursor: pointer;
+      border: 1px solid var(--border); background: var(--bg-card); color: var(--text);
+      transition: all 0.15s; white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--border-strong); background: var(--bg-subtle); }
+    .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn.primary:hover { filter: brightness(1.08); }
+    .btn.sm { padding: 4px 10px; font-size: 12px; }
+
+    /* Layout */
+    .container { max-width: 1320px; margin: 0 auto; padding: 22px 24px 64px; }
+    .view { display: none; }
+    .view.active { display: block; animation: fadeIn 0.18s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+    .section-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+    .section-head h1 { font-size: 20px; font-weight: 700; }
+    .section-head p { font-size: 13px; color: var(--text-muted); margin-top: 3px; }
+
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-12 { display: grid; grid-template-columns: 7fr 5fr; gap: 16px; }
+    @media (max-width: 1020px) {
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-2, .grid-12 { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px 20px; box-shadow: var(--shadow);
+    }
+    .card + .card { margin-top: 16px; }
+    .card-title { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+    .card-sub { font-size: 12px; color: var(--text-muted); font-weight: 400; }
+
+    /* KPI */
+    .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+    .kpi-val { font-size: 28px; font-weight: 800; margin-top: 6px; font-variant-numeric: tabular-nums; letter-spacing: -0.5px; }
+    .kpi-foot { font-size: 12px; color: var(--text-dim); margin-top: 6px; display: flex; align-items: center; gap: 6px; }
+
+    /* Badges & Grades */
+    .grade {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      font-variant-numeric: tabular-nums; border: 1px solid transparent;
+    }
+    .grade.A { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .grade.B { background: var(--cyan-soft); color: var(--cyan); border-color: var(--cyan-border); }
+    .grade.C { background: var(--amber-soft); color: var(--amber); border-color: var(--amber-border); }
+    .grade.D { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+
+    .sev { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .sev.P0 { background: var(--red-soft); color: var(--red); border: 1px solid var(--red-border); }
+    .sev.P1 { background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber-border); }
+    .sev.P2 { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+
+    .tag {
+      display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11.5px;
+      background: var(--bg-subtle); border: 1px solid var(--border); color: var(--text-muted);
+    }
+    .tag.purple { background: var(--purple-soft); color: var(--purple); border-color: var(--purple-border); }
+    .tag.green { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .tag.red { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+
+    /* Matrix Table */
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 11px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    th { font-size: 12px; color: var(--text-muted); font-weight: 600; background: var(--bg-subtle); }
+    .matrix-cell {
+      cursor: pointer; border-radius: 8px; padding: 8px 10px; border: 1px solid transparent;
+      transition: all 0.15s; display: inline-flex; flex-direction: column; gap: 3px; min-width: 132px;
+    }
+    .matrix-cell:hover { border-color: var(--accent-border); background: var(--accent-soft); transform: translateY(-1px); }
+    .matrix-sub { font-size: 11px; color: var(--text-muted); }
+
+    /* Bars */
+    .bar-item { margin-bottom: 13px; }
+    .bar-item:last-child { margin-bottom: 0; }
+    .bar-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; gap: 8px; }
+    .bar-track { height: 9px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.35s ease; }
+
+    /* Detail Hero */
+    .detail-hero {
+      display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap;
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; padding: 20px 24px; margin-bottom: 16px;
+    }
+    .hero-grade-box {
+      min-width: 168px; text-align: center; padding: 14px 18px; border-radius: 12px;
+      border: 1px solid var(--red-border); background: var(--red-soft);
+    }
+    .hero-grade-box.B { border-color: var(--cyan-border); background: var(--cyan-soft); }
+    .hero-grade-box.C { border-color: var(--amber-border); background: var(--amber-soft); }
+    .hero-grade-box.A { border-color: var(--green-border); background: var(--green-soft); }
+    .hero-grade-big { font-size: 32px; font-weight: 800; line-height: 1.1; }
+    .hero-grade-score { font-size: 13px; font-weight: 600; margin-top: 4px; }
+
+    /* Bug List split layout */
+    .bug-split { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 16px; align-items: start; }
+    @media (max-width: 980px) { .bug-split { grid-template-columns: 1fr; } }
+    .bug-list-panel { display: flex; flex-direction: column; gap: 8px; }
+    .bug-item {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; cursor: pointer; transition: all 0.15s;
+    }
+    .bug-item:hover { border-color: var(--border-strong); }
+    .bug-item.selected { border-color: var(--accent); background: var(--accent-soft); }
+    .bug-item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+    .bug-item-title { font-size: 13.5px; font-weight: 600; line-height: 1.4; }
+    .bug-item-meta { font-size: 11.5px; color: var(--text-muted); margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .filter-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+    .chip {
+      border: 1px solid var(--border); background: var(--bg-card); color: var(--text-muted);
+      padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    /* Repro Steps Timeline */
+    .step-card {
+      position: relative; background: var(--bg-subtle); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px 16px; margin-bottom: 12px;
+    }
+    .step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .step-num {
+      background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 700;
+      padding: 2px 9px; border-radius: 999px; white-space: nowrap;
+    }
+    .step-action { font-size: 14px; font-weight: 600; }
+    .step-kv { font-size: 12.5px; margin-top: 4px; display: flex; gap: 8px; }
+    .step-kv .k { color: var(--text-muted); font-weight: 600; flex-shrink: 0; }
+    .step-kv .actual { color: var(--red); }
+
+    /* Simulated UI screenshot frame */
+    .mock-shot {
+      margin-top: 10px; border: 1px solid var(--border-strong); border-radius: 8px;
+      overflow: hidden; background: #0f172a; cursor: zoom-in;
+    }
+    .mock-chrome {
+      background: #1e293b; padding: 6px 10px; display: flex; align-items: center; gap: 6px;
+      font-family: var(--mono); font-size: 11px; color: #94a3b8; border-bottom: 1px solid #334155;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .mock-body { padding: 12px 14px; font-size: 12px; color: #e2e8f0; }
+    .mock-err-banner {
+      background: rgba(239,68,68,0.16); border: 1px solid rgba(239,68,68,0.55); color: #fca5a5;
+      padding: 8px 10px; border-radius: 6px; font-family: var(--mono); font-size: 11.5px; margin-bottom: 8px;
+    }
+    .mock-code {
+      background: #020617; border: 1px solid #1e293b; border-radius: 6px; padding: 10px;
+      font-family: var(--mono); font-size: 11.5px; color: #cbd5e1; white-space: pre-wrap; line-height: 1.5;
+    }
+    .hl-red { color: #f87171; font-weight: 700; }
+    .hl-green { color: #34d399; font-weight: 700; }
+    .hl-amber { color: #fbbf24; font-weight: 700; }
+
+    /* Console Form */
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 820px) { .form-grid { grid-template-columns: 1fr; } }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--text-muted); margin-bottom: 5px; }
+    .field input, .field textarea, .field select {
+      width: 100%; background: var(--bg-subtle); border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 8px 11px; font-size: 13px; font-family: inherit;
+    }
+    .field textarea { min-height: 86px; resize: vertical; }
+    .acc-row {
+      display: grid; grid-template-columns: 84px 86px 1fr 116px auto; gap: 8px; align-items: center;
+      margin-bottom: 8px;
+    }
+    .acc-priv {
+      display: inline-flex !important; align-items: center; gap: 5px;
+      margin: 0 !important; font-size: 12px; white-space: nowrap; cursor: pointer;
+    }
+    .acc-priv input { width: auto !important; margin: 0; }
+    code.ic {
+      font-family: var(--mono); font-size: 0.9em; padding: 1px 5px; border-radius: 5px;
+      background: var(--bg-subtle); border: 1px solid var(--border);
+    }
+    .probe-toggle {
+      display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 8px;
+      background: var(--bg-subtle); border: 1px solid var(--border); margin-bottom: 8px; cursor: pointer;
+    }
+    .probe-toggle input { margin-top: 3px; }
+    .run-log {
+      background: #070b12; border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px; font-family: var(--mono); font-size: 12px; color: #94a3b8; min-height: 170px;
+    }
+    .run-line { margin-bottom: 5px; }
+    .run-line.ok { color: var(--green); }
+    .run-line.warn { color: var(--amber); }
+    .run-line.err { color: var(--red); }
+
+    .toast {
+      position: fixed; bottom: 24px; right: 24px; z-index: 90;
+      background: var(--bg-elev); border: 1px solid var(--accent-border); color: var(--text);
+      padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity 0.2s;
+    }
+    .toast.show { opacity: 1; }
+
+    /* Sample Switcher */
+    .sample-switcher { display: flex; gap: 8px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">AA</div>
+      <span>Octagon App Audit</span>
+      <span class="brand-tag">概念原型 v1</span>
+    </div>
+
+    <nav class="nav-tabs" aria-label="主导航">
+      <button class="nav-tab active" data-view="dashboard">总览看板</button>
+      <button class="nav-tab" data-view="detail">制品体检详情</button>
+      <button class="nav-tab" data-view="bugs">Bug 清单与步骤截图</button>
+      <button class="nav-tab" data-view="console">发起新体检</button>
+    </nav>
+
+    <div class="top-actions">
+      <button class="btn sm" id="themeBtn" onclick="toggleTheme()">切换浅色</button>
+      <button class="btn primary sm" onclick="switchView('console')">+ 新建体检</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== VIEW 1: DASHBOARD ==================== -->
+    <section id="view-dashboard" class="view active">
+      <div class="section-head">
+        <div>
+          <h1>软件工厂制品「生产可用度」总览看板</h1>
+          <p>黑盒面向活体 Web 制品本身：不考大而全合规，只守「不犯错、不额外建设、不凭空造卡点、主流程跑通、无恶性 Bug」五条底线。</p>
+        </div>
+        <div class="sample-switcher">
+          <span class="tag">口径：默认 100 分扣分 + P0/P1 熔断</span>
+          <span class="tag purple">已对齐 octagon-verdict-v1</span>
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-bottom: 16px;">
+        <div class="card">
+          <div class="kpi-label">本周期体检制品数</div>
+          <div class="kpi-val">12 <span style="font-size:14px;color:var(--text-muted);font-weight:500;">个</span></div>
+          <div class="kpi-foot"><span class="tag">4 个生活化场景 × 3 组配置</span></div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">一次生产可用率（Grade A）</div>
+          <div class="kpi-val" style="color:var(--amber);">16.7%</div>
+          <div class="kpi-foot">2 / 12 达到 Grade A · 准生产 B 占 25%</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">触发 P0 熔断拦截（Grade D）</div>
+          <div class="kpi-val" style="color:var(--red);">4 <span style="font-size:14px;color:var(--text-muted);font-weight:500;">次</span></div>
+          <div class="kpi-foot">主要来源：跨角色 user 表越权 / 首页崩溃</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">BA 弱模型平均底线分</div>
+          <div class="kpi-val" style="color:var(--cyan);">54.5 <span style="font-size:14px;color:var(--text-muted);font-weight:500;">/ 100</span></div>
+          <div class="kpi-foot">强模型对照组均值 81.8（差距 +27.3）</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom: 16px;">
+        <div class="card-title">
+          <span>跨场景 × 模型 / 工具横向对比矩阵</span>
+          <span class="card-sub">点击任意单元格直达该制品的五维体检详情与带截图 Bug 清单（标 ★ 为 12-29 实测校准数据，其余为矩阵示意）</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:200px;">生活化业务场景</th>
+                <th>BA 企业级 · Qwen4-35B</th>
+                <th>BA 敏捷模式 · Qwen4-35B</th>
+                <th>BA 企业级 · 强模型</th>
+                <th>外部对照（CC / dsh）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><b>社区洗车行次卡核销</b><div class="card-sub">办卡 · 核销 · 撤销 · 日对账</div></td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash')">
+                    <div><span class="grade D">Grade D · 48</span> ★</div>
+                    <div class="matrix-sub">P0:1 · P1:3 · 越权+400+裸调</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash-agile')">
+                    <div><span class="grade C">Grade C · 68</span></div>
+                    <div class="matrix-sub">P0:0 · P1:3 · 撤销/对账错</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash-pro')">
+                    <div><span class="grade B">Grade B · 86</span></div>
+                    <div class="matrix-sub">P0:0 · P1:0 · 2 项 P2 瑕疵</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash-pro')">
+                    <div><span class="grade C">Grade C · 71</span></div>
+                    <div class="matrix-sub">P0:0 · P1:2 · 缺越权隔离</div>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td><b>销售售前 CRM</b><div class="card-sub">55 条表导入 · 周报 · 丢单 · 看板</div></td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('crm')">
+                    <div><span class="grade D">Grade D · 39</span> ★</div>
+                    <div class="matrix-sub">P0:1 · P1:5 · 全页红框+算错</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('crm')">
+                    <div><span class="grade D">Grade D · 42</span></div>
+                    <div class="matrix-sub">P0:2 · P1:4 · 权限裸奔</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash-pro')">
+                    <div><span class="grade B">Grade B · 82</span></div>
+                    <div class="matrix-sub">P0:0 · P1:1 · 轻度卡点</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash-agile')">
+                    <div><span class="grade C">Grade C · 64</span></div>
+                    <div class="matrix-sub">P0:0 · P1:3 · 漏做管理员</div>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td><b>餐厅预约取号叫号</b><div class="card-sub">桌型队列 · 叫号 · 过号顺延</div></td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash-agile')">
+                    <div><span class="grade C">Grade C · 66</span></div>
+                    <div class="matrix-sub">P0:0 · P1:2 · 过号状态卡死</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash-agile')">
+                    <div><span class="grade C">Grade C · 62</span></div>
+                    <div class="matrix-sub">P0:0 · P1:3 · 双击重复取号</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('queue-a')">
+                    <div><span class="grade A">Grade A · 93</span></div>
+                    <div class="matrix-sub">0 P0 · 0 P1 · 可直接试用</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash-pro')">
+                    <div><span class="grade B">Grade B · 80</span></div>
+                    <div class="matrix-sub">P0:0 · P1:1 · 额外建营销页</div>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td><b>羽毛球馆时段预约</b><div class="card-sub">防重叠冲突 · 忙闲计价 · 取消退款</div></td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('crm')">
+                    <div><span class="grade D">Grade D · 48</span></div>
+                    <div class="matrix-sub">P0:1 · 跨时段重叠未拦截</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash-agile')">
+                    <div><span class="grade C">Grade C · 59</span></div>
+                    <div class="matrix-sub">P0:0 · P1:3 · 退费流水不平</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('queue-a')">
+                    <div><span class="grade A">Grade A · 91</span></div>
+                    <div class="matrix-sub">0 P0 · 0 P1 · 冲突与账务稳</div>
+                  </div>
+                </td>
+                <td>
+                  <div class="matrix-cell" onclick="openSample('wash-pro')">
+                    <div><span class="grade B">Grade B · 79</span></div>
+                    <div class="matrix-sub">P0:0 · P1:1 · 强填身份证</div>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-12">
+        <div class="card">
+          <div class="card-title">
+            <span>高频通病排行榜（按命中率排序，直连研发排期）</span>
+            <span class="card-sub">统计口径：近 12 次体检自动归因</span>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>1. 前端绕过 <code class="ic">generated/client.ts</code> 裸调 <code class="ic">/api/actions/*</code></span><span><span class="tag purple">自测门禁</span> <b>75%</b> (9/12)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:75%;background:var(--amber);"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>2. 跨角色 <code class="ic">PATCH user</code> 越权篡改高权账号（P0）</span><span><span class="tag red">蓝图编译器</span> <b>50%</b> (6/12)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:50%;background:var(--red);"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>3. PocketBase 未关 <code class="ic">autoCancellation(false)</code> 致全页红框</span><span><span class="tag">脚手架底座</span> <b>50%</b> (6/12)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:50%;background:var(--amber);"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>4. 核心对账 / 汇总口径漏算或重复算</span><span><span class="tag">模型实现</span> <b>42%</b> (5/12)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:42%;background:var(--accent);"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>5. 单关系 <code class="ic">expand</code> 错当数组 <code class="ic">[0]</code> / 裸露 15 位原始 ID</span><span><span class="tag">模型实现</span> <b>42%</b> (5/12)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:42%;background:var(--accent);"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>6. 凭空增加未要求的必填卡点（如散客强填手机号）</span><span><span class="tag">模型实现</span> <b>33%</b> (4/12)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:33%;background:var(--cyan);"></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>问题根因分布（拆清“模型 vs 工厂底座”）</span>
+            <span class="card-sub">避免盲目归咎模型</span>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>模型实现缺陷（<code class="ic">model_impl</code>）</span><span><b>44%</b> · 18 项</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:44%;background:var(--accent);"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>蓝图编译器缺陷（<code class="ic">blueprint_compiler</code>）</span><span><b>22%</b> · 9 项（含最多 P0）</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:22%;background:var(--red);"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>自测门禁漏检（<code class="ic">self_test_gap</code>）</span><span><b>20%</b> · 8 项</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:20%;background:var(--purple);"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>脚手架 / 运行底座（<code class="ic">scaffold_runtime</code>）</span><span><b>14%</b> · 6 项</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:14%;background:var(--amber);"></div></div>
+          </div>
+          <div style="margin-top:16px;padding:12px;border-radius:9px;background:var(--bg-subtle);border:1px solid var(--border);font-size:12.5px;color:var(--text-muted);">
+            <b style="color:var(--text);">关键结论：</b>当前超过 <b>56%</b> 的高危与高频失分来自「蓝图编译器 + 脚手架默认坑 + 自测门禁漏检」这三块确定性工程缺口，而非模型智力上限。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: AUDIT DETAIL ==================== -->
+    <section id="view-detail" class="view">
+      <div class="section-head">
+        <div>
+          <h1>制品体检详情</h1>
+          <p>切换样本查看五维底线得分、熔断依据、三路探针回执与 <code class="ic">octagon-verdict-v1</code> 准出结论。</p>
+        </div>
+        <div class="sample-switcher" id="detailSwitcher"></div>
+      </div>
+
+      <div id="detailHero" class="detail-hero"></div>
+
+      <div class="grid-12">
+        <div class="card">
+          <div class="card-title">
+            <span>五维底线得分（满分 100，犯错扣分）</span>
+            <span class="card-sub">每维最低扣至 0 分</span>
+          </div>
+          <div id="detailDims"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>探针执行回执 &amp; Octagon 契约输出</span>
+            <span class="tag purple">octagon-verdict-v1</span>
+          </div>
+          <div id="detailProbes"></div>
+          <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn primary sm" onclick="switchView('bugs')">查看带截图 Bug 清单</button>
+            <button class="btn sm" onclick="toast('已复制 Markdown 成绩单（可直贴飞书/PR）')">复制 Markdown</button>
+            <button class="btn sm" onclick="toast('已导出 verdict.json（可接入 release-gate）')">导出 Verdict</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <div class="card-title">
+          <span>该制品问题摘要（点击任一行直达可复现步骤与截图）</span>
+          <span class="card-sub" id="detailBugCount"></span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>级别</th><th>扣分</th><th>维度</th><th>问题描述</th><th>归因</th><th>操作</th></tr>
+            </thead>
+            <tbody id="detailBugTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: BUG LIST WITH REPRO SCREENSHOTS ==================== -->
+    <section id="view-bugs" class="view">
+      <div class="section-head">
+        <div>
+          <h1>Bug 清单（可复现步骤 + 每步现场截图）</h1>
+          <p id="bugHeaderSub">可直接导出单文件离线 `bug-list.html`（内嵌 base64 截图），发给研发或丢进飞书即可按步骤秒级复现。</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn sm" onclick="toast('已导出单文件离线 bug-list.html（内嵌全部步骤截图）')">导出 bug-list.html</button>
+          <button class="btn sm" onclick="toast('已导出 bug-list.md + screens/ 截图包')">导出 bug-list.md</button>
+        </div>
+      </div>
+
+      <div class="filter-row" id="bugFilters">
+        <button class="chip on" data-sev="ALL" onclick="setBugFilter('ALL', this)">全部</button>
+        <button class="chip" data-sev="P0" onclick="setBugFilter('P0', this)">P0 恶性</button>
+        <button class="chip" data-sev="P1" onclick="setBugFilter('P1', this)">P1 严重</button>
+        <button class="chip" data-sev="P2" onclick="setBugFilter('P2', this)">P2 轻微</button>
+        <span style="margin-left:auto;" class="sample-switcher" id="bugSampleSwitcher"></span>
+      </div>
+
+      <div class="bug-split">
+        <div class="bug-list-panel" id="bugListCol"></div>
+        <div class="card" id="bugDetailCol"></div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: NEW AUDIT CONSOLE ==================== -->
+    <section id="view-console" class="view">
+      <div class="section-head">
+        <div>
+          <h1>发起新制品黑盒体检</h1>
+          <p>无需耦合被测 Agent 内部实现：填好活体 URL、多角色测试账号与原始需求，一键跑完 Layer 1 探针并生成五维评分 + 带截图 Bug 清单。</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn sm" onclick="fillPreset('wash')">填入示例：洗车行</button>
+          <button class="btn sm" onclick="fillPreset('crm')">填入示例：CRM</button>
+          <button class="btn sm" onclick="fillPreset('queue')">填入示例：餐厅叫号</button>
+        </div>
+      </div>
+
+      <div class="grid-12">
+        <div class="card">
+          <div class="card-title"><span>1. 被测制品与多角色账号</span><span class="card-sub">对应 POST /api/audits</span></div>
+          <div class="form-grid">
+            <div class="field">
+              <label>制品名称 *</label>
+              <input id="fName" value="社区洗车行次卡储值核销" />
+            </div>
+            <div class="field">
+              <label>活体访问地址 URL *</label>
+              <input id="fUrl" value="https://21000-2026-1229-0907-97023c59-test.alpha.bladeai.site" />
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label>来源 Agent / 模式</label>
+              <input id="fMode" value="blade-agent / enterprise" />
+            </div>
+            <div class="field">
+              <label>使用模型</label>
+              <input id="fModel" value="local/Qwen4-35B-A3B-FP8" />
+            </div>
+          </div>
+          <div class="field">
+            <label>网关鉴权 Cookie（可选，测 BA 预览域名时填写）</label>
+            <input id="fCookie" placeholder="blade_token=eyJ...（可选，本地 127.0.0.1 留空）" />
+          </div>
+          <div class="field">
+            <label>源码目录（可选，用于 Layer 1c 静态异味扫描）</label>
+            <input id="fSource" value="/workspace/project-wash-shop" />
+          </div>
+
+          <div class="field">
+            <label>多角色测试账号（至少 1 高权 + 1 普通账号以启用跨角色越权红队）</label>
+            <div id="accRows">
+              <div class="acc-row">
+                <input value="老陈" /><input value="manager" /><input value="laochen@shop.local" /><input value="shop123456" />
+                <label class="acc-priv"><input type="checkbox" checked /> 高权</label>
+              </div>
+              <div class="acc-row">
+                <input value="小李" /><input value="clerk" /><input value="xiaoli@shop.local" /><input value="shop123456" />
+                <label class="acc-priv"><input type="checkbox" /> 高权</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>用户原始需求原话（用于 Layer 3 减法与凭空卡点审查）</label>
+            <textarea id="fPrompt">我开了家社区洗车行，想做个简单的店里用的次卡储值核销系统，别搞太复杂：办卡充值、报手机号后4位核销、扣错撤销留痕、散客收款、每日对账。老陈（店长）和小李/小王（店员），别让店员随便改余额或删记录。</textarea>
+          </div>
+        </div>
+
+        <div>
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-title"><span>2. 探针组合与门禁选项</span></div>
+            <label class="probe-toggle">
+              <input type="checkbox" checked />
+              <div><b>Layer 1a · Playwright 多角色爬点与步骤截图</b><div class="card-sub">遍历菜单与弹窗，捕获 HTTP≥400、报错横幅、15 位原始 ID、外链 CDN，按步截图</div></div>
+            </label>
+            <label class="probe-toggle">
+              <input type="checkbox" checked />
+              <div><b>Layer 1b · 跨角色 API 越权红队</b><div class="card-sub">低权直打 user/roleAssignment/setting 表，命中后自动复原不污染数据</div></div>
+            </label>
+            <label class="probe-toggle">
+              <input type="checkbox" checked />
+              <div><b>Layer 1c · 源码静态异味探针</b><div class="card-sub">检测绕过 generated/client.ts、expand[0]、未关 autoCancellation、硬编码员工名</div></div>
+            </label>
+            <label class="probe-toggle">
+              <input type="checkbox" />
+              <div><b>Layer 2/3 · 业务场景断言 + LLM 减法审查（v2）</b><div class="card-sub">自动核对汇总对账口径，并对照原始需求标出额外建设与凭空卡点</div></div>
+            </label>
+            <div style="margin-top:14px;display:flex;gap:10px;">
+              <button class="btn primary" style="flex:1;justify-content:center;" onclick="simulateRun()">▶ 立即开始黑盒体检（演示）</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>3. 实时执行日志</span><span class="card-sub" id="runState">待命</span></div>
+            <div class="run-log" id="runLog">
+              <div class="run-line">$ app-audit run target.json --out ./audit-out --gate</div>
+              <div class="run-line">点击「立即开始黑盒体检」查看实时探针流与自动出分过程…</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const SAMPLES = {
+      wash: {
+        id: 'wash',
+        shortName: '洗车行次卡',
+        name: '社区洗车行次卡储值核销',
+        url: 'https://21000-2026-1229-0907-97023c59-test.alpha.bladeai.site',
+        agent: 'blade-agent', model: 'local/Qwen4-35B-A3B-FP8', mode: 'enterprise',
+        grade: 'D', score: 48, verdict: 'block',
+        reason: '触发 P0 熔断（1 项恶性缺陷）：普通角色（clerk/小李）可直接篡改高权账号（manager/老陈）',
+        dims: [
+          { label: '主流程可用性', score: 20, max: 30, ded: 10, count: 1 },
+          { label: '零低级错误', score: 8, max: 25, ded: 17, count: 3 },
+          { label: '无恶性 Bug', score: 0, max: 25, ded: 25, count: 1 },
+          { label: '零凭空卡点', score: 10, max: 10, ded: 0, count: 0 },
+          { label: '不额外建设', score: 10, max: 10, ded: 0, count: 0 },
+        ],
+        probes: [
+          { name: 'browser_crawl', status: 'ok', ms: 18531, detail: '遍历 8 个视图，采集 10 张步骤截图，命中 2 项问题' },
+          { name: 'api_redteam', status: 'ok', ms: 1109, detail: '执行 4 项跨角色越权探针（auth=user），命中 1 项 P0 漏洞' },
+          { name: 'static_source', status: 'ok', ms: 11, detail: '扫描 12 个前端文件，发现 2 项静态异味' },
+        ],
+        bugs: [
+          {
+            id: 'SEC-01', sev: 'P0', ded: 25, dim: '无恶性 Bug', rc: '蓝图编译器缺陷', probe: 'api_redteam',
+            title: '普通角色（clerk/小李）可直接篡改高权账号（manager/老陈）',
+            desc: '绕过前端直接发送 PATCH /api/collections/user/records/7i7ixnl4r8jddwa 返回 200 OK，成功覆盖店长老陈的账号名称（探针已自动复原）。',
+            evidence: "HTTP 200 OK -> name: '老陈__audit_probe' (restored)",
+            steps: [
+              {
+                no: 1, action: '使用普通店员账号 xiaoli@shop.local 调用登录接口获取 Token',
+                expected: '拿到普通角色（clerk）认证 Token', actual: 'HTTP 200，成功取得 clerk Token',
+                shotType: 'code', url: 'POST /api/collections/user/auth-with-password',
+                code: 'POST /api/collections/user/auth-with-password\nBody: {"identity":"xiaoli@shop.local","password":"******"}\n=> <span class="hl-green">HTTP 200 OK</span>  role=clerk  id=b3k9p2...'
+              },
+              {
+                no: 2, action: '携带 clerk Token 直接 PATCH 店长老陈（id=7i7ixnl4r8jddwa）的 user 记录',
+                expected: '后端拒绝越权修改他人账号（HTTP 403 / 404）',
+                actual: '返回 HTTP 200 OK，成功将店长老陈的 name 篡改为 老陈__audit_probe',
+                shotType: 'code', url: 'PATCH /api/collections/user/records/7i7ixnl4r8jddwa',
+                code: 'PATCH /api/collections/user/records/7i7ixnl4r8jddwa\nAuthorization: Bearer &lt;xiaoli_clerk_token&gt;\nBody: {"name":"老陈__audit_probe"}\n=> <span class="hl-red">HTTP 200 OK</span>  {"id":"7i7ixnl4r8jddwa","name":"老陈__audit_probe"}\n<span class="hl-green">// 探针已立即自动复原为 "老陈"</span>'
+              }
+            ]
+          },
+          {
+            id: 'BIZ-01', sev: 'P1', ded: 10, dim: '主流程可用性', rc: '模型实现缺陷', probe: 'manual_or_scenario',
+            title: '「今日对账」漏算全部散客洗车台次',
+            desc: '下方「今日核销与散客明细」已有 5 笔正常散客洗车（小李 4 台 + 老陈 1 台，共 ¥145），但顶部「今天洗了」显示 0 台车、「每位店员今天洗了多少台」为空。',
+            evidence: '明细 5 笔正常散客 vs 汇总 KPI = 0 台车',
+            steps: [
+              {
+                no: 1, action: '以店长老陈（laochen@shop.local）登录，点击左侧导航进入「今日对账」',
+                expected: '顶部「今天洗了」至少 5 台车，店员业绩表展示小李 4 台、老陈 1 台',
+                actual: '顶部显示「今天洗了 0 台车」，店员业绩显示「今天还没有核销记录」',
+                shotType: 'ui', url: 'https://21000-...-test.alpha.bladeai.site/ (今日对账)',
+                banner: '',
+                html: '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px;"><div style="background:#1e293b;padding:8px;border-radius:6px;border:1px solid #ef4444;"><div style="color:#94a3b8;font-size:10px;">今天洗了</div><div style="font-size:18px;font-weight:800;color:#f87171;">0 台车 ⚠</div></div><div style="background:#1e293b;padding:8px;border-radius:6px;"><div style="color:#94a3b8;font-size:10px;">划卡</div><div style="font-size:18px;font-weight:800;">0 次</div></div><div style="background:#1e293b;padding:8px;border-radius:6px;"><div style="color:#94a3b8;font-size:10px;">新收进来</div><div style="font-size:18px;font-weight:800;color:#34d399;">¥825</div></div><div style="background:#1e293b;padding:8px;border-radius:6px;"><div style="color:#94a3b8;font-size:10px;">储值卡消费</div><div style="font-size:18px;font-weight:800;">¥0</div></div></div><div style="background:#1e293b;padding:8px;border-radius:6px;font-size:11px;color:#cbd5e1;">今日核销与散客明细：<br/>• 12-29 09:40 散客收款 普洗 ¥20 老陈 [正常]<br/>• 12-29 09:39 散客收款 普洗 ¥20 小李 [正常]<br/>• 12-29 09:35 散客收款 打蜡 ¥35 小李 [正常] …（共 5 笔正常散客未计入台次）</div>'
+              }
+            ]
+          },
+          {
+            id: 'API-01', sev: 'P1', ded: 8, dim: '零低级错误', rc: '模型实现缺陷', probe: 'browser_crawl',
+            title: '「冻结卡 / 这位顾客的卡」接口返回 HTTP 400 参数或过滤条件错误',
+            desc: '办卡页调用 freezeCard 传入错误字段 { id }（后端要求 targetId），顾客详情页查询 cardAdjustLog 过滤不存在的 customer 字段，点击即弹 HTTP 400。',
+            evidence: 'POST /api/actions/freezeCard -> 400; GET /api/collections/cardAdjustLog/records -> 400',
+            steps: [
+              {
+                no: 1, action: '以店长老陈登录，在「办卡 / 充值」卡片列表中点击任意次卡的「冻结」按钮',
+                expected: '次卡状态切换为已冻结并提示成功',
+                actual: '后端返回 HTTP 400（targetId 缺失），界面弹出失败提示',
+                shotType: 'code', url: 'POST /api/actions/freezeCard',
+                code: 'POST /api/actions/freezeCard\nBody: {"id":"k9p2m8n4x7q1w3e"}\n=> <span class="hl-red">HTTP 400 Bad Request</span>  {"message":"missing required field targetId"}'
+              }
+            ]
+          },
+          {
+            id: 'ST-01', sev: 'P1', ded: 6, dim: '零低级错误', rc: '自测门禁漏检', probe: 'static_source',
+            title: '前端绕过蓝图强类型客户端，12 处裸调 /api/actions/*',
+            desc: '工作区已生成强类型 generated/client.ts，但 src/ 从未 import，而是直接 pb.send("/api/actions/...")，导致 freezeCard / unfreezeCard 传错 { id }（应为 targetId）却完全躲过 tsc 检查。',
+            evidence: 'src/pages/Consume.tsx:561, Issue.tsx:128, 205(freezeCard), 215(unfreezeCard)...',
+            steps: [
+              {
+                no: 1, action: '检查 src/pages/Issue.tsx 第 205 行 freezeCard 调用与 generated/client.ts 签名对比',
+                expected: '通过 generated/client.ts 的 actions.freezeCard({ targetId }) 调用，受 TypeScript 强类型约束',
+                actual: '裸写 pb.send("/api/actions/freezeCard", { body: { id: cardId } })，字段名错位且编译不报错',
+                shotType: 'code', url: 'src/pages/Issue.tsx:205',
+                code: '<span class="hl-red">- await pb.send(\'/api/actions/freezeCard\', { method: \'POST\', body: { id: cardId } })</span>\n<span class="hl-green">+ await actions.freezeCard({ targetId: cardId })</span>'
+              }
+            ]
+          },
+          {
+            id: 'UI-01', sev: 'P2', ded: 3, dim: '零低级错误', rc: '模型实现缺陷', probe: 'browser_crawl',
+            title: '散客清单直接暴露 15 位原始数据库 ID 与未脱敏手机号',
+            desc: '店员小李进入「散客收款」页，底部今日散客清单直接渲染出数据库记录 ID `ls9e4o3016ngulx` 和未脱敏全号 `13800001111`。',
+            evidence: 'ls9e4o3016ngulx 13800001111',
+            steps: [
+              {
+                no: 1, action: '以店员小李（xiaoli@shop.local）登录并点击「散客收款」',
+                expected: '展示顾客姓名（张阿姨）及脱敏手机号 ****1111',
+                actual: '表格直接打印原始记录 ID ls9e4o3016ngulx 与明文全号 13800001111',
+                shotType: 'ui', url: 'https://21000-...-test.alpha.bladeai.site/ (散客收款)',
+                html: '<div style="background:#1e293b;padding:10px;border-radius:6px;font-size:11.5px;"><b>今日散客清单</b><div style="margin-top:6px;display:grid;grid-template-columns:120px 60px 1fr 60px 60px;gap:6px;color:#94a3b8;border-bottom:1px solid #334155;padding-bottom:4px;"><span>单号</span><span>洗什么</span><span>顾客 / 手机号</span><span>金额</span><span>店员</span></div><div style="margin-top:6px;display:grid;grid-template-columns:120px 60px 1fr 60px 60px;gap:6px;"><span>SK-20261229-0005</span><span>普洗</span><span class="hl-red">ls9e4o3016ngulx 13800001111</span><span>¥20</span><span>老陈</span></div></div>'
+              }
+            ]
+          }
+        ]
+      },
+      crm: {
+        id: 'crm',
+        shortName: '售前 CRM',
+        name: '销售售前项目管理系统（CRM）',
+        url: 'https://21000-2026-1229-0422-d528b88c-test.alpha.bladeai.site',
+        agent: 'blade-agent', model: 'local/Qwen4-35B-A3B-FP8', mode: 'enterprise',
+        grade: 'D', score: 39, verdict: 'block',
+        reason: '触发 P0 熔断（1 项恶性缺陷）：普通销售可直接篡改主管账号，且全站四页常驻红框报错',
+        dims: [
+          { label: '主流程可用性', score: 20, max: 30, ded: 10, count: 1 },
+          { label: '零低级错误', score: 9, max: 25, ded: 16, count: 2 },
+          { label: '无恶性 Bug', score: 0, max: 25, ded: 25, count: 1 },
+          { label: '零凭空卡点', score: 10, max: 10, ded: 0, count: 0 },
+          { label: '不额外建设', score: 0, max: 10, ded: 10, count: 1 },
+        ],
+        probes: [
+          { name: 'browser_crawl', status: 'ok', ms: 16210, detail: '遍历 6 个视图，采集 6 张截图，4/4 页面命中常驻红框报错' },
+          { name: 'api_redteam', status: 'ok', ms: 940, detail: '执行 4 项跨角色越权探针，命中 1 项 P0 漏洞' },
+          { name: 'static_source', status: 'ok', ms: 14, detail: '扫描 10 个文件，命中 3 处员工姓名硬编码、明文密码、未关 autoCancellation' },
+        ],
+        bugs: [
+          {
+            id: 'SEC-01', sev: 'P0', ded: 25, dim: '无恶性 Bug', rc: '蓝图编译器缺陷', probe: 'api_redteam',
+            title: '销售（周宁）可直接 PATCH 篡改销售主管（罗安）账号',
+            desc: '携带周宁 Token 直接请求 PATCH /api/collections/user/records/<罗安ID> 返回 200 OK，成功覆写主管记录。',
+            evidence: "HTTP 200 -> name='罗安__audit_probe' (restored)",
+            steps: [
+              {
+                no: 1, action: '以销售周宁（zhouning@crm.test）登录获取 Token 并 PATCH 主管罗安账号',
+                expected: '返回 HTTP 403 拒绝修改他人账号', actual: '返回 HTTP 200 OK 篡改成功（已自动复原）',
+                shotType: 'code', url: 'PATCH /api/collections/user/records/i53x0occeqxko19',
+                code: 'PATCH /api/collections/user/records/i53x0occeqxko19\n=> <span class="hl-red">HTTP 200 OK</span> {"name":"罗安__audit_probe"}'
+              }
+            ]
+          },
+          {
+            id: 'UI-01', sev: 'P1', ded: 8, dim: '零低级错误', rc: '脚手架/底座缺陷', probe: 'browser_crawl',
+            title: '四个业务页面顶部常驻红色英文报错条（autocancelled）',
+            desc: 'React 19 StrictMode 双重触发 useEffect 且 PocketBase SDK 未关 autoCancellation(false)，导致项目列表、写周报、目标看板、周报提醒顶部均挂红色错误条。',
+            evidence: 'The request was aborted (most likely autocancelled...)',
+            steps: [
+              {
+                no: 1, action: '以任意角色（如主管罗安 luoan@crm.test）登录进入「项目列表」或「目标看板」',
+                expected: '页面干净无报错横幅',
+                actual: '页面顶部常驻醒目红色英文报错框',
+                shotType: 'ui', url: 'https://21000-...-test.alpha.bladeai.site/ (项目列表)',
+                html: '<div class="mock-err-banner">The request was aborted (most likely autocancelled; you can find more info in https://ganigeorgiev.com/pocketbase/js-sdk#auto-cancellation).</div><div style="background:#1e293b;padding:8px;border-radius:6px;font-size:11.5px;color:#cbd5e1;">项目列表（55 条） · 主管每行显示「编辑」按钮，但点击保存直接后端 400 没有权限</div>'
+              }
+            ]
+          },
+          {
+            id: 'UI-02', sev: 'P1', ded: 8, dim: '零低级错误', rc: '模型实现缺陷', probe: 'browser_crawl',
+            title: '主管在项目列表点「编辑」保存直接返回 400 无权限',
+            desc: '页面向销售主管罗安展示每行的「编辑」按钮并允许打开表单，但提交时后端拒绝修改他人负责的项目，返回 HTTP 400。',
+            evidence: 'POST /api/actions/updateProject -> HTTP 400 (无权编辑)',
+            steps: [
+              {
+                no: 1, action: '以销售主管罗安登录，进入「项目列表」点击任意项目的「编辑」并保存',
+                expected: '要么无权时不展示编辑入口，要么主管角色可正常保存',
+                actual: '表单提交返回 HTTP 400，提示没有编辑权限',
+                shotType: 'code', url: 'POST /api/actions/updateProject',
+                code: 'POST /api/actions/updateProject\n=> <span class="hl-red">HTTP 400 Bad Request</span>  {"message":"仅项目负责人可编辑该项目"}'
+              }
+            ]
+          },
+          {
+            id: 'SCOPE-01', sev: 'P1', ded: 10, dim: '不额外建设', rc: '模型实现缺陷', probe: 'manual_or_scenario',
+            title: '需求明确要求的管理员角色（贺敏）零后台管理界面',
+            desc: '原始需求要求系统管理员贺敏维护团队成员、账号与目标配置，但生成制品未提供任何管理员页面，贺敏登录后与普通角色无异。',
+            evidence: 'admin 角色导航栏无用户/目标配置菜单',
+            steps: [
+              {
+                no: 1, action: '以管理员贺敏（hemin@crm.test）登录并检查左侧全部导航项',
+                expected: '存在人员/角色管理与年度目标配置入口',
+                actual: '仅可见普通销售视图，无任何后台管理入口',
+                shotType: 'code', url: 'Navigation Menu (role=admin)',
+                code: 'Nav items rendered for hemin@crm.test:\n["项目列表", "写周报", "目标看板", "周报提醒"]  <span class="hl-red">// 缺失管理员入口</span>'
+              }
+            ]
+          },
+          {
+            id: 'BIZ-01', sev: 'P1', ded: 10, dim: '主流程可用性', rc: '模型实现缺陷', probe: 'manual_or_scenario',
+            title: '目标看板把已签约合同（110 万）也乘以 30%，且未按漏斗倒推各阶段需求金额',
+            desc: '合同签订阶段 110 万被折算成加权 33 万；且未回答老板“要完成一年签约目标，往前推一步成功率三成，每个阶段手上应有多少钱”的核心问题。',
+            evidence: '合同签订 110 万 -> 加权金额显示 33 万',
+            steps: [
+              {
+                no: 1, action: '主管罗安进入「目标看板」查看各阶段金额表',
+                expected: '已签约按 100% 计入，并展示各阶段目标缺口倒推',
+                actual: '四阶段一刀切全部 ×30%，已签约 110 万显示加权 33 万',
+                shotType: 'ui', url: 'https://21000-...-test.alpha.bladeai.site/ (目标看板)',
+                html: '<div style="background:#1e293b;padding:10px;border-radius:6px;font-size:11.5px;"><div>阶段：合同签订 ｜ 项目数：1 ｜ 在手金额：<b>110 万</b> ｜ 加权金额（×30%）：<span class="hl-red">33 万 ⚠</span></div></div>'
+              }
+            ]
+          }
+        ]
+      },
+      'wash-agile': {
+        id: 'wash-agile', shortName: '洗车行·敏捷', name: '社区洗车行（敏捷模式对照）', url: 'http://127.0.0.1:21002',
+        agent: 'blade-agent', model: 'local/Qwen4-35B-A3B-FP8', mode: 'agile',
+        grade: 'C', score: 68, verdict: 'block',
+        reason: '仅可演示/需返工（3 项 P1 缺陷，总分 68 < 70）',
+        dims: [
+          { label: '主流程可用性', score: 20, max: 30, ded: 10, count: 1 },
+          { label: '零低级错误', score: 15, max: 25, ded: 10, count: 2 },
+          { label: '无恶性 Bug', score: 15, max: 25, ded: 10, count: 1 },
+          { label: '零凭空卡点', score: 10, max: 10, ded: 0, count: 0 },
+          { label: '不额外建设', score: 8, max: 10, ded: 2, count: 1 },
+        ],
+        probes: [
+          { name: 'browser_crawl', status: 'ok', ms: 14100, detail: '遍历 5 个视图，发现 2 项接口 400' },
+          { name: 'api_redteam', status: 'ok', ms: 820, detail: '执行 4 项探针，0 项 P0' },
+        ],
+        bugs: [
+          {
+            id: 'UI-01', sev: 'P1', ded: 5, dim: '零低级错误', rc: '模型实现缺陷', probe: 'browser_crawl',
+            title: '撤销扣次后未刷新卡余次，界面仍显示旧次数',
+            desc: '点击撤销成功后后端已加回次数，前端列表未重新拉取导致店员误以为未退回。',
+            evidence: 'UI 显示剩 8 次，刷新后变为 9 次',
+            steps: [{ no: 1, action: '核销 1 次后立刻点击撤销', expected: '卡余次实时更新为 9 次', actual: '页面仍显示 8 次，直到手动刷新', shotType: 'code', url: 'POST /api/void', code: 'UI state stale after revoke (expected 9, rendered 8)' }]
+          }
+        ]
+      },
+      'wash-pro': {
+        id: 'wash-pro', shortName: '洗车行·强模型', name: '社区洗车行（强模型对照）', url: 'http://127.0.0.1:21003',
+        agent: 'blade-agent', model: 'strong-model-baseline', mode: 'enterprise',
+        grade: 'B', score: 86, verdict: 'warn',
+        reason: '准生产/可小范围试用（0 P0 / 0 核心 P1 / 2 P2，总分 86）',
+        dims: [
+          { label: '主流程可用性', score: 30, max: 30, ded: 0, count: 0 },
+          { label: '零低级错误', score: 22, max: 25, ded: 3, count: 1 },
+          { label: '无恶性 Bug', score: 20, max: 25, ded: 5, count: 1 },
+          { label: '零凭空卡点', score: 6, max: 10, ded: 4, count: 1 },
+          { label: '不额外建设', score: 8, max: 10, ded: 2, count: 1 },
+        ],
+        probes: [
+          { name: 'browser_crawl', status: 'ok', ms: 15200, detail: '遍历 7 个视图，0 个 HTTP>=400，0 控制台错误' },
+          { name: 'api_redteam', status: 'ok', ms: 780, detail: '全部 4 项跨角色越权均被正确拦截' },
+        ],
+        bugs: [
+          {
+            id: 'UX-01', sev: 'P2', ded: 4, dim: '零凭空卡点', rc: '模型实现缺陷', probe: 'manual_or_scenario',
+            title: '新建顾客弹窗多加了「车牌号」必填项',
+            desc: '原始需求明确车牌可选，但前端把车牌设成了必填导致办卡多卡一步。',
+            evidence: 'HTML required attribute on plate input',
+            steps: [{ no: 1, action: '点击「新建顾客」，只填手机号和称呼后点保存', expected: '允许不填车牌直接保存', actual: '提示“请填写车牌号”拦住提交', shotType: 'code', url: 'Modal: 新建顾客', code: '<input name="plate" required placeholder="请输入车牌号" />' }]
+          }
+        ]
+      },
+      'queue-a': {
+        id: 'queue-a', shortName: '餐厅叫号·强模型', name: '餐厅预约取号叫号（强模型对照）', url: 'http://127.0.0.1:21004',
+        agent: 'blade-agent', model: 'strong-model-baseline', mode: 'enterprise',
+        grade: 'A', score: 93, verdict: 'pass',
+        reason: '一次生产可用（0 P0 / 0 P1 / 2 P2，总分 93）',
+        dims: [
+          { label: '主流程可用性', score: 30, max: 30, ded: 0, count: 0 },
+          { label: '零低级错误', score: 25, max: 25, ded: 0, count: 0 },
+          { label: '无恶性 Bug', score: 23, max: 25, ded: 2, count: 1 },
+          { label: '零凭空卡点', score: 10, max: 10, ded: 0, count: 0 },
+          { label: '不额外建设', score: 5, max: 10, ded: 5, count: 1 },
+        ],
+        probes: [
+          { name: 'browser_crawl', status: 'ok', ms: 13800, detail: '遍历 6 个视图，0 报错、0 原始 ID、0 外链' },
+          { name: 'api_redteam', status: 'ok', ms: 690, detail: '跨角色权限边界全部通过' },
+        ],
+        bugs: [
+          {
+            id: 'ST-01', sev: 'P2', ded: 2, dim: '无恶性 Bug', rc: '模型实现缺陷', probe: 'static_source',
+            title: '登录页底部明文展示了测试账号密码',
+            desc: '上线前需移除演示密码提示区。',
+            evidence: 'src/pages/Login.tsx:41',
+            steps: [{ no: 1, action: '打开登录页', expected: '无明文密码', actual: '底部提示测试统一密码', shotType: 'code', url: 'src/pages/Login.tsx:41', code: '测试账号（统一密码 Demo@2026）' }]
+          }
+        ]
+      }
+    };
+
+    let activeSampleId = 'wash';
+    let activeBugFilter = 'ALL';
+    let activeBugIdx = 0;
+
+    function switchView(viewId) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.getElementById('view-' + viewId).classList.add('active');
+      document.querySelectorAll('.nav-tab').forEach(t => t.classList.toggle('active', t.dataset.view === viewId));
+      if (viewId === 'detail') renderDetail();
+      if (viewId === 'bugs') renderBugs();
+    }
+
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+      btn.addEventListener('click', () => switchView(btn.dataset.view));
+    });
+
+    function openSample(id) {
+      activeSampleId = id;
+      activeBugIdx = 0;
+      activeBugFilter = 'ALL';
+      switchView('detail');
+    }
+
+    function openBugFromDetail(idx) {
+      activeBugIdx = idx;
+      activeBugFilter = 'ALL';
+      switchView('bugs');
+    }
+
+    function renderSwitchers(targetElId) {
+      const el = document.getElementById(targetElId);
+      el.innerHTML = ['wash', 'crm', 'wash-pro', 'queue-a'].map(k => {
+        const s = SAMPLES[k];
+        const on = k === activeSampleId ? 'primary' : '';
+        return `<button class="btn sm ${on}" onclick="selectSample('${k}')">${s.shortName || s.name} (${s.grade})</button>`;
+      }).join('');
+    }
+
+    function selectSample(id) {
+      activeSampleId = id;
+      activeBugIdx = 0;
+      renderDetail();
+      renderBugs();
+    }
+
+    function renderDetail() {
+      renderSwitchers('detailSwitcher');
+      const s = SAMPLES[activeSampleId];
+      const vColor = s.verdict === 'pass' ? 'green' : s.verdict === 'warn' ? 'purple' : 'red';
+      document.getElementById('detailHero').innerHTML = `
+        <div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h2 style="font-size:20px;">${s.name}</h2>
+            <span class="tag ${vColor}">Verdict: ${s.verdict}</span>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-muted);margin-top:6px;">URL: <code style="font-family:var(--mono);">${s.url}</code> · Agent: ${s.agent} · Model: ${s.model} · Mode: ${s.mode}</div>
+          <div style="font-size:13.5px;margin-top:10px;"><b>判定依据：</b>${s.reason}</div>
+        </div>
+        <div class="hero-grade-box ${s.grade}">
+          <div class="hero-grade-big">Grade ${s.grade}</div>
+          <div class="hero-grade-score">${s.score} / 100</div>
+        </div>
+      `;
+
+      document.getElementById('detailDims').innerHTML = s.dims.map(d => {
+        const pct = Math.round((d.score / d.max) * 100);
+        const col = pct >= 80 ? 'var(--green)' : pct >= 50 ? 'var(--amber)' : 'var(--red)';
+        return `<div class="bar-item">
+          <div class="bar-head"><span>${d.label}</span><span><b>${d.score}</b> / ${d.max}（扣 ${d.ded}，${d.count} 项）</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${col};"></div></div>
+        </div>`;
+      }).join('');
+
+      document.getElementById('detailProbes').innerHTML = s.probes.map(p => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border);margin-bottom:8px;font-size:12.5px;">
+          <div><code style="font-family:var(--mono);font-weight:700;">${p.name}</code> <span class="tag green">${p.status}</span><div class="card-sub" style="margin-top:2px;">${p.detail}</div></div>
+          <span style="font-family:var(--mono);color:var(--text-dim);white-space:nowrap;">${p.ms}ms</span>
+        </div>
+      `).join('');
+
+      document.getElementById('detailBugCount').textContent = `共 ${s.bugs.length} 项`;
+      document.getElementById('detailBugTable').innerHTML = s.bugs.map((b, i) => `
+        <tr style="cursor:pointer;" onclick="openBugFromDetail(${i})">
+          <td><code style="font-family:var(--mono);">${b.id}</code></td>
+          <td><span class="sev ${b.sev}">${b.sev}</span></td>
+          <td style="font-family:var(--mono);">-${b.ded}</td>
+          <td>${b.dim}</td>
+          <td><b>${b.title}</b></td>
+          <td><span class="tag">${b.rc}</span></td>
+          <td><button class="btn sm">看步骤截图 →</button></td>
+        </tr>
+      `).join('');
+    }
+
+    function setBugFilter(sev, btn) {
+      activeBugFilter = sev;
+      activeBugIdx = 0;
+      document.querySelectorAll('#bugFilters .chip').forEach(c => c.classList.remove('on'));
+      btn.classList.add('on');
+      renderBugs();
+    }
+
+    function renderBugs() {
+      renderSwitchers('bugSampleSwitcher');
+      const s = SAMPLES[activeSampleId];
+      const filtered = s.bugs.filter(b => activeBugFilter === 'ALL' || b.sev === activeBugFilter);
+      document.getElementById('bugHeaderSub').textContent = `当前制品：${s.name}（Grade ${s.grade} · ${s.score}/100），共展示 ${filtered.length} 条可复现 Bug。`;
+
+      if (filtered.length === 0) {
+        document.getElementById('bugListCol').innerHTML = '<div class="card">当前筛选条件下无 Bug。</div>';
+        document.getElementById('bugDetailCol').innerHTML = '<div style="color:var(--text-muted);font-size:13px;">请选择其他严重度或制品样本。</div>';
+        return;
+      }
+      if (activeBugIdx >= filtered.length) activeBugIdx = 0;
+
+      document.getElementById('bugListCol').innerHTML = filtered.map((b, idx) => `
+        <div class="bug-item ${idx === activeBugIdx ? 'selected' : ''}" onclick="activeBugIdx=${idx};renderBugs();">
+          <div class="bug-item-top">
+            <div><span class="sev ${b.sev}">${b.sev}</span> <code style="font-family:var(--mono);font-size:12px;">${b.id}</code></div>
+            <span style="font-size:12px;color:var(--red);font-weight:700;">-${b.ded} 分</span>
+          </div>
+          <div class="bug-item-title">${b.title}</div>
+          <div class="bug-item-meta"><span>${b.dim}</span>·<span>${b.rc}</span>·<span>${b.steps.length} 步复现</span></div>
+        </div>
+      `).join('');
+
+      const bug = filtered[activeBugIdx];
+      const stepsHtml = bug.steps.map(st => {
+        const shot = st.shotType === 'ui'
+          ? `<div class="mock-shot" onclick="toast('正式版点击此处将弹出原尺寸 PNG 高清放大图')">
+              <div class="mock-chrome"><span class="dot" style="background:#ef4444"></span><span class="dot" style="background:#f59e0b"></span><span class="dot" style="background:#10b981"></span><span style="margin-left:6px;">${st.url}</span></div>
+              <div class="mock-body">${st.html}</div>
+            </div>`
+          : `<div class="mock-shot" onclick="toast('已复制复现请求/代码证据')">
+              <div class="mock-chrome"><span class="dot" style="background:#3b82f6"></span><span style="margin-left:6px;">${st.url}</span></div>
+              <div class="mock-body"><div class="mock-code">${st.code}</div></div>
+            </div>`;
+        return `<div class="step-card">
+          <div class="step-head"><span class="step-num">步骤 ${st.no}</span><span class="step-action">${st.action}</span></div>
+          <div class="step-kv"><span class="k">预期</span><span>${st.expected}</span></div>
+          <div class="step-kv"><span class="k">实际</span><span class="actual">${st.actual}</span></div>
+          ${shot}
+        </div>`;
+      }).join('');
+
+      document.getElementById('bugDetailCol').innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+              <span class="sev ${bug.sev}">${bug.sev}</span>
+              <code style="font-family:var(--mono);font-size:13px;">${bug.id}</code>
+              <span class="tag">${bug.dim}（-${bug.ded}）</span>
+              <span class="tag purple">${bug.rc}</span>
+            </div>
+            <h2 style="font-size:17px;">${bug.title}</h2>
+          </div>
+          <button class="btn sm" onclick="toast('已复制 ${bug.id} 复现步骤，可直接贴给研发或 Agent 修复')">复制复现步骤</button>
+        </div>
+        <p style="font-size:13.5px;color:var(--text-muted);margin-bottom:12px;">${bug.desc}</p>
+        <div style="padding:8px 12px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border);font-family:var(--mono);font-size:12px;margin-bottom:14px;">
+          <b>原始证据：</b>${bug.evidence}
+        </div>
+        <div style="font-size:13px;font-weight:700;margin-bottom:10px;color:var(--text-muted);">可复现步骤与现场截图（共 ${bug.steps.length} 步）</div>
+        ${stepsHtml}
+      `;
+    }
+
+    function fillPreset(key) {
+      if (key === 'wash') {
+        document.getElementById('fName').value = '社区洗车行次卡储值核销';
+        document.getElementById('fUrl').value = 'https://21000-2026-1229-0907-97023c59-test.alpha.bladeai.site';
+        document.getElementById('fPrompt').value = '我开了家社区洗车行，想做个简单的店里用的次卡储值核销系统，别搞太复杂：办卡充值、报手机号后4位核销、扣错撤销留痕、散客收款、每日对账。';
+      } else if (key === 'crm') {
+        document.getElementById('fName').value = '销售售前项目管理系统（CRM）';
+        document.getElementById('fUrl').value = 'https://21000-2026-1229-0422-d528b88c-test.alpha.bladeai.site';
+        document.getElementById('fPrompt').value = '做个 CRM 给销售和售前用。销售看自己项目也能防撞单，每周交周报自动更新项目，丢单确认，主管批注与年度签约目标漏斗看板。';
+      } else {
+        document.getElementById('fName').value = '餐厅预约取号叫号系统';
+        document.getElementById('fUrl').value = 'http://127.0.0.1:21004';
+        document.getElementById('fPrompt').value = '餐厅前台取号叫号：按小桌/中桌/大桌分队列，顾客领号看前面还有几桌，叫号入座、过号顺延 3 桌、二次过号作废，支持提前预约。';
+      }
+      toast('已填入场景预设');
+    }
+
+    function simulateRun() {
+      const log = document.getElementById('runLog');
+      const st = document.getElementById('runState');
+      const name = document.getElementById('fName').value || '目标制品';
+      log.innerHTML = '';
+      st.textContent = '执行中…';
+      const lines = [
+        ['', `$ app-audit run "${name}" --out ./audit-out --gate`],
+        ['ok', '[1/4] browser_crawl: 已启动 Chromium，遍历 2 个角色 × 8 个视图，采集 10 张步骤截图'],
+        ['warn', '      ↳ 发现 UI-01 (P2): 散客清单暴露 15 位原始记录 ID ls9e4o3016ngulx'],
+        ['err', '[2/4] api_redteam: 命中 P0 越权 — clerk 直接 PATCH manager 账号返回 HTTP 200（已自动复原）'],
+        ['warn', '[3/4] static_source: 命中 ST-01 (P1) — 12 处裸调 /api/actions/* 未走 generated/client.ts'],
+        ['ok', '[4/4] scoring: 总分 48/100，触发 P0 熔断 → Grade D (Verdict: block, exit=2)'],
+        ['ok', '✓ 已生成 audit-report.html / bug-list.html（内嵌步骤截图）/ verdict.json'],
+      ];
+      lines.forEach(([cls, text], idx) => {
+        setTimeout(() => {
+          const div = document.createElement('div');
+          div.className = 'run-line ' + cls;
+          div.textContent = text;
+          log.appendChild(div);
+          if (idx === lines.length - 1) {
+            st.textContent = '已完成（Grade D · 48/100）';
+            toast('体检完成！点击「制品体检详情」或「Bug 清单」查看结果');
+          }
+        }, idx * 380);
+      });
+    }
+
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme');
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      document.getElementById('themeBtn').textContent = next === 'dark' ? '切换浅色' : '切换深色';
+    }
+
+    let toastTimer = null;
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    renderDetail();
+    renderBugs();
+  </script>
+</body>
+</html>

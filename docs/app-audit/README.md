@@ -4,6 +4,7 @@
 
 ## 文档导航
 
+- [**Web 控制台与看板概念原型 (`concept-console.html`)**](./concept-console.html)：零外链单文件可交互概念图（含总览对比矩阵、高频通病排行、五维体检详情、带步骤截图的 Bug 清单、发起新体检控制台，支持深/浅色切换）。
 - [**设计方案与架构说明 (`design.md`)**](./design.md)：定位、为什么独立于 BA 与 `evals/`、三层黑盒测试框架、结构化问题归因、首批真实样本校准与演进路线。
 - [**五维底线评分与定级标准 (`scoring-rubric.md`)**](./scoring-rubric.md)：默认 100 分扣分细则、P0/P1/P2 熔断红线（Grade `A / B / C / D / ERR`）、`octagon-verdict-v1` 映射与实测样板分。
 
