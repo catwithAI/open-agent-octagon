@@ -61,6 +61,16 @@
         · 评估零培训业务员首笔操作面临的「凭空概念与多余卡点」
 ```
 
+### 2.3 极简接入：从原对话链接自动解析（Resolver 插件）
+为避免每次发起体检都手工粘贴活体 URL、账号、模型、源码路径与原始需求，同时又不破坏 `app-audit` 与被测 Agent 的解耦原则，在提交体检之前增加一层可选的 **Target Resolver（`POST /api/resolvers/blade-agent` / `app-audit resolve`）**：
+- **最小输入**：仅需 1 条 BA 对话链接（如 `https://agent-zt.alpha.bladeai.com.cn/p/3/chat/{session_id}`）+ 鉴权凭证（`blade_token` Cookie 或 PAT Key，按域名保存一次即可复用）。
+- **自动并行拉取 4 个现有 BA REST 接口**（免 SSH）：
+  1. `GET /api/sessions/{session_id}` → 制品名称、使用模型、Solution/模式；
+  2. `GET /api/sessions/{session_id}/ports` → 活体预览地址（多端口时优先选择 Web 前端端口并支持切换）；
+  3. `GET /api/sessions/{session_id}/messages` → 第 1 条用户消息作为原始需求原话；从末尾助手交付消息抽取多角色测试账号，并按角色关键词自动标记高权账号；
+  4. `GET /api/sessions/{session_id}/ls` + `GET /api/sessions/{session_id}/files/{path}` → 拉取前端与蓝图源码快照到本地临时目录供 Layer 1c 静态扫描，并从登录页 / seed 文件对测试账号做兜底补全；网关鉴权 Cookie 直接复用当前 `blade_token`。
+- **保持平台无关**：Resolver 输出的仍是标准 `AuditTarget` JSON；测非 BA 制品（如 Claude Code、本地端口）时可切回「手动填写」或接入其他 Resolver，探针与评分引擎完全无感知。
+
 ---
 
 ## 3. 结构化问题列表与根因归类

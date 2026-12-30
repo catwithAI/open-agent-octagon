@@ -298,6 +298,42 @@
       font-family: var(--mono); font-size: 0.9em; padding: 1px 5px; border-radius: 5px;
       background: var(--bg-subtle); border: 1px solid var(--border);
     }
+    .mode-tabs {
+      display: inline-flex; gap: 4px; padding: 3px; border-radius: 9px;
+      background: var(--bg-subtle); border: 1px solid var(--border); margin-bottom: 14px;
+    }
+    .mode-tab {
+      background: transparent; border: none; color: var(--text-muted);
+      padding: 6px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .mode-tab.active { background: var(--accent-soft); color: var(--accent); }
+    .url-bar { display: flex; gap: 8px; }
+    .url-bar input { flex: 1; }
+    .resolved-box {
+      margin-top: 12px; padding: 14px; border-radius: 10px;
+      background: var(--bg-subtle); border: 1px solid var(--accent-border);
+    }
+    .resolved-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .resolved-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; font-size: 12.5px;
+    }
+    @media (max-width: 720px) { .resolved-grid { grid-template-columns: 1fr; } }
+    .resolved-item .rk { color: var(--text-dim); font-size: 11.5px; margin-bottom: 2px; }
+    .resolved-item .rv { color: var(--text); font-weight: 600; word-break: break-all; }
+    details.adv-details {
+      margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px;
+    }
+    details.adv-details summary {
+      cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text-muted);
+      user-select: none; list-style: none; display: flex; align-items: center; gap: 6px;
+    }
+    details.adv-details[open] summary { margin-bottom: 12px; color: var(--text); }
+    .cred-row { display: flex; gap: 8px; align-items: center; }
+    .cred-row select { width: 250px; flex-shrink: 0; }
+    .cred-row input { flex: 1; }
     .probe-toggle {
       display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 8px;
       background: var(--bg-subtle); border: 1px solid var(--border); margin-bottom: 8px; cursor: pointer;
@@ -655,65 +691,131 @@
       <div class="section-head">
         <div>
           <h1>发起新制品黑盒体检</h1>
-          <p>无需耦合被测 Agent 内部实现：填好活体 URL、多角色测试账号与原始需求，一键跑完 Layer 1 探针并生成五维评分 + 带截图 Bug 清单。</p>
+          <p>只需贴一条原对话链接（鉴权按域名保存一次即可复用），自动拉取活体预览地址、多角色测试账号、原始需求与源码快照；也支持手动输入任意外部 Web 制品。</p>
         </div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn sm" onclick="fillPreset('wash')">填入示例：洗车行</button>
-          <button class="btn sm" onclick="fillPreset('crm')">填入示例：CRM</button>
-          <button class="btn sm" onclick="fillPreset('queue')">填入示例：餐厅叫号</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn sm" onclick="fillChatPreset('wash')">示例对话：洗车行</button>
+          <button class="btn sm" onclick="fillChatPreset('crm')">示例对话：CRM</button>
+          <button class="btn sm" onclick="setConsoleMode('manual');fillPreset('queue')">手动示例：餐厅叫号</button>
         </div>
       </div>
 
       <div class="grid-12">
         <div class="card">
-          <div class="card-title"><span>1. 被测制品与多角色账号</span><span class="card-sub">对应 POST /api/audits</span></div>
-          <div class="form-grid">
-            <div class="field">
-              <label>制品名称 *</label>
-              <input id="fName" value="社区洗车行次卡储值核销" />
-            </div>
-            <div class="field">
-              <label>活体访问地址 URL *</label>
-              <input id="fUrl" value="https://21000-2026-1229-0907-97023c59-test.alpha.bladeai.site" />
-            </div>
-          </div>
-          <div class="form-grid">
-            <div class="field">
-              <label>来源 Agent / 模式</label>
-              <input id="fMode" value="blade-agent / enterprise" />
-            </div>
-            <div class="field">
-              <label>使用模型</label>
-              <input id="fModel" value="local/Qwen4-35B-A3B-FP8" />
-            </div>
-          </div>
-          <div class="field">
-            <label>网关鉴权 Cookie（可选，测 BA 预览域名时填写）</label>
-            <input id="fCookie" placeholder="blade_token=eyJ...（可选，本地 127.0.0.1 留空）" />
-          </div>
-          <div class="field">
-            <label>源码目录（可选，用于 Layer 1c 静态异味扫描）</label>
-            <input id="fSource" value="/workspace/project-wash-shop" />
+          <div class="card-title">
+            <span>1. 定位被测制品</span>
+            <span class="card-sub" id="consoleApiHint">对应 POST /api/resolvers/blade-agent → POST /api/audits</span>
           </div>
 
-          <div class="field">
-            <label>多角色测试账号（至少 1 高权 + 1 普通账号以启用跨角色越权红队）</label>
-            <div id="accRows">
-              <div class="acc-row">
-                <input value="老陈" /><input value="manager" /><input value="laochen@shop.local" /><input value="shop123456" />
-                <label class="acc-priv"><input type="checkbox" checked /> 高权</label>
+          <div class="mode-tabs" role="tablist">
+            <button class="mode-tab active" id="modeTabAuto" onclick="setConsoleMode('auto')">⚡ 对话链接自动解析（推荐）</button>
+            <button class="mode-tab" id="modeTabManual" onclick="setConsoleMode('manual')">手动填写（通用外部 Web 制品）</button>
+          </div>
+
+          <!-- Mode A: Chat URL Auto-Resolve -->
+          <div id="consoleAutoPane">
+            <div class="field">
+              <label>原对话链接 *（粘贴即可自动识别制品 URL、账号、模型与源码）</label>
+              <div class="url-bar">
+                <input id="fChatUrl" value="https://agent-zt.alpha.bladeai.com.cn/p/3/chat/2026-1229-0907-97023c59" placeholder="https://agent-xxx.bladeai.com.cn/p/3/chat/2026-..." />
+                <button class="btn primary" style="white-space:nowrap;" onclick="resolveFromChat()">⚡ 自动解析</button>
               </div>
-              <div class="acc-row">
-                <input value="小李" /><input value="clerk" /><input value="xiaoli@shop.local" /><input value="shop123456" />
-                <label class="acc-priv"><input type="checkbox" /> 高权</label>
+            </div>
+
+            <div class="field">
+              <label>平台鉴权（同一域名只需填一次，自动复用给预览域与文件拉取）</label>
+              <div class="cred-row">
+                <select id="fCredProfile" onchange="onCredProfileChange()">
+                  <option value="saved">✓ 已记住 agent-zt.alpha（superadmin · 有效）</option>
+                  <option value="paste">粘贴新的 Cookie / blade_token / PAT Key</option>
+                </select>
+                <input id="fAuthToken" value="已复用本机保存的 blade_token（可从左侧切换替换）" readonly style="opacity:0.75;" />
+              </div>
+            </div>
+
+            <div class="resolved-box" id="resolvedSummary">
+              <div class="resolved-head">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="tag green" id="resStatusTag">已自动识别 5 项上下文</span>
+                  <b id="resTitle">社区洗车行次卡储值核销</b>
+                </div>
+                <span class="card-sub" id="resMeta">blade-agent / enterprise · local/Qwen4-35B-A3B-FP8</span>
+              </div>
+              <div class="resolved-grid">
+                <div class="resolved-item">
+                  <div class="rk">活体预览地址（来自 <code class="ic">/ports</code>）</div>
+                  <div class="rv"><code class="ic" id="resUrl">https://21000-2026-1229-0907-97023c59-test.alpha.bladeai.site</code></div>
+                </div>
+                <div class="resolved-item">
+                  <div class="rk">多角色账号（来自交付消息 + seed 兜底）</div>
+                  <div class="rv" id="resAccounts">
+                    <span class="tag purple">老陈 · manager（高权）</span>
+                    <span class="tag">小李 · clerk</span>
+                  </div>
+                </div>
+                <div class="resolved-item">
+                  <div class="rk">源码静态扫描快照（来自 <code class="ic">/ls</code> + <code class="ic">/files</code>，免 SSH）</div>
+                  <div class="rv" id="resSource">✓ 已拉取 12 个前端/蓝图文件（含 <code class="ic">generated/client.ts</code>）</div>
+                </div>
+                <div class="resolved-item">
+                  <div class="rk">原始需求原话（来自第 1 条用户消息）</div>
+                  <div class="rv" id="resPrompt" style="font-weight:400;color:var(--text-muted);">我开了家社区洗车行，想做个简单的店里用的次卡储值核销系统，别搞太复杂：办卡充值、报手机号后4位核销…</div>
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="field">
-            <label>用户原始需求原话（用于 Layer 3 减法与凭空卡点审查）</label>
-            <textarea id="fPrompt">我开了家社区洗车行，想做个简单的店里用的次卡储值核销系统，别搞太复杂：办卡充值、报手机号后4位核销、扣错撤销留痕、散客收款、每日对账。老陈（店长）和小李/小王（店员），别让店员随便改余额或删记录。</textarea>
-          </div>
+          <!-- Shared / Advanced Fields: collapsed by default in auto mode, open in manual mode -->
+          <details class="adv-details" id="advDetails">
+            <summary id="advSummary">▸ 需要微调？展开查看或覆盖自动解析出的完整字段（URL / 账号 / 原始需求）</summary>
+            <div class="form-grid">
+              <div class="field">
+                <label>制品名称 *</label>
+                <input id="fName" value="社区洗车行次卡储值核销" />
+              </div>
+              <div class="field">
+                <label>活体访问地址 URL *</label>
+                <input id="fUrl" value="https://21000-2026-1229-0907-97023c59-test.alpha.bladeai.site" />
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>来源 Agent / 模式</label>
+                <input id="fMode" value="blade-agent / enterprise" />
+              </div>
+              <div class="field">
+                <label>使用模型</label>
+                <input id="fModel" value="local/Qwen4-35B-A3B-FP8" />
+              </div>
+            </div>
+            <div class="field">
+              <label>网关鉴权 Cookie（自动继承自上方平台鉴权，外部制品留空）</label>
+              <input id="fCookie" placeholder="blade_token=eyJ...（可选，本地 127.0.0.1 留空）" />
+            </div>
+            <div class="field">
+              <label>源码目录（自动拉取快照时留空，本地目录体检时选填）</label>
+              <input id="fSource" value="/tmp/app-audit-src/2026-1229-0907-97023c59 (自动拉取)" />
+            </div>
+
+            <div class="field">
+              <label>多角色测试账号（至少 1 高权 + 1 普通账号以启用跨角色越权红队）</label>
+              <div id="accRows">
+                <div class="acc-row">
+                  <input value="老陈" /><input value="manager" /><input value="laochen@shop.local" /><input value="shop123456" />
+                  <label class="acc-priv"><input type="checkbox" checked /> 高权</label>
+                </div>
+                <div class="acc-row">
+                  <input value="小李" /><input value="clerk" /><input value="xiaoli@shop.local" /><input value="shop123456" />
+                  <label class="acc-priv"><input type="checkbox" /> 高权</label>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>用户原始需求原话（用于 Layer 3 减法与凭空卡点审查）</label>
+              <textarea id="fPrompt">我开了家社区洗车行，想做个简单的店里用的次卡储值核销系统，别搞太复杂：办卡充值、报手机号后4位核销、扣错撤销留痕、散客收款、每日对账。老陈（店长）和小李/小王（店员），别让店员随便改余额或删记录。</textarea>
+            </div>
+          </details>
         </div>
 
         <div>
@@ -743,8 +845,8 @@
           <div class="card">
             <div class="card-title"><span>3. 实时执行日志</span><span class="card-sub" id="runState">待命</span></div>
             <div class="run-log" id="runLog">
-              <div class="run-line">$ app-audit run target.json --out ./audit-out --gate</div>
-              <div class="run-line">点击「立即开始黑盒体检」查看实时探针流与自动出分过程…</div>
+              <div class="run-line">$ app-audit resolve "https://agent-zt.../chat/2026-1229-0907-97023c59" | app-audit run - --gate</div>
+              <div class="run-line">粘贴对话链接点「自动解析」，或直接点「立即开始黑盒体检」查看实时过程…</div>
             </div>
           </div>
         </div>
@@ -1203,6 +1305,108 @@
         <div style="font-size:13px;font-weight:700;margin-bottom:10px;color:var(--text-muted);">可复现步骤与现场截图（共 ${bug.steps.length} 步）</div>
         ${stepsHtml}
       `;
+    }
+
+    function setConsoleMode(mode) {
+      const isAuto = mode === 'auto';
+      document.getElementById('modeTabAuto').classList.toggle('active', isAuto);
+      document.getElementById('modeTabManual').classList.toggle('active', !isAuto);
+      document.getElementById('consoleAutoPane').style.display = isAuto ? 'block' : 'none';
+      const adv = document.getElementById('advDetails');
+      const sum = document.getElementById('advSummary');
+      adv.open = !isAuto;
+      sum.style.display = isAuto ? 'flex' : 'none';
+      document.getElementById('consoleApiHint').textContent = isAuto
+        ? '对应 POST /api/resolvers/blade-agent → POST /api/audits'
+        : '对应 POST /api/audits（通用外部制品）';
+    }
+
+    function onCredProfileChange() {
+      const sel = document.getElementById('fCredProfile').value;
+      const inp = document.getElementById('fAuthToken');
+      if (sel === 'saved') {
+        inp.value = '已复用本机保存的 blade_token（可从左侧切换替换）';
+        inp.readOnly = true;
+        inp.style.opacity = '0.75';
+      } else {
+        inp.value = '';
+        inp.placeholder = '粘贴浏览器 Cookie（含 blade_token=）或 Bearer PAT Key…';
+        inp.readOnly = false;
+        inp.style.opacity = '1';
+        inp.focus();
+      }
+    }
+
+    const CHAT_PRESETS = {
+      wash: {
+        chatUrl: 'https://agent-zt.alpha.bladeai.com.cn/p/3/chat/2026-1229-0907-97023c59',
+        name: '社区洗车行次卡储值核销',
+        url: 'https://21000-2026-1229-0907-97023c59-test.alpha.bladeai.site',
+        mode: 'blade-agent / enterprise',
+        model: 'local/Qwen4-35B-A3B-FP8',
+        accountsHtml: '<span class="tag purple">老陈 · manager（高权）</span> <span class="tag">小李 · clerk</span>',
+        sourceText: '✓ 已拉取 12 个前端/蓝图文件（含 generated/client.ts）',
+        prompt: '我开了家社区洗车行，想做个简单的店里用的次卡储值核销系统，别搞太复杂：办卡充值、报手机号后4位核销、扣错撤销留痕、散客收款、每日对账。老陈（店长）和小李/小王（店员），别让店员随便改余额或删记录。',
+      },
+      crm: {
+        chatUrl: 'https://agent-zt.alpha.bladeai.com.cn/p/2/chat/2026-1229-0422-d528b88c',
+        name: '销售售前项目管理系统（CRM）',
+        url: 'https://21000-2026-1229-0422-d528b88c-test.alpha.bladeai.site',
+        mode: 'blade-agent / enterprise',
+        model: 'local/Qwen4-35B-A3B-FP8',
+        accountsHtml: '<span class="tag purple">罗安 · manager（高权）</span> <span class="tag purple">贺敏 · admin（高权）</span> <span class="tag">周宁 · sales</span>',
+        sourceText: '✓ 已拉取 10 个前端/蓝图文件（含 src/pages/*）',
+        prompt: '做个 CRM 给销售和售前用。销售看自己项目也能防撞单，每周交周报自动更新项目，丢单确认，主管批注与年度签约目标漏斗看板。',
+      }
+    };
+
+    function fillChatPreset(key) {
+      setConsoleMode('auto');
+      document.getElementById('fChatUrl').value = CHAT_PRESETS[key].chatUrl;
+      resolveFromChat(key);
+    }
+
+    function resolveFromChat(forceKey) {
+      const chatUrl = document.getElementById('fChatUrl').value || '';
+      const key = forceKey || (chatUrl.includes('d528b88c') ? 'crm' : 'wash');
+      const p = CHAT_PRESETS[key];
+      const tag = document.getElementById('resStatusTag');
+      const log = document.getElementById('runLog');
+      const st = document.getElementById('runState');
+      tag.textContent = '解析中…';
+      st.textContent = '正在拉取对话上下文…';
+      log.innerHTML = '';
+      const steps = [
+        ['', `POST /api/resolvers/blade-agent  chat_url=${chatUrl.slice(0, 62)}...`],
+        ['ok', '✓ GET /api/sessions/{sid}       → 识别制品名、模型与 Solution 模式'],
+        ['ok', '✓ GET /api/sessions/{sid}/ports → 发现活体预览端口 21000'],
+        ['ok', '✓ GET /api/sessions/{sid}/messages → 抽取第 1 条用户需求 + 交付账号表'],
+        ['ok', '✓ GET /api/sessions/{sid}/ls & /files → 拉取源码快照（免 SSH）并补全测试账号'],
+      ];
+      steps.forEach(([cls, text], idx) => {
+        setTimeout(() => {
+          const div = document.createElement('div');
+          div.className = 'run-line ' + cls;
+          div.textContent = text;
+          log.appendChild(div);
+          if (idx === steps.length - 1) {
+            tag.textContent = '已自动识别 5 项上下文';
+            st.textContent = '就绪，可一键开测';
+            document.getElementById('resTitle').textContent = p.name;
+            document.getElementById('resMeta').textContent = `${p.mode} · ${p.model}`;
+            document.getElementById('resUrl').textContent = p.url;
+            document.getElementById('resAccounts').innerHTML = p.accountsHtml;
+            document.getElementById('resSource').textContent = p.sourceText;
+            document.getElementById('resPrompt').textContent = p.prompt.slice(0, 56) + '…';
+            document.getElementById('fName').value = p.name;
+            document.getElementById('fUrl').value = p.url;
+            document.getElementById('fMode').value = p.mode;
+            document.getElementById('fModel').value = p.model;
+            document.getElementById('fPrompt').value = p.prompt;
+            toast(`已从对话链接自动解析「${p.name}」全部体检参数`);
+          }
+        }, idx * 240);
+      });
     }
 
     function fillPreset(key) {
