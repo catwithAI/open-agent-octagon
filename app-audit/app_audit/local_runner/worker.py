@@ -495,7 +495,7 @@ def run_vision_worker_mission(
     mission_id = str(mission.get("mission_id") or "M1")
     title = str(mission.get("title") or mission_id)
     role = str(mission.get("role") or "")
-    max_steps = max(1, int(_cfg(config, "max_steps_per_mission", 12) or 12))
+    max_steps = max(1, int(_cfg(config, "max_steps_per_mission", 25) or 25))
     worker_agent = str(_cfg(config, "worker_agent", "agy"))
     worker_model = str(_cfg(config, "worker_model", "") or "")
     screens_path = Path(screens_dir)

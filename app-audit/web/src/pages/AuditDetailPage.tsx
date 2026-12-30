@@ -340,6 +340,7 @@ export default function AuditDetailPage() {
   const [launchRunnerId, setLaunchRunnerId] = useState("");
   const [launchLeaderAgent, setLaunchLeaderAgent] = useState<SupportedAgent>("claude");
   const [launchWorkerAgent, setLaunchWorkerAgent] = useState<SupportedAgent>("agy");
+  const [launchMaxSteps, setLaunchMaxSteps] = useState(25);
   const [launching, setLaunching] = useState(false);
 
   /* ---------- Layer 2 任务状态：首次查询 + 活跃阶段每 2.5s 轮询 ---------- */
@@ -499,7 +500,7 @@ export default function AuditDetailPage() {
       worker_agent: launchWorkerAgent,
       worker_model: "",
       worker_concurrency: 2,
-      max_steps_per_mission: 12,
+      max_steps_per_mission: Math.max(1, Math.min(100, Math.round(launchMaxSteps) || 25)),
     };
     try {
       const job = await api.triggerAuditLayer2(id, config);
@@ -668,6 +669,19 @@ export default function AuditDetailPage() {
                 <option value="claude">claude</option>
                 <option value="codex">codex</option>
               </select>
+            </div>
+            <div className="field">
+              <label htmlFor="detail-layer2-max-steps">单任务步数上限</label>
+              <input
+                id="detail-layer2-max-steps"
+                type="number"
+                min={1}
+                max={100}
+                step={1}
+                value={launchMaxSteps}
+                onChange={(event) => setLaunchMaxSteps(Number(event.target.value))}
+                disabled={launching}
+              />
             </div>
           </div>
           {launchRunnersLoaded && onlineLaunchRunners.length === 0 ? (

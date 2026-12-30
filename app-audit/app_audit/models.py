@@ -131,7 +131,7 @@ class Layer2Config(BaseModel):
     worker_agent: SupportedAgent = "agy"
     worker_model: str = ""
     worker_concurrency: int = 3
-    max_steps_per_mission: int = 12
+    max_steps_per_mission: int = Field(default=25, ge=1, le=100)
 
 
 class TestMission(BaseModel):

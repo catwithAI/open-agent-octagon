@@ -1201,7 +1201,7 @@ export function normalizeLayer2Config(raw: unknown): Layer2Config {
     worker_model: pickText(dict, ["worker_model", "workerModel"]),
     worker_concurrency: Math.max(1, Math.round(concurrency)),
     max_steps_per_mission:
-      pickNum(dict, ["max_steps_per_mission", "maxStepsPerMission"]) ?? 12,
+      pickNum(dict, ["max_steps_per_mission", "maxStepsPerMission"]) ?? 25,
   };
 }
 

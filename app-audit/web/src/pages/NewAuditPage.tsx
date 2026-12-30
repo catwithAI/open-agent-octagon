@@ -312,6 +312,7 @@ export default function NewAuditPage() {
   const [layer2WorkerAgent, setLayer2WorkerAgent] = useState<SupportedAgent>("agy");
   const [layer2WorkerModel, setLayer2WorkerModel] = useState("");
   const [layer2WorkerConcurrency, setLayer2WorkerConcurrency] = useState(2);
+  const [layer2MaxSteps, setLayer2MaxSteps] = useState(25);
   const layer2AutoPicked = useRef(false);
   const [runStatus, setRunStatus] = useState<RunStatus>("idle");
   const [runLogs, setRunLogs] = useState<LogLine[]>([]);
@@ -606,6 +607,8 @@ export default function NewAuditPage() {
       }))
       .filter((acc) => Boolean(acc.label || acc.identity || acc.password));
 
+    const normalizedMaxSteps = Math.max(1, Math.min(100, Math.round(layer2MaxSteps) || 25));
+
     const layer2Config: Layer2Config | null = layer2Enabled
       ? {
           enabled: true,
@@ -617,7 +620,7 @@ export default function NewAuditPage() {
           worker_agent: layer2WorkerAgent,
           worker_model: layer2WorkerModel.trim(),
           worker_concurrency: layer2WorkerConcurrency,
-          max_steps_per_mission: 12,
+          max_steps_per_mission: normalizedMaxSteps,
         }
       : null;
 
@@ -1182,22 +1185,21 @@ export default function NewAuditPage() {
                   </div>
                 </div>
 
-                <div className="l2-field">
-                  <label htmlFor="layer2-worker-agent">Worker CLI</label>
-                  <select
-                    id="layer2-worker-agent"
-                    value={layer2WorkerAgent}
-                    onChange={(event) => setLayer2WorkerAgent(event.target.value as SupportedAgent)}
-                    disabled={runStatus === "running"}
-                  >
-                    <option value="agy">agy</option>
-                    <option value="opencode">opencode</option>
-                    <option value="claude">claude</option>
-                    <option value="codex">codex</option>
-                  </select>
-                </div>
-
                 <div className="l2-row">
+                  <div className="l2-field">
+                    <label htmlFor="layer2-worker-agent">Worker CLI</label>
+                    <select
+                      id="layer2-worker-agent"
+                      value={layer2WorkerAgent}
+                      onChange={(event) => setLayer2WorkerAgent(event.target.value as SupportedAgent)}
+                      disabled={runStatus === "running"}
+                    >
+                      <option value="agy">agy</option>
+                      <option value="opencode">opencode</option>
+                      <option value="claude">claude</option>
+                      <option value="codex">codex</option>
+                    </select>
+                  </div>
                   <div className="l2-field">
                     <label htmlFor="layer2-worker-model">Worker 快速视觉模型（可选）</label>
                     <input
@@ -1208,6 +1210,9 @@ export default function NewAuditPage() {
                       disabled={runStatus === "running"}
                     />
                   </div>
+                </div>
+
+                <div className="l2-row">
                   <div className="l2-field">
                     <label htmlFor="layer2-worker-concurrency">Worker 并发</label>
                     <select
@@ -1221,6 +1226,19 @@ export default function NewAuditPage() {
                       <option value={3}>3 路并发</option>
                       <option value={4}>4 路并发</option>
                     </select>
+                  </div>
+                  <div className="l2-field">
+                    <label htmlFor="layer2-max-steps">单任务步数上限</label>
+                    <input
+                      id="layer2-max-steps"
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={1}
+                      value={layer2MaxSteps}
+                      onChange={(event) => setLayer2MaxSteps(Number(event.target.value))}
+                      disabled={runStatus === "running"}
+                    />
                   </div>
                 </div>
               </div>

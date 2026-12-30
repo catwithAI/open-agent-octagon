@@ -1186,6 +1186,9 @@ describe("发起新体检（/new）", () => {
       target: { value: "deepseek-v4.1-flash" },
     });
     fireEvent.change(screen.getByLabelText("Worker 并发"), { target: { value: "3" } });
+    const stepsInput = screen.getByLabelText("单任务步数上限") as HTMLInputElement;
+    expect(stepsInput.value).toBe("25");
+    fireEvent.change(stepsInput, { target: { value: "30" } });
 
     fireEvent.click(screen.getByRole("button", { name: "▶ 立即开始黑盒体检" }));
     await waitFor(() =>
@@ -1202,7 +1205,7 @@ describe("发起新体检（/new）", () => {
         worker_agent: "opencode",
         worker_model: "deepseek-v4.1-flash",
         worker_concurrency: 3,
-        max_steps_per_mission: 12,
+        max_steps_per_mission: 30,
       },
     });
   });
@@ -1355,7 +1358,7 @@ describe("制品体检详情 · Layer 2", () => {
       runner_id: "runner-1",
       leader_agent: "codex",
       worker_agent: "opencode",
-      max_steps_per_mission: 12,
+      max_steps_per_mission: 25,
     });
 
     const jobCard = await screen.findByTestId("layer2-job-card");
