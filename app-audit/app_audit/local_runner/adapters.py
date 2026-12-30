@@ -194,12 +194,16 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
 
 
 def _run_default(cmd: list[str], timeout: int) -> str:
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        exe = cmd[0] if cmd else "agent"
+        raise RuntimeError(f"agent command '{exe}' timed out after {timeout}s") from exc
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "").strip()[:500]
         raise RuntimeError(f"agent command failed (exit {proc.returncode}): {err}")

@@ -1067,8 +1067,30 @@ def test_detect_service_offline_and_fingerprint_and_prompts() -> None:
     assert "连续 2 步页面内容无变化" in step_p
     assert "application/json" in step_p
 
-    rev_p = _review_prompt({"name": "洗车行"}, {}, [])
+    rev_p = _review_prompt(
+        {"name": "洗车行", "gateway_cookie": "blade_token=SECRET_JWT_SHOULD_NOT_LEAK"},
+        {},
+        [
+            {
+                "mission_id": "M1",
+                "title": "对账",
+                "status": "done",
+                "steps_taken": 2,
+                "findings": [
+                    {
+                        "mission_id": "M1",
+                        "title": "漏算散客",
+                        "detail": "详细说明",
+                        "repro_steps": [{"step": 1, "action": "NESTED_DUP_STEP"}],
+                    }
+                ],
+                "repro_steps": [{"step": 1, "action": "click #1", "actual": "已点击", "screenshot": "/s/1.png"}],
+            }
+        ],
+    )
     assert "content_type" in rev_p and "基础设施" in rev_p
+    assert "SECRET_JWT_SHOULD_NOT_LEAK" not in rev_p
+    assert "NESTED_DUP_STEP" not in rev_p
 
 
 def test_execute_layer2_aborts_immediately_on_midrun_service_offline(tmp_path: Path) -> None:

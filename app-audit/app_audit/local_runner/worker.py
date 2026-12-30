@@ -65,6 +65,17 @@ def _config_dict(config: Any) -> dict[str, Any]:
     return {k: getattr(config, k) for k in keys if hasattr(config, k)}
 
 
+def _sanitize_target_for_prompt(target: dict[str, Any]) -> dict[str, Any]:
+    """Strip gateway_cookie and bulky secrets before sending target context to LLM prompts."""
+    if not isinstance(target, dict):
+        return {}
+    return {
+        k: v
+        for k, v in target.items()
+        if k not in ("gateway_cookie", "auth", "cookie", "token")
+    }
+
+
 def _invoke(
     invoke_fn: Callable[..., Any] | None,
     agent: str,
@@ -73,6 +84,7 @@ def _invoke(
     model: str = "",
     images: list[str] | None = None,
     add_dir: str | Path | None = None,
+    timeout: int = 180,
 ) -> dict[str, Any]:
     if invoke_fn is None:
         return invoke_agent_json(
@@ -81,6 +93,7 @@ def _invoke(
             model=model,
             images=images,
             add_dir=add_dir,
+            timeout=timeout,
         )
     kwargs: dict[str, Any] = {
         "model": model,
@@ -238,7 +251,7 @@ def build_leader_plan_prompt(target: dict[str, Any], layer1_summary: dict[str, A
 5. 需求减法与凭空卡点审查：对照原始需求，检查未要求的模块/假功能、违背原始需求的必填项或多余确认卡点（prompt-vs-UI overbuilding / invented friction）。
 
 被测目标信息：
-{_safe_json(target, 6000)}
+{_safe_json(_sanitize_target_for_prompt(target), 6000)}
 
 Layer 1 巡检摘要（账号、页面、已有发现、原始需求）：
 {_safe_json(layer1_summary, 8000)}
@@ -1089,6 +1102,36 @@ def _review_prompt(
 ) -> str:
     compact_results = []
     for mr in mission_results:
+        slim_findings = []
+        for f in (mr.get("findings") or []):
+            if not isinstance(f, dict):
+                continue
+            slim_findings.append(
+                {
+                    "mission_id": f.get("mission_id"),
+                    "observed_at_step": f.get("observed_at_step"),
+                    "title": str(f.get("title") or "")[:120],
+                    "detail": str(f.get("detail") or "")[:400],
+                    "evidence": str(f.get("evidence") or "")[:300],
+                    "screenshot": f.get("screenshot"),
+                }
+            )
+        slim_steps = []
+        for st in (mr.get("repro_steps") or []):
+            if not isinstance(st, dict):
+                continue
+            slim_steps.append(
+                {
+                    "step": st.get("step"),
+                    "action": str(st.get("action") or "")[:120],
+                    "actual": str(st.get("actual") or "")[:240],
+                    "screenshot": st.get("screenshot"),
+                }
+            )
+        err_logs = [
+            lg for lg in (mr.get("logs") or [])
+            if isinstance(lg, dict) and lg.get("event")
+        ]
         compact_results.append(
             {
                 "mission_id": mr.get("mission_id"),
@@ -1096,30 +1139,31 @@ def _review_prompt(
                 "status": mr.get("status"),
                 "steps_taken": mr.get("steps_taken"),
                 "error": mr.get("error"),
-                "findings": mr.get("findings"),
-                "repro_steps": mr.get("repro_steps"),
-                "logs": mr.get("logs"),
+                "findings": slim_findings,
+                "steps": slim_steps,
+                **({"events": err_logs} if err_logs else {}),
             }
         )
+    safe_target = _sanitize_target_for_prompt(target)
     return f"""你是软件质量审计的 Leader（强模型），现在进行 Layer 2 终审定级。
 
 请审查所有视觉 Worker 的任务卡轨迹、现场截图路径、HTTP 报错与疑似发现，完成：
 1. 去重：同一根因/同一现象的发现合并为一条。
 2. 剔除误报：证据不足、正常业务行为或与原始需求一致的，直接丢弃（不要输出）。
-3. 为每条保留缺陷判定 severity（P0 恶性 / P1 严重 / P2 轻微）、dimension、root_cause、deduction（扣分）、完整可复现 repro_steps（包含截图路径）。
+3. 为每条保留缺陷判定 severity（P0 恶性 / P1 严重 / P2 轻微）、dimension、root_cause、deduction（扣分）、完整可复现 repro_steps（包含截图路径，直接引用 steps 中的 screenshot 路径）。
 4. dimension 只能是：core_flow、zero_basic_errors、no_critical_bugs、zero_invented_friction、no_overbuilding。
 5. root_cause 只能是：model_impl、blueprint_compiler、scaffold_runtime、self_test_gap、unknown。
 6. 重点识别：业务边界与算账自相矛盾、跨页对账不一致、需求减法与凭空卡点。
 7. 必须结合 HTTP 日志中的 content_type 与 body 区分「应用业务权限/校验报错（如 JSON 错误响应）」与「网关/代理/基础设施返回的环境错误（如 HTML 403/502/503 或白屏离线）」——后者属于环境故障而非产品缺陷，必须剔除。
 
 被测目标：
-{_safe_json(target, 5000)}
+{_safe_json(safe_target, 4000)}
 
 Layer 1 摘要：
-{_safe_json(layer1_summary, 6000)}
+{_safe_json(layer1_summary, 4000)}
 
 Worker 任务轨迹与疑似发现：
-{_safe_json(compact_results, 14000)}
+{_safe_json(compact_results, 16000)}
 
 只输出一个严格 JSON 对象（不要 Markdown fence），格式：
 {{
@@ -1212,7 +1256,7 @@ def run_leader_review(
     leader_agent = str(_cfg(config, "leader_agent", "claude"))
     leader_model = str(_cfg(config, "leader_model", "") or "")
     prompt = _review_prompt(target, layer1_summary, mission_results)
-    result = _invoke(invoke_fn, leader_agent, prompt, model=leader_model)
+    result = _invoke(invoke_fn, leader_agent, prompt, model=leader_model, timeout=360)
     raw_findings = result.get("findings") if isinstance(result, dict) else None
     if not isinstance(raw_findings, list):
         raw_findings = []
