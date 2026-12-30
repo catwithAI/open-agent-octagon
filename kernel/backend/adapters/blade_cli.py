@@ -9,7 +9,7 @@
   `{session_id, status, messages[]}`；历史通过 SDK 回收（beta.41 已删除
   `blade session history`），产物通过 `blade session copy-dir` 拉 zip。
 
-**刻意接受的数据缺口**（见 docs/agents.md「blade-cli 接入」）：CLI 不暴露
+**刻意接受的数据缺口**（见 docs/kernel/agents.md「blade-cli 接入」）：CLI 不暴露
 token usage，也不暴露实时事件时序。因此本 adapter 的 `token_usage` 恒为空，
 `events.jsonl` 是事后重建的历史节点而非实时流。横评矩阵里 BA 的 token 成本列
 会是空的——这是已知取舍，不是采集失败。需要 token 口径时用 BladeServiceAdapter。

@@ -7,9 +7,12 @@ contracts:
 * `EvidenceBundle` — `octagon-evidence-bundle-v1` (execution kernel → verdict kernel)
 * `Verdict` — `octagon-verdict-v1` (verdict kernel → all products)
 
-The package depends only on `pydantic>=2`. The kernel, `release-gate` and
-`skill-studio` consume it as a local path dependency so the models, enums and
-schema-version constants can never drift apart again.
+The package depends only on `pydantic>=2`. `kernel/`, `release-gate/`,
+`skill-studio/`, and `app-audit/` consume it as a local path dependency so the
+models, enums and schema-version constants stay in sync across the monorepo.
+
+See [`docs/contracts/`](../docs/contracts/README.md) for the HTTP consumer guide
+and architecture specs.
 
 ```python
 from octagon_contracts import Verdict, VERDICT_SCHEMA_VERSION

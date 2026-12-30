@@ -12,7 +12,7 @@
 
 - **承接拆分来源**：将“发布门禁规则（红/黄灯分层、影子模式统计、Override 审计）”“Probe 探针 CI 校验”与“Handoff Tax 验收流”独立出 Octagon 核心仓；
 - **底层依赖**：仅消费 Octagon 内核的 `RunSpec` 与只读 `Verdict` API（不 import 主仓源码）；
-- **拆分记录**：详见 `docs/extracted-probes-and-gate.md`、`docs/verdict-api-contract.md`。
+- **相关文档**：详见 [`docs/release-gate/`](../docs/release-gate/README.md)（[Probe 探针与门禁规范](../docs/release-gate/extracted-probes-and-gate.md) ｜ [Verdict HTTP 契约消费指南](../docs/contracts/verdict-api-contract.md)）。
 
 ## 快速上手
 
@@ -243,9 +243,6 @@ uv run pytest -q
 .
 ├── pyproject.toml
 ├── README.md
-├── docs/
-│   ├── verdict-api-contract.md
-│   └── extracted-probes-and-gate.md
 ├── release_gate/
 │   ├── __init__.py
 │   ├── gate.py      # octagon-verdict-v1 模型、HTTP/本地读取、分层决策、override 校验
@@ -254,3 +251,5 @@ uv run pytest -q
 └── tests/
     └── test_gate.py
 ```
+
+详细规范文档见 [`docs/release-gate/`](../docs/release-gate/README.md) 与 [`docs/contracts/`](../docs/contracts/README.md)。

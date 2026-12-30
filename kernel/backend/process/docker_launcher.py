@@ -542,7 +542,7 @@ _SIBLING_IMPORT = re.compile(r"^\s*(?:from\s+(\.\S*|\S+)\s+import\b|import\s+(\S
 
 
 def check_mcp_entry_self_contained(entry: Path) -> str | None:
-    """入口脚本不得 import 同目录模块（docs/environments.md 契约）。返回违规说明或 None。"""
+    """入口脚本不得 import 同目录模块（docs/kernel/environments.md 契约）。返回违规说明或 None。"""
     try:
         text = entry.read_text(encoding="utf-8")
     except OSError as exc:

@@ -1,6 +1,6 @@
 # Octagon v1 HTTP 契约一致性测试
 
-`test_v1_conformance.py` 是语言无关的 HTTP 契约套件，用 `backend/contracts.py` 的
+`test_v1_conformance.py` 是语言无关的 HTTP 契约套件，使用共享契约包 `octagon_contracts`（[`contracts/`](../../../contracts/README.md)，内核通过 `backend/contracts.py` 导出）的
 Pydantic 模型严格校验：
 
 - `GET /api/v1/attempts/{attempt_id}/evidence` → `octagon-evidence-bundle-v1`
@@ -20,7 +20,7 @@ cd kernel
 uv run pytest tests/contract/test_v1_conformance.py -v
 ```
 
-## 外部服务模式（如 `octagon-go/`）
+## 外部服务模式（任意兼容 v1 契约的远端内核）
 
 设置 `OCTAGON_CONTRACT_BASE_URL` 后，测试通过 `httpx` 直接请求外部服务：
 

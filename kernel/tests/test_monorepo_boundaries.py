@@ -13,6 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 ISOLATED_PACKAGES = (
     REPO_ROOT / "release-gate" / "release_gate",
     REPO_ROOT / "skill-studio" / "skill_studio",
+    REPO_ROOT / "app-audit" / "app_audit",
 )
 
 
@@ -34,6 +35,7 @@ def test_monorepo_packages_exist() -> None:
         REPO_ROOT / "release-gate",
         REPO_ROOT / "skill-studio",
         REPO_ROOT / "evals",
+        REPO_ROOT / "app-audit",
     ):
         assert svc_dir.is_dir(), f"missing monorepo service dir: {svc_dir}"
     assert not (REPO_ROOT / "packages").exists(), (

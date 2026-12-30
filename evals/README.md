@@ -45,7 +45,7 @@ pi --version
 pi  # 首次运行时使用 /login 和 /model 配置 provider/model
 ```
 
-详细配置、直接调用示例和 HTTP 协议见 [`docs/pi-judge.md`](docs/pi-judge.md)。
+详细配置、直接调用示例和 HTTP 协议见 [`docs/evals/pi-judge.md`](../docs/evals/pi-judge.md)。
 
 ### 启动 API 和控制台
 
@@ -102,7 +102,7 @@ pi auth check --provider "$OCTAGON_JUDGE_PROVIDER" --model "$OCTAGON_JUDGE_MODEL
 ./start.sh
 ```
 
-完整安装、配置、安全边界及 `POST /judge` 输入输出协议见 [`docs/pi-judge.md`](docs/pi-judge.md)。
+完整安装、配置、安全边界及 `POST /judge` 输入输出协议见 [`docs/evals/pi-judge.md`](../docs/evals/pi-judge.md)。
 
 ## 执行一次评分
 
@@ -197,17 +197,20 @@ total_score = Σ(dimension_score × weight) / Σ(weight)
 
 ## 文档
 
-- [`agent.md`](agent.md)：给参与实现的 agent/开发者看的仓库工作约定和 MVP 边界。
-- [`docs/architecture.md`](docs/architecture.md)：组件边界、对象层级、评分生命周期和任务状态。
-- [`docs/scoring.md`](docs/scoring.md)：能力库、维度定义、输出格式、聚合和评分血统。
-- [`docs/integration.md`](docs/integration.md)：与上游仓库的交付边界、EvaluationInput 和 human/Feishu 接口原则。
-- [`docs/decisions.md`](docs/decisions.md)：已确认的设计决策与明确延期的事项。
-- [`docs/context.md`](docs/context.md)：拆分背景、参考实现、现有链路接缝和落地路线。
-- [`docs/glossary.md`](docs/glossary.md)：术语说明表，统一评测讨论中的对象、证据、rubric、judge、Gold、benchmark 与闭环用词。
-- [`docs/pi-judge.md`](docs/pi-judge.md)：pi Agent-as-a-Judge 的安装、启动、配置、HTTP 输入输出协议、测试和安全边界。
-- [`docs/scenario-spec.md`](docs/scenario-spec.md)：场景契约 v2 草案，定义新建场景的目录、维度字段、扣分码、封顶、证据契约、探针与认证要求；样例见 [`docs/scenarios/doc-tour-pl-memo/meta.yaml`](docs/scenarios/doc-tour-pl-memo/meta.yaml)。
-- [`docs/review-representative-envs.md`](docs/review-representative-envs.md)：11 个代表场景与契约 v2 的逐项差距、迁移分档和契约需修订点。
-- [`web/`](web/)：基于 `docs/specs/init_spec/design/` 原型图的静态控制台前端。
+本服务全部设计、协议与场景规范已统一收拢至 **[`docs/evals/`](../docs/evals/README.md)**：
+
+- [`docs/evals/agent-guide.md`](../docs/evals/agent-guide.md)：给参与实现的 agent/开发者看的仓库工作约定和 MVP 边界。
+- [`docs/evals/architecture.md`](../docs/evals/architecture.md)：组件边界、对象层级、评分生命周期和任务状态。
+- [`docs/evals/scoring.md`](../docs/evals/scoring.md)：能力库、维度定义、输出格式、聚合和评分血统。
+- [`docs/evals/integration.md`](../docs/evals/integration.md)：与上游仓库的交付边界、EvaluationInput 和 human/Feishu 接口原则。
+- [`docs/evals/decisions.md`](../docs/evals/decisions.md)：已确认的设计决策与明确延期的事项。
+- [`docs/evals/context.md`](../docs/evals/context.md)：拆分背景、参考实现、现有链路接缝和落地路线。
+- [`docs/evals/glossary.md`](../docs/evals/glossary.md)：术语说明表，统一评测讨论中的对象、证据、rubric、judge、Gold、benchmark 与闭环用词。
+- [`docs/evals/pi-judge.md`](../docs/evals/pi-judge.md)：pi Agent-as-a-Judge 的安装、启动、配置、HTTP 输入输出协议、测试和安全边界。
+- [`docs/evals/scenario-spec.md`](../docs/evals/scenario-spec.md)：场景契约 v2 草案，定义新建场景的目录、维度字段、扣分码、封顶、证据契约、探针与认证要求；样例见 [`docs/evals/scenarios/doc-tour-pl-memo/meta.yaml`](../docs/evals/scenarios/doc-tour-pl-memo/meta.yaml)。
+- [`docs/evals/review-representative-envs.md`](../docs/evals/review-representative-envs.md)：11 个代表场景与契约 v2 的逐项差距、迁移分档和契约需修订点。
+- [`docs/reports/261218-evals-stage-report.md`](../docs/reports/261218-evals-stage-report.md)：Agent 评测与自进化阶段性调研报告。
+- [`web/`](web/)：基于 [`docs/evals/specs/init_spec/design/`](../docs/evals/specs/init_spec/design/README.md) 原型图的静态控制台前端。
 
 ## 设计原则
 
