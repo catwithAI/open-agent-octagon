@@ -1130,7 +1130,7 @@ async def test_live_wire_desktop_session_grouping_model_alias_and_console_projec
         transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 51234)),
         base_url="http://127.0.0.1:8100",
     ) as client:
-        # 会话 A 第 1 跳
+        # 会话 A 第 1 跳（finish_reason="tool_calls" → 状态应保持 running，绝不提前变 completed）
         r1 = await client.post(
             "/live-wire/or-wb/v1/chat/completions",
             headers={"Authorization": "Bearer wb-desktop-tap-token"},
@@ -1146,8 +1146,12 @@ async def test_live_wire_desktop_session_grouping_model_alias_and_console_projec
         assert r1.status_code == 200
         run_a = r1.headers["x-octagon-run-id"]
         att_a = r1.headers["x-octagon-attempt-id"]
+        with _open_sync(db_path) as conn:
+            st_after_hop1 = conn.execute("SELECT status FROM runs WHERE id=?", (run_a,)).fetchone()[0]
+        assert st_after_hop1 == "running"
 
-        # 会话 A 第 2 跳（工具返回后继续请求，首条 user 不变）
+        # 模拟重启（清空内存 _SESSIONS），会话 A 第 2 跳仍可从 SQLite 自动续接同一 Run，且 stop 后变为 completed
+        reset_live_sessions()
         r2 = await client.post(
             "/live-wire/or-wb/v1/chat/completions",
             headers={"Authorization": "Bearer wb-desktop-tap-token"},
@@ -1212,4 +1216,91 @@ async def test_live_wire_desktop_session_grouping_model_alias_and_console_projec
     assert steps_a[1]["tool_calls"][0]["function_name"] == "list_todos"
     assert steps_a[1]["observation"]["results"][0]["content"] == "1. 写周报"
     assert steps_a[2]["message"] == "今天待办是写周报"
+    reset_live_sessions()
+
+
+@pytest.mark.asyncio
+async def test_live_wire_marks_waiting_for_input_when_workbuddy_asks_question(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """当 WorkBuddy 调用 AskUserQuestion 或以提问结尾等待用户回答时，状态应为 waiting_for_input 而非 completed。"""
+    http_proxy.reset()
+    reset_live_sessions()
+    data_path = tmp_path / "data"
+    data_path.mkdir(parents=True)
+    db_path = data_path / "octagon.db"
+    await init_db(db_path)
+
+    settings = Settings.model_validate({
+        "octagon": {
+            "data_path": str(data_path),
+            "wire_capture_enabled": True,
+            "wire_capture_max_policy": "full",
+            "wire_live_tap_enabled": True,
+            "wire_live_tap_token": "wb-q-tok",
+        },
+        "model_providers": {
+            "or-wb": {
+                "kind": "openai-chat-completions",
+                "base_url": "http://192.168.130.22:8888/v1",
+                "api_key": "sk-vllm",
+            }
+        },
+    })
+    monkeypatch.setattr(
+        runtime_state,
+        "get",
+        lambda: type("State", (), {"data_path": data_path, "db_path": db_path, "sandbox_status": None})(),
+    )
+
+    async def _mock_ask(request: httpx.Request) -> httpx.Response:
+        await request.aread()
+        sse = (
+            'data: {"id":"chatcmpl-ask-1","object":"chat.completion.chunk","model":"Qwen4-35B-A3B-FP8",'
+            '"choices":[{"index":0,"delta":{"role":"assistant",'
+            '"tool_calls":[{"index":0,"id":"call_ask_1","type":"function","function":{"name":"AskUserQuestion","arguments":"{\\"question\\":\\"请问次卡需要分几种档位？\\"}"}}]},'
+            '"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":80,"completion_tokens":25}}\n\n'
+            "data: [DONE]\n\n"
+        ).encode("utf-8")
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=httpx.ByteStream(sse))
+
+    app = FastAPI()
+    app.state.settings = settings
+    app.state.wire_proxy_client = httpx.AsyncClient(transport=httpx.MockTransport(_mock_ask))
+    app.include_router(build_live_tap_router())
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 52222)),
+        base_url="http://127.0.0.1:8100",
+    ) as client:
+        resp = await client.post(
+            "/live-wire/or-wb/v1/chat/completions",
+            headers={"Authorization": "Bearer wb-q-tok"},
+            json={
+                "model": "wire::Qwen4-35B-A3B-FP8",
+                "stream": True,
+                "messages": [
+                    {"role": "system", "content": "You are WorkBuddy."},
+                    {"role": "user", "content": "<system-reminder>ctx</system-reminder>\n帮我做个次卡系统"},
+                ],
+            },
+        )
+        assert resp.status_code == 200
+        run_id = resp.headers["x-octagon-run-id"]
+        att_id = resp.headers["x-octagon-attempt-id"]
+
+    await app.state.wire_proxy_client.aclose()
+
+    with _open_sync(db_path) as conn:
+        run_status = conn.execute("SELECT status FROM runs WHERE id=?", (run_id,)).fetchone()[0]
+        att_status = conn.execute("SELECT status FROM attempts WHERE id=?", (att_id,)).fetchone()[0]
+        task_prompt = conn.execute(
+            "SELECT prompt FROM tasks t JOIN runs r ON r.task_id=t.id WHERE r.id=?",
+            (run_id,),
+        ).fetchone()[0]
+    assert run_status == "waiting_for_input"
+    assert att_status == "waiting_for_input"
+    assert task_prompt == "帮我做个次卡系统"
+    reset_live_sessions()
 

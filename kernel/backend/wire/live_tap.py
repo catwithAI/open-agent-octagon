@@ -57,10 +57,25 @@ _PROXY_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 _WIRE_MODEL_ALIAS_PREFIX = "wire::"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 _SESSION_IDLE_TTL_SECONDS = 2 * 3600.0
-_MAX_SSE_PARSE_BUFFER_BYTES = 2 * 1024 * 1024
+# 对齐 http_proxy._MAX_CAPTURE_RESPONSE_BYTES（16 MiB）：长推理模型的单跳 SSE
+# 可超过 2 MiB，截断会丢失尾部的 tool_calls（如 AskUserQuestion）与 finish_reason。
+_MAX_SSE_PARSE_BUFFER_BYTES = 16 * 1024 * 1024
+# tool_calls 跳结束后若超过该秒数仍无下一跳到达（典型如桌面端弹出权限确认/提问卡片），
+# 自动将状态从 running 切为 waiting_for_input，如实反映「等用户操作」。
+_TOOL_APPROVAL_WAIT_SECONDS = 12.0
 _BAGGAGE_SESSION_RE = re.compile(
     r"(?:codebuddy|workbuddy)\.session_id=([A-Za-z0-9._:-]+)"
 )
+_SYSTEM_REMINDER_BLOCK_RE = re.compile(
+    r"<system-reminder\b[^>]*>.*?</system-reminder>\s*",
+    re.DOTALL,
+)
+_INTERACTIVE_USER_TOOLS = frozenset({
+    "askuserquestion",
+    "ask_user_question",
+    "ask_question",
+    "request_human_approval",
+})
 
 
 @dataclass
@@ -78,6 +93,8 @@ class _LiveSessionEntry:
     event_count: int = 0
     thinking_count: int = 0
     tool_call_count: int = 0
+    is_auxiliary: bool = False
+    wait_timer: asyncio.Task[None] | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -87,6 +104,9 @@ _SESSIONS_GUARD = asyncio.Lock()
 
 def reset_live_sessions() -> None:
     """测试清理钩子。"""
+    for entry in list(_SESSIONS.values()):
+        if entry.wait_timer is not None and not entry.wait_timer.done():
+            entry.wait_timer.cancel()
     _SESSIONS.clear()
 
 
@@ -178,18 +198,31 @@ def _message_text(content: Any) -> str:
     return str(content).strip()
 
 
+def _clean_user_display_text(text: str) -> str:
+    """剥离桌面端自动注入在 user 消息头部的 `<system-reminder>...</system-reminder>` 块。"""
+    cleaned = _SYSTEM_REMINDER_BLOCK_RE.sub("", text).strip()
+    return cleaned or text.strip()
+
+
+def _is_auxiliary_system_prompt(system_text: str) -> str | None:
+    low = system_text.lower()
+    if "generate a concise, sentence-case title" in low or "generate a concise title" in low:
+        return "标题生成"
+    return None
+
+
 def _derive_session_key_and_prompt(
     *,
     provider: str,
     upstream_model: str,
     headers: dict[str, str],
     payload: dict[str, Any],
-) -> tuple[str, str]:
-    """提取或派生稳定的桌面端对话归并键及首条用户 Prompt 标题。"""
+) -> tuple[str, str, bool]:
+    """提取或派生稳定的桌面端对话归并键、首条用户 Prompt 标题，以及是否为辅助子请求。"""
     messages = payload.get("messages")
     msgs = messages if isinstance(messages, list) else []
 
-    first_user_text = ""
+    first_user_raw = ""
     first_system_text = ""
     for m in msgs:
         if not isinstance(m, dict):
@@ -197,10 +230,15 @@ def _derive_session_key_and_prompt(
         role = m.get("role")
         if role == "system" and not first_system_text:
             first_system_text = _message_text(m.get("content"))
-        elif role == "user" and not first_user_text:
-            first_user_text = _message_text(m.get("content"))
+        elif role == "user" and not first_user_raw:
+            first_user_raw = _message_text(m.get("content"))
 
-    prompt_preview = (first_user_text or f"[WorkBuddy Live] {upstream_model}")[:2000]
+    aux_label = _is_auxiliary_system_prompt(first_system_text)
+    display_user = _clean_user_display_text(first_user_raw)
+    if aux_label:
+        prompt_preview = f"[辅助请求·{aux_label}] {display_user or upstream_model}"[:2000]
+    else:
+        prompt_preview = (display_user or f"[WorkBuddy Live] {upstream_model}")[:2000]
 
     # 1. 优先读显式会话头或请求体标识
     low_headers = {k.lower(): v for k, v in headers.items()}
@@ -225,14 +263,14 @@ def _derive_session_key_and_prompt(
                 explicit_id = msid.strip()
 
     if explicit_id:
-        raw_anchor = f"explicit:{provider}:{upstream_model}:{explicit_id}"
+        raw_anchor = f"explicit:{provider}:{upstream_model}:{aux_label or 'main'}:{explicit_id}"
     else:
         sys_digest = hashlib.sha256(first_system_text.encode("utf-8")).hexdigest()[:16]
-        usr_digest = hashlib.sha256(first_user_text.encode("utf-8")).hexdigest()[:24]
+        usr_digest = hashlib.sha256(first_user_raw.encode("utf-8")).hexdigest()[:24]
         raw_anchor = f"prefix:{provider}:{upstream_model}:{sys_digest}:{usr_digest}"
 
     digest = hashlib.sha256(raw_anchor.encode("utf-8")).hexdigest()[:16]
-    return digest, prompt_preview
+    return digest, prompt_preview, bool(aux_label)
 
 
 def _ensure_db_records_sync(
@@ -285,6 +323,15 @@ def _ensure_db_records_sync(
                 now,
                 now,
             ),
+        )
+        conn.execute(
+            "UPDATE runs SET status='running', ended_at=NULL WHERE id=?",
+            (entry.run_id,),
+        )
+        conn.execute(
+            "UPDATE attempts SET status='running', execution_status='running', "
+            "ended_at=NULL, execution_ended_at=NULL WHERE id=?",
+            (entry.attempt_id,),
         )
         conn.commit()
 
@@ -444,6 +491,70 @@ def _parse_response_for_events(raw_bytes: bytes) -> dict[str, Any]:
     }
 
 
+def _determine_post_hop_status(
+    *,
+    entry: _LiveSessionEntry,
+    parsed: dict[str, Any],
+) -> str:
+    """根据本跳结束时的模型行为判定会话实时状态（避免中途提问/跑工具被误标为 completed）。
+
+    - 辅助单跳请求（如后台自动起标题）→ 直接 `completed`；
+    - 调用了提问/审批交互工具（如 `AskUserQuestion`，或 `DeferExecuteTool` 内嵌提问）
+      → `waiting_for_input`（「等待用户输入」）；
+    - `finish_reason == "tool_calls"`（普通工具循环尚未跑完）→ `running`（「运行中」，
+      外层另挂超时兜底：若工具在桌面端弹出了确认框迟迟无下一跳，自动转为 `waiting_for_input`）；
+    - 模型以文本向用户发问收尾（末尾含 `?` / `？`）→ `waiting_for_input`；
+    - 其余正常 `stop` 结束当前轮 → `completed`（若用户后续继续追问，下一跳到达时自动切回 `running`）。
+    """
+    if entry.is_auxiliary:
+        return "completed"
+
+    for tb in parsed.get("tool_blocks") or []:
+        t_name = str(tb.get("name") or "").strip().lower()
+        if t_name in _INTERACTIVE_USER_TOOLS:
+            return "waiting_for_input"
+        if t_name == "deferexecutetool":
+            inp_str = json.dumps(tb.get("input") or {}, ensure_ascii=False).lower()
+            if any(k in inp_str for k in _INTERACTIVE_USER_TOOLS):
+                return "waiting_for_input"
+
+    finish_reason = parsed.get("finish_reason")
+    if finish_reason == "tool_calls":
+        return "running"
+
+    text = str(parsed.get("text") or "").strip()
+    if text:
+        tail = text[-120:]
+        if "?" in tail or "？" in tail:
+            return "waiting_for_input"
+
+    if finish_reason is None:
+        return "waiting_for_input"
+
+    return "completed"
+
+
+def _set_session_status_sync(
+    db_path: Path,
+    entry: _LiveSessionEntry,
+    status: str,
+) -> None:
+    ts = _now_iso()
+    ended = ts if status == "completed" else None
+    exec_status = "completed" if status == "completed" else "running"
+    with _open_sync(db_path) as conn:
+        conn.execute(
+            "UPDATE attempts SET status=?, execution_status=?, ended_at=?, execution_ended_at=? "
+            "WHERE id=? AND status='running'",
+            (status, exec_status, ended, ended, entry.attempt_id),
+        )
+        conn.execute(
+            "UPDATE runs SET status=?, ended_at=? WHERE id=? AND status='running'",
+            (status, ended, entry.run_id),
+        )
+        conn.commit()
+
+
 def _record_hop_events_and_finalize_sync(
     *,
     db_path: Path,
@@ -452,7 +563,7 @@ def _record_hop_events_and_finalize_sync(
     req_payload: dict[str, Any],
     resp_bytes: bytes,
     policy: EffectivePolicy,
-) -> None:
+) -> str:
     """将本跳新增的 user/tool 消息与 assistant 响应增量追加进 events.jsonl，并重跑 finalize。"""
     attempt_dir = paths.attempt_dir(data_path, entry.attempt_id)
     attempt_dir.mkdir(parents=True, exist_ok=True)
@@ -582,36 +693,113 @@ def _record_hop_events_and_finalize_sync(
     finalize.update_db_summary(db_path, entry.attempt_id, manifest)
     aggregate.backfill_token_usage(db_path, data_path, entry.attempt_id)
 
+    # 更新 external_refs_json 中的增量游标（供进程重启后无缝恢复，不重放已记过的历史消息）。
+    ext_refs = json.dumps(
+        {
+            "capture_mode": "workbuddy_live_tap",
+            "model_used": entry.upstream_model,
+            "session_key": entry.session_key,
+            "recorded_msg_count": entry.recorded_msg_count,
+            "hop_count": entry.hop_count,
+        },
+        ensure_ascii=False,
+    )
+    next_status = _determine_post_hop_status(entry=entry, parsed=parsed)
+    ended_val = ts if next_status == "completed" else None
+    exec_status = "completed" if next_status == "completed" else "running"
     elapsed_ms = max(1, int((time.monotonic() - entry.started_mono) * 1000))
     with _open_sync(db_path) as conn:
         conn.execute(
-            "UPDATE attempts SET status='completed', execution_status='completed', "
-            "scoring_status='skipped', event_count=?, last_event_at=?, "
+            "UPDATE attempts SET status=?, execution_status=?, "
+            "scoring_status='skipped', external_refs_json=?, event_count=?, last_event_at=?, "
             "thinking_count=?, tool_call_count=?, duration_ms=?, ended_at=?, execution_ended_at=? "
             "WHERE id=?",
             (
+                next_status,
+                exec_status,
+                ext_refs,
                 entry.event_count,
                 ts,
                 entry.thinking_count,
                 entry.tool_call_count,
                 elapsed_ms,
-                ts,
-                ts,
+                ended_val,
+                ended_val,
                 entry.attempt_id,
             ),
         )
         conn.execute(
-            "UPDATE runs SET status='completed', ended_at=? WHERE id=?",
-            (ts, entry.run_id),
+            "UPDATE runs SET status=?, ended_at=? WHERE id=?",
+            (next_status, ended_val, entry.run_id),
         )
         conn.commit()
+    return next_status
+
+
+def _recover_recent_session_from_db_sync(
+    *,
+    db_path: Path,
+    data_path: Path,
+    session_key: str,
+    provider: str,
+    upstream_model: str,
+    is_auxiliary: bool,
+) -> _LiveSessionEntry | None:
+    """进程重启后按 `env_session_id = live-<session_key>` 从 SQLite 找回活跃会话，避免跨重启断链。"""
+    try:
+        with _open_sync(db_path) as conn:
+            row = conn.execute(
+                "SELECT id, run_id, task_id, event_count, thinking_count, tool_call_count, external_refs_json "
+                "FROM attempts WHERE env_session_id=? ORDER BY created_at DESC LIMIT 1",
+                (f"live-{session_key}",),
+            ).fetchone()
+    except Exception:
+        return None
+    if row is None:
+        return None
+    att_id, run_id, task_id, ev_cnt, th_cnt, tc_cnt, ext_raw = row
+    try:
+        ext_dict = json.loads(ext_raw or "{}")
+    except json.JSONDecodeError:
+        ext_dict = {}
+    rec_msg_cnt = int(ext_dict.get("recorded_msg_count") or 0)
+    hop_cnt = int(ext_dict.get("hop_count") or 0)
+    if hop_cnt == 0:
+        events_file = paths.attempt_dir(data_path, att_id) / "events.jsonl"
+        if events_file.is_file():
+            try:
+                for ln in events_file.read_text(encoding="utf-8").splitlines():
+                    if '"type": "assistant"' in ln or '"type":"assistant"' in ln:
+                        hop_cnt += 1
+            except OSError:
+                pass
+    now_mono = time.monotonic()
+    return _LiveSessionEntry(
+        session_key=session_key,
+        run_id=str(run_id),
+        attempt_id=str(att_id),
+        task_id=str(task_id),
+        provider=provider,
+        upstream_model=upstream_model,
+        started_mono=now_mono,
+        last_active_mono=now_mono,
+        recorded_msg_count=rec_msg_cnt,
+        hop_count=hop_cnt,
+        event_count=int(ev_cnt or 0),
+        thinking_count=int(th_cnt or 0),
+        tool_call_count=int(tc_cnt or 0),
+        is_auxiliary=is_auxiliary,
+    )
 
 
 async def _get_or_create_session(
     *,
+    db_path: Path,
+    data_path: Path,
     session_key: str,
     provider: str,
     upstream_model: str,
+    is_auxiliary: bool = False,
 ) -> _LiveSessionEntry:
     now_mono = time.monotonic()
     async with _SESSIONS_GUARD:
@@ -622,6 +810,19 @@ async def _get_or_create_session(
         ):
             existing.last_active_mono = now_mono
             return existing
+
+        recovered = await asyncio.to_thread(
+            _recover_recent_session_from_db_sync,
+            db_path=db_path,
+            data_path=data_path,
+            session_key=session_key,
+            provider=provider,
+            upstream_model=upstream_model,
+            is_auxiliary=is_auxiliary,
+        )
+        if recovered is not None:
+            _SESSIONS[session_key] = recovered
+            return recovered
 
         suffix = hashlib.sha256(
             f"{session_key}:{time.time_ns()}".encode("utf-8")
@@ -635,6 +836,7 @@ async def _get_or_create_session(
             upstream_model=upstream_model,
             started_mono=now_mono,
             last_active_mono=now_mono,
+            is_auxiliary=is_auxiliary,
         )
         _SESSIONS[session_key] = entry
         return entry
@@ -709,25 +911,30 @@ def build_live_tap_router() -> APIRouter:
         if payload is None or not upstream_model:
             return Response(status_code=400, content=b"json body with model required")
 
-        session_key, prompt_preview = _derive_session_key_and_prompt(
+        state = runtime_state.get()
+        session_key, prompt_preview, is_auxiliary = _derive_session_key_and_prompt(
             provider=provider,
             upstream_model=upstream_model,
             headers=inbound_headers,
             payload=payload,
         )
         entry = await _get_or_create_session(
+            db_path=state.db_path,
+            data_path=state.data_path,
             session_key=session_key,
             provider=provider,
             upstream_model=upstream_model,
+            is_auxiliary=is_auxiliary,
         )
-
-        state = runtime_state.get()
         effective_policy = resolve_effective_policy(
             server_max=getattr(octagon_cfg, "wire_capture_max_policy", None),
             run_requested=getattr(octagon_cfg, "wire_live_tap_policy", "full"),
         )
 
         await entry.lock.acquire()
+        if entry.wait_timer is not None and not entry.wait_timer.done():
+            entry.wait_timer.cancel()
+            entry.wait_timer = None
         try:
             await asyncio.to_thread(
                 _ensure_db_records_sync,
@@ -770,7 +977,7 @@ def build_live_tap_router() -> APIRouter:
             finally:
                 try:
                     await http_proxy.checkpoint_attempt(state.data_path, entry.attempt_id)
-                    await asyncio.to_thread(
+                    next_status = await asyncio.to_thread(
                         _record_hop_events_and_finalize_sync,
                         db_path=state.db_path,
                         data_path=state.data_path,
@@ -779,6 +986,21 @@ def build_live_tap_router() -> APIRouter:
                         resp_bytes=bytes(captured_resp),
                         policy=effective_policy,
                     )
+                    if next_status == "running":
+                        expected_hop = entry.hop_count
+
+                        async def _promote_to_waiting_if_idle() -> None:
+                            await asyncio.sleep(_TOOL_APPROVAL_WAIT_SECONDS)
+                            async with entry.lock:
+                                if entry.hop_count == expected_hop:
+                                    await asyncio.to_thread(
+                                        _set_session_status_sync,
+                                        state.db_path,
+                                        entry,
+                                        "waiting_for_input",
+                                    )
+
+                        entry.wait_timer = asyncio.create_task(_promote_to_waiting_if_idle())
                 except Exception:
                     logger.exception(
                         "live-wire post-hop finalize failed attempt=%s",
