@@ -7,20 +7,27 @@
  */
 import type {
   AccountSpec,
+  AgentCapability,
   AuditRecord,
   AuditReport,
   DashboardData,
   DimensionScore,
+  EnrollCodeResponse,
   Finding,
   Grade,
+  Layer2Config,
+  Layer2Job,
   ProbeSummary,
   ReproStep,
   ResolvedTarget,
   ResolveResult,
   ResolveStep,
   RootCauseStat,
+  RunnerNode,
   SavedCredential,
   Severity,
+  SupportedAgent,
+  TestMission,
   TokenUsage,
   TopIssue,
 } from "./types";
@@ -848,6 +855,7 @@ export function normalizeAuditReport(raw: unknown): AuditReport {
     token_usage:
       normalizeTokenUsage(pickDict(record, ["token_usage", "tokenUsage"])) ??
       normalizeTokenUsage(pickDict(root, ["token_usage", "tokenUsage"])),
+    layer2_job_id: pickText(record, ["layer2_job_id", "layer2JobId"]) || undefined,
   };
 }
 
@@ -1161,6 +1169,237 @@ export function normalizeResolveResponse(
     target,
     steps: resultSteps,
     credentialSaved: savedFlag === true,
+  };
+}
+
+/* ==========================================================================
+   Layer 2 分布式执行节点（Runners / Layer2Job）
+   ========================================================================== */
+
+export const SUPPORTED_AGENTS: SupportedAgent[] = ["claude", "codex", "agy", "opencode"];
+
+export function normalizeSupportedAgent(value: unknown, fallback: SupportedAgent = "claude"): SupportedAgent {
+  const text = asText(value).toLowerCase();
+  return (SUPPORTED_AGENTS as string[]).includes(text) ? (text as SupportedAgent) : fallback;
+}
+
+function normalizeBool(value: unknown, fallback = false): boolean {
+  if (value === true || value === "true" || value === 1 || value === "1") return true;
+  if (value === false || value === "false" || value === 0 || value === "0") return false;
+  return fallback;
+}
+
+export function normalizeLayer2Config(raw: unknown): Layer2Config {
+  const dict: Dict = isDict(raw) ? raw : {};
+  const concurrency = pickNum(dict, ["worker_concurrency", "workerConcurrency", "concurrency"]) ?? 2;
+  return {
+    enabled: normalizeBool(dict.enabled, true),
+    runner_id: pickText(dict, ["runner_id", "runnerId"]) || "",
+    leader_agent: normalizeSupportedAgent(pick(dict, ["leader_agent", "leaderAgent"]), "claude"),
+    leader_model: pickText(dict, ["leader_model", "leaderModel"]),
+    worker_agent: normalizeSupportedAgent(pick(dict, ["worker_agent", "workerAgent"]), "agy"),
+    worker_model: pickText(dict, ["worker_model", "workerModel"]),
+    worker_concurrency: Math.max(1, Math.round(concurrency)),
+    max_steps_per_mission:
+      pickNum(dict, ["max_steps_per_mission", "maxStepsPerMission"]) ?? 25,
+  };
+}
+
+function normalizeAgentCapability(raw: unknown): AgentCapability | null {
+  if (typeof raw === "string") {
+    const name = asText(raw).toLowerCase();
+    if (!(SUPPORTED_AGENTS as string[]).includes(name)) return null;
+    return { name: name as SupportedAgent, path: name, version: "", available: true };
+  }
+  if (!isDict(raw)) return null;
+  const rawName = asText(pick(raw, ["name", "agent", "cli", "id"])).toLowerCase();
+  if (!(SUPPORTED_AGENTS as string[]).includes(rawName)) return null;
+  const availableRaw = pick(raw, ["available", "ok", "detected", "installed"]);
+  return {
+    name: rawName as SupportedAgent,
+    path: pickText(raw, ["path", "bin", "executable", "command"]) || rawName,
+    version: pickText(raw, ["version", "ver"]),
+    available: availableRaw === undefined ? true : normalizeBool(availableRaw, true),
+  };
+}
+
+export function normalizeRunnerNode(raw: unknown): RunnerNode {
+  const dict: Dict = isDict(raw) ? raw : {};
+  const runnerId = pickText(dict, ["runner_id", "id", "runnerId"]);
+  const hostname = pickText(dict, ["hostname", "host", "machine_name"]);
+  const rawStatus = pickText(dict, ["status", "state"]).toLowerCase();
+  const pausedFlag = normalizeBool(pick(dict, ["paused", "is_paused"]), false);
+  const status: RunnerNode["status"] =
+    rawStatus === "online" || rawStatus === "paused" || rawStatus === "offline"
+      ? rawStatus
+      : pausedFlag
+        ? "paused"
+        : rawStatus === "active" || rawStatus === "connected"
+          ? "online"
+          : "offline";
+  const paused = pausedFlag || status === "paused";
+  const agentsRaw = Array.isArray(dict.agents) ? dict.agents : [];
+  const agents = agentsRaw
+    .map((item) => normalizeAgentCapability(item))
+    .filter((item): item is AgentCapability => item !== null);
+  return {
+    runner_id: runnerId,
+    name: pickText(dict, ["name", "label", "display_name"]) || hostname || runnerId || "未命名节点",
+    hostname,
+    os: pickText(dict, ["os", "platform", "system"]),
+    arch: pickText(dict, ["arch", "architecture"]),
+    status: paused ? "paused" : status,
+    paused,
+    agents,
+    has_playwright: normalizeBool(
+      pick(dict, ["has_playwright", "playwright", "playwright_ready"]),
+      false,
+    ),
+    max_concurrency: Math.max(
+      1,
+      Math.round(pickNum(dict, ["max_concurrency", "maxConcurrency", "concurrency"]) ?? 1),
+    ),
+    active_jobs: Math.max(0, pickNum(dict, ["active_jobs", "activeJobs"]) ?? 0),
+    last_seen_at: pickText(dict, ["last_seen_at", "lastSeenAt", "last_heartbeat_at", "last_heartbeat"]),
+    created_at: pickText(dict, ["created_at", "createdAt"]),
+  };
+}
+
+export function normalizeRunners(raw: unknown): RunnerNode[] {
+  let items: unknown[] = [];
+  if (Array.isArray(raw)) {
+    items = raw;
+  } else if (isDict(raw)) {
+    const list = pick(raw, ["runners", "items", "nodes", "list", "data"]);
+    if (Array.isArray(list)) items = list;
+  }
+  return items.filter(isDict).map((item) => normalizeRunnerNode(item));
+}
+
+export function normalizeEnrollCode(raw: unknown): EnrollCodeResponse {
+  const root: Dict = isDict(raw) ? raw : {};
+  const nested = pickDict(root, ["data", "enroll", "enrollment"]);
+  const record: Dict = nested ?? root;
+  const enrollCode =
+    pickText(record, ["enroll_code", "code", "AUDIT_ENROLL_CODE"]) ||
+    pickText(root, ["enroll_code", "code", "AUDIT_ENROLL_CODE"]);
+  const hubUrl =
+    pickText(record, ["hub_url", "hubUrl", "base_url"]) ||
+    pickText(root, ["hub_url", "hubUrl", "base_url"]) ||
+    (typeof window !== "undefined" ? window.location.origin : "");
+  const fallbackCommand = `curl -fsSL ${hubUrl || "http://<app-audit-hub>"}/install-runner.sh | AUDIT_ENROLL_CODE=${enrollCode || "<code>"} sh`;
+  return {
+    enroll_code: enrollCode,
+    expires_at: pickText(record, ["expires_at", "expiresAt"]) || pickText(root, ["expires_at", "expiresAt"]),
+    install_command:
+      pickText(record, ["install_command", "installCommand", "command"]) ||
+      pickText(root, ["install_command", "installCommand", "command"]) ||
+      fallbackCommand,
+    hub_url: hubUrl,
+  };
+}
+
+function normalizeTestMission(raw: unknown, index: number): TestMission {
+  const dict: Dict = isDict(raw) ? raw : {};
+  const rawStatus = pickText(dict, ["status", "state"]).toLowerCase();
+  const status: TestMission["status"] =
+    rawStatus === "pending" ||
+    rawStatus === "running" ||
+    rawStatus === "done" ||
+    rawStatus === "failed"
+      ? rawStatus
+      : rawStatus === "completed" || rawStatus === "success"
+        ? "done"
+        : rawStatus === "error" || rawStatus === "fail"
+          ? "failed"
+          : "pending";
+  return {
+    mission_id: pickText(dict, ["mission_id", "id", "missionId"]) || `mission-${index + 1}`,
+    title: pickText(dict, ["title", "name"]) || `测试任务 ${index + 1}`,
+    role: pickText(dict, ["role", "account_role"]) || "",
+    goal: pickText(dict, ["goal", "objective", "description"]) || "",
+    boundary_checks: (Array.isArray(dict.boundary_checks) ? dict.boundary_checks : [])
+      .map((item) => asText(item))
+      .filter(Boolean),
+    expected: pickText(dict, ["expected", "expectation"]) || "",
+    status,
+    steps_taken: Math.max(0, pickNum(dict, ["steps_taken", "stepsTaken", "steps"]) ?? 0),
+    findings_count: Math.max(
+      0,
+      pickNum(dict, ["findings_count", "findingsCount", "findings"]) ?? 0,
+    ),
+    error: pickText(dict, ["error", "error_message"]) || "",
+  };
+}
+
+function normalizeLayer2Logs(raw: unknown): Layer2Job["logs"] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    if (typeof item === "string") {
+      const text = item.trim();
+      return text ? [{ text }] : [];
+    }
+    if (!isDict(item)) return [];
+    const text = pickText(item, ["text", "message", "line", "detail"]);
+    if (!text) return [];
+    return [
+      {
+        ts: pickText(item, ["ts", "time", "timestamp"]) || undefined,
+        level: pickText(item, ["level", "severity", "tone"]) || undefined,
+        text,
+      },
+    ];
+  });
+}
+
+export function normalizeLayer2Job(raw: unknown): Layer2Job | null {
+  if (!isDict(raw)) return null;
+  const nested = pickDict(raw, ["job", "layer2", "layer2_job", "data"]);
+  const record: Dict = nested ?? raw;
+  const jobId = pickText(record, ["job_id", "id", "layer2_job_id"]) || pickText(raw, ["job_id", "id"]);
+  const rawPhase = pickText(
+    isDict(nested) ? nested : raw,
+    ["phase", "status", "state"],
+  ).toLowerCase();
+  if (!jobId && !rawPhase && !isDict(record.config) && !Array.isArray(record.missions)) {
+    return null;
+  }
+  const phase: Layer2Job["phase"] =
+    rawPhase === "queued" ||
+    rawPhase === "preflight" ||
+    rawPhase === "planning" ||
+    rawPhase === "executing" ||
+    rawPhase === "reviewing" ||
+    rawPhase === "completed" ||
+    rawPhase === "failed"
+      ? rawPhase
+      : rawPhase === "done" || rawPhase === "success"
+        ? "completed"
+        : rawPhase === "error"
+          ? "failed"
+          : "queued";
+  const missions = (Array.isArray(record.missions) ? record.missions : [])
+    .filter(isDict)
+    .map((item, index) => normalizeTestMission(item, index));
+  return {
+    job_id: jobId,
+    audit_id: pickText(record, ["audit_id", "auditId"]),
+    phase,
+    config: normalizeLayer2Config(record.config ?? record.layer2_config),
+    assigned_runner_id: pickText(record, [
+      "assigned_runner_id",
+      "runner_id",
+      "assignedRunnerId",
+    ]),
+    missions,
+    logs: normalizeLayer2Logs(record.logs),
+    error: pickText(record, ["error", "error_message"]) || "",
+    findings_added: Math.max(
+      0,
+      pickNum(record, ["findings_added", "findingsAdded"]) ?? 0,
+    ),
+    created_at: pickText(record, ["created_at", "createdAt"]),
+    updated_at: pickText(record, ["updated_at", "updatedAt"]),
   };
 }
 

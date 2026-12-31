@@ -3,6 +3,7 @@ import Layout from "./components/Layout";
 import AuditDetailPage from "./pages/AuditDetailPage";
 import DashboardPage from "./pages/DashboardPage";
 import NewAuditPage from "./pages/NewAuditPage";
+import RunnersPage from "./pages/RunnersPage";
 
 function NotFoundPage() {
   return (
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="/audits/:auditId" element={<AuditDetailPage />} />
         <Route path="/new" element={<NewAuditPage />} />
+        <Route path="/runners" element={<RunnersPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Layout>

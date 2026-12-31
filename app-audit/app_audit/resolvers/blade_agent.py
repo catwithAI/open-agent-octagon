@@ -164,7 +164,7 @@ _UNIFIED_PW_RES = [
         re.IGNORECASE,
     ),
     re.compile(
-        r"(?:密码|口令|password)\s*(?:统一|均|都)\s*(?:为|是)\s*"
+        r"(?:密码|口令|password)\s*(?:统一|均|都|全部)\s*(?:为|是|[:：=])?\s*"
         + rf"([`'\"]?)({PASSWORD_TOKEN})\1",
         re.IGNORECASE,
     ),
@@ -336,6 +336,7 @@ def _infer_role_label(segment: str, identity: str, password: str = "") -> tuple[
         prefix = re.split(r"[:：]", segment, maxsplit=1)[0].strip()
         if prefix and not EMAIL_RE.search(prefix):
             candidate = ROLE_WORD_RE.sub("", prefix)
+            candidate = re.sub(r"[（(]\s*[)）]", "", candidate)
             candidate = re.sub(
                 r"(?:测试)?(?:账号|邮箱|用户名|密码|口令|role|label|account|user|password)",
                 "",
@@ -359,6 +360,61 @@ def _infer_role_label(segment: str, identity: str, password: str = "") -> tuple[
     if not label:
         label = role
     return role, label
+
+
+def _extract_identity_and_password_from_cell(cell: str) -> tuple[str, str, str]:
+    """Parse a table cell that may combine identity and password (e.g. ``user@a.com / pass123（张阿姨）``).
+
+    Returns ``(identity, password, note_label)``.
+    """
+    raw = _clean_cell(cell)
+    if not raw:
+        return "", "", ""
+
+    note_label = ""
+    for pm in re.finditer(r"[（(]([^()（）]{1,16})[)）]", raw):
+        candidate = _clean_cell(pm.group(1))
+        if candidate and candidate not in {
+            "高权",
+            "管理员",
+            "统一密码",
+            "默认密码",
+            "密码",
+            "测试账号",
+            "默认",
+            "必填",
+            "可选",
+        }:
+            note_label = candidate
+            break
+
+    # Strip parenthetical notes when splitting identity/password so notes never pollute password tokens.
+    stripped_notes = re.sub(r"[（(][^()（）]{1,32}[)）]", " ", raw).strip()
+
+    # Pattern 1: explicit keyword form in a single cell ("账号: foo 密码: bar").
+    kw_id = re.search(
+        r"(?:账号|邮箱|用户名|账户|登录名|email|username|account|identity)\s*[:：=]\s*"
+        r"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}|[A-Za-z0-9._\-]{2,64})",
+        stripped_notes,
+        re.IGNORECASE,
+    )
+    kw_pw = re.search(
+        rf"(?:密码|口令|password|pwd)\s*[:：=]\s*({PASSWORD_TOKEN})",
+        stripped_notes,
+        re.IGNORECASE,
+    )
+    if kw_id and kw_pw:
+        return kw_id.group(1).strip(), kw_pw.group(1).strip(), note_label
+
+    # Pattern 2: delimiter form ("`admin@yizhan.local` / `admin123`" or "admin/admin123").
+    parts = re.split(r"\s*[/｜]\s*|\s+[—–-]\s+", stripped_notes, maxsplit=1)
+    if len(parts) == 2:
+        left_id = _clean_identity(parts[0])
+        right_pw = _clean_password(parts[1])
+        if left_id and right_pw:
+            return left_id, right_pw, note_label
+
+    return _clean_identity(stripped_notes), "", note_label
 
 
 def _parse_markdown_tables(text: str, existing: list[AccountSpec], unified_pw: str) -> None:
@@ -387,7 +443,7 @@ def _parse_markdown_tables(text: str, existing: list[AccountSpec], unified_pw: s
         role_idx = _find_col(header, ["角色", "role", "身份", "职位", "权限", "岗位", "类型"])
         label_idx = _find_col(
             header,
-            ["姓名", "label", "名称", "name", "备注", "说明", "昵称", "名字"],
+            ["姓名", "label", "名称", "name", "备注", "说明", "昵称", "名字", "谁", "人员", "成员", "who"],
             exclude={role_idx} if role_idx is not None else None,
         )
         identity_idx = _find_col(
@@ -395,24 +451,33 @@ def _parse_markdown_tables(text: str, existing: list[AccountSpec], unified_pw: s
             ["账号", "邮箱", "email", "username", "用户名", "账户", "登录名", "手机", "account", "identity"],
             exclude={i for i in (role_idx, label_idx) if i is not None},
         )
-        password_idx = _find_col(header, ["密码", "password", "口令", "pwd", "pass"])
         # If only the generic "用户" column exists, use it as identity fallback.
         if identity_idx is None:
             identity_idx = _find_col(header, ["用户", "user"])
         if identity_idx is None:
             continue
+        # Look for a dedicated password column first; combined "账号 / 密码" cells are split below.
+        password_idx = _find_col(
+            header,
+            ["密码", "password", "口令", "pwd", "pass"],
+            exclude={identity_idx},
+        )
 
         for cells in rows[header_idx + 1 :]:
             if _is_separator_row(cells):
                 continue
             if len(cells) <= identity_idx:
                 continue
-            identity = _clean_identity(cells[identity_idx])
+            identity, cell_pw, cell_note = _extract_identity_and_password_from_cell(
+                cells[identity_idx]
+            )
             if not identity:
                 continue
             password = ""
             if password_idx is not None and password_idx < len(cells):
                 password = _clean_password(cells[password_idx])
+            if not password and cell_pw:
+                password = cell_pw
             if not password:
                 password = unified_pw
             if not password:
@@ -423,12 +488,21 @@ def _parse_markdown_tables(text: str, existing: list[AccountSpec], unified_pw: s
                 role = _clean_cell(cells[role_idx])
             if label_idx is not None and label_idx < len(cells):
                 label = _clean_cell(cells[label_idx])
+            if not label and cell_note:
+                label = cell_note
             if not role and not label:
                 role, label = _infer_role_label(" | ".join(cells), identity, password)
             elif not label:
-                label = role
+                inferred_role, inferred_label = _infer_role_label(role, identity, password)
+                if inferred_role != "user" and inferred_label != inferred_role:
+                    role, label = inferred_role, inferred_label
+                else:
+                    label = role
             elif not role:
-                role = "user"
+                inferred_role, inferred_label = _infer_role_label(label, identity, password)
+                role = inferred_role
+                if inferred_label and inferred_label != inferred_role:
+                    label = inferred_label
             _make_accounts(
                 existing,
                 identity=identity,
@@ -537,11 +611,34 @@ def extract_accounts_from_text(text: str) -> list[AccountSpec]:
     return accounts
 
 
-def _message_role(msg: Any) -> str:
+def _unwrap_ba_log_message(msg: Any) -> tuple[bool, Any]:
+    """Unwrap BA persisted log entries (``{kind: 'message', message: {...}}``).
+
+    Returns ``(should_keep, payload)``. Non-message log events (``context``,
+    ``turn_timing``, ``plan_update``, ``tool_ui``, etc.) and subagent-notify
+    synthetic user prompts are filtered out.
+    """
     if not isinstance(msg, dict):
+        return True, msg
+    if "kind" in msg:
+        if msg.get("kind") != "message":
+            return False, None
+        inner = msg.get("message")
+        if not isinstance(inner, dict):
+            return False, None
+        req_id = str(inner.get("client_request_id") or "")
+        if req_id.startswith("subagent-notify:"):
+            return False, None
+        return True, inner
+    return True, msg
+
+
+def _message_role(msg: Any) -> str:
+    keep, payload = _unwrap_ba_log_message(msg)
+    if not keep or not isinstance(payload, dict):
         return ""
     for key in ("role", "sender", "author", "type", "from", "speaker"):
-        val = msg.get(key)
+        val = payload.get(key)
         if isinstance(val, str) and val.strip():
             return val.strip().lower()
         if isinstance(val, dict):
@@ -558,8 +655,11 @@ def _extract_message_text(content: Any) -> str:
         parts = [_extract_message_text(p) for p in content]
         return "\n".join(p for p in parts if p)
     if isinstance(content, dict):
-        for key in ("content", "text", "message", "body", "value", "output"):
-            if key in content and content[key] is not None:
+        block_type = str(content.get("type") or "").lower()
+        if block_type in {"tool_call", "tool_use", "tool_result", "thinking", "reasoning"}:
+            return ""
+        for key in ("content", "text", "message", "body", "value", "output", "_blocks"):
+            if key in content and content[key] not in (None, "", []):
                 text = _extract_message_text(content[key])
                 if text:
                     return text
@@ -568,13 +668,16 @@ def _extract_message_text(content: Any) -> str:
 
 
 def _message_text(msg: Any) -> str:
-    if isinstance(msg, str):
-        return msg
-    if not isinstance(msg, dict):
+    keep, payload = _unwrap_ba_log_message(msg)
+    if not keep:
         return ""
-    for key in ("content", "text", "message", "body"):
-        if key in msg and msg[key] not in (None, "", []):
-            text = _extract_message_text(msg[key])
+    if isinstance(payload, str):
+        return payload
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("content", "_blocks", "text", "message", "body"):
+        if key in payload and payload[key] not in (None, "", []):
+            text = _extract_message_text(payload[key])
             if text:
                 return text
     return ""
@@ -591,29 +694,54 @@ def _is_assistant_role(role: str) -> bool:
 def _role_from_message_list(messages: list[Any]) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     for msg in messages:
-        role = _message_role(msg)
-        text = _message_text(msg)
+        keep, payload = _unwrap_ba_log_message(msg)
+        if not keep:
+            continue
+        role = _message_role(payload)
+        text = _message_text(payload)
         if not text:
             continue
-        if not role and isinstance(msg, dict):
-            if msg.get("is_user") is True:
+        if not role and isinstance(payload, dict):
+            if payload.get("is_user") is True:
                 role = "user"
-            elif msg.get("is_assistant") is True:
+            elif payload.get("is_assistant") is True:
                 role = "assistant"
         out.append((role, text))
     return out
 
 
-def extract_accounts_from_messages(messages: list[Any], *, max_assistant_messages: int = 12) -> list[AccountSpec]:
+def _extract_artifact_label_from_messages(messages: list[Any]) -> str:
+    """Extract the latest delivery link label from BA ``post_chat_followup`` entries."""
+    for msg in reversed(messages):
+        if not isinstance(msg, dict) or msg.get("kind") != "post_chat_followup":
+            continue
+        data = msg.get("data")
+        if not isinstance(data, dict):
+            continue
+        artifacts = data.get("final_artifacts")
+        if not isinstance(artifacts, list):
+            continue
+        for item in artifacts:
+            if not isinstance(item, dict):
+                continue
+            if item.get("kind") == "link":
+                label = str(item.get("label") or "").strip()
+                if label and len(label) <= 60:
+                    return label
+    return ""
+
+
+def extract_accounts_from_messages(messages: list[Any], *, max_assistant_messages: int = 24) -> list[AccountSpec]:
     """Extract accounts from assistant messages, prioritizing the latest delivery notes."""
     pairs = _role_from_message_list(messages)
-    assistant_texts = [text for role, text in pairs if _is_assistant_role(role)]
+    assistant_texts = [text for role, text in pairs if _is_assistant_role(role) and text.strip()]
     if not assistant_texts:
         # Some BA endpoints omit roles; scan the latest messages as a graceful fallback.
-        assistant_texts = [text for _, text in pairs[-4:]]
+        assistant_texts = [text for _, text in pairs[-4:] if text.strip()]
     recent = assistant_texts[-max_assistant_messages:]
     accounts: list[AccountSpec] = []
-    for text in recent:
+    # Scan newest delivery messages first so the latest password/roles win.
+    for text in reversed(recent):
         for acc in extract_accounts_from_text(text):
             _make_accounts(
                 accounts,
@@ -908,7 +1036,16 @@ def _parse_ls_response(
                 if key in obj:
                     walk(obj[key], cur_prefix)
             return
-        raw_path = str(obj.get("path") or obj.get("name") or "").strip()
+        raw_name = str(obj.get("name") or "").strip()
+        raw_path_field = str(obj.get("path") or "").strip()
+        # Real BA /ls returns sandbox absolute paths (e.g. "/root/projects/proj-1/src")
+        # alongside workspace-relative entry names ("src"), whereas /ls/{rel} and
+        # /files/{rel} expect workspace-relative paths. Prefer cur_prefix + name when
+        # path is absolute and name is a single segment.
+        if raw_name and "/" not in raw_name and raw_path_field.startswith("/"):
+            raw_path = raw_name
+        else:
+            raw_path = raw_path_field or raw_name
         full = _join(cur_prefix, raw_path)
         children = obj.get("children") or obj.get("files") or obj.get("entries")
         entry_type = str(obj.get("type") or "").lower()
@@ -958,17 +1095,7 @@ def _should_descend_dir(dir_path: str) -> bool:
         return False
     if any(part in _SKIPPED_DIRS or part.startswith(".") for part in parts):
         return False
-    if len(parts) > 5:
-        return False
-    # Always descend into depth-1 project folders (e.g. project-0c882517e6d2, web, app)
-    # and anywhere inside src/generated/blueprint.
-    if len(parts) == 1:
-        return True
-    if parts[0] in _SOURCE_DIRS:
-        return True
-    if len(parts) >= 2 and parts[1] in _SOURCE_DIRS:
-        return True
-    return False
+    return len(parts) <= 5
 
 
 def _discover_ls_files(
@@ -1021,40 +1148,39 @@ def _snapshot_candidate(path: str) -> bool:
     parts = p.parts
     if not parts or any(part in {"", ".", ".."} for part in parts):
         return False
-    if any(part in _SKIPPED_DIRS for part in parts):
+    if any(part in _SKIPPED_DIRS or part.startswith(".") for part in parts):
         return False
-
-    def _matches_project_rel(rel_parts: tuple[str, ...]) -> bool:
-        if not rel_parts:
-            return False
-        if len(rel_parts) == 1:
-            name = rel_parts[0]
-            lower = name.lower()
-            return (
-                name in {"index.html", "package.json"}
-                or lower == "readme.md"
-                or lower.startswith("seed")
-            )
-        return rel_parts[0] in _SOURCE_DIRS
-
-    # Match either workspace root OR inside a single leading project subdirectory (e.g. project-xxx/src/...).
-    if _matches_project_rel(parts):
+    if any(part in _SOURCE_DIRS for part in parts[:-1]):
         return True
-    if len(parts) >= 2 and not parts[0].startswith(".") and _matches_project_rel(parts[1:]):
-        return True
+    if len(parts) <= 4:
+        name = parts[-1]
+        lower = name.lower()
+        if name in {"index.html", "package.json"} or lower == "readme.md" or lower.startswith("seed"):
+            return True
     return False
 
 
 def _strip_single_project_prefix(paths: list[str]) -> str:
-    """If all candidate source files live inside one project folder (e.g. project-abc/), return that prefix."""
-    prefixes: set[str] = set()
+    """Find a common leading project folder prefix (e.g. 'project-abc' or 'root/project-abc') to strip."""
+    anchors: set[str] = set()
     for path in paths:
         parts = PurePosixPath(path).parts
-        if len(parts) >= 2 and parts[0] not in _SOURCE_DIRS:
-            prefixes.add(parts[0])
+        anchor = ""
+        for idx, part in enumerate(parts[:-1]):
+            if part in _SOURCE_DIRS:
+                anchor = "/".join(parts[:idx])
+                break
         else:
-            return ""
-    return next(iter(prefixes)) if len(prefixes) == 1 else ""
+            if len(parts) >= 2:
+                anchor = "/".join(parts[:-1])
+        anchors.add(anchor)
+    non_empty = {a for a in anchors if a}
+    if len(anchors) == 1 and len(non_empty) == 1:
+        return next(iter(non_empty))
+    # If all non-empty anchors share the same single directory prefix and there are no root-level files
+    if "" not in anchors and len(non_empty) == 1:
+        return next(iter(non_empty))
+    return ""
 
 
 _HTML_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
@@ -1577,9 +1703,12 @@ def resolve_blade_agent_chat(
             warnings.append(detail)
             add_step("snapshot", "error", detail)
 
-        # Improve generic fallback name (e.g. "Blade Agent 2026-1229-09") using index.html <title>.
+        # Improve generic fallback name (e.g. "Blade Agent 2026-1229-09") using index.html <title>
+        # or BA post_chat_followup final_artifacts link label.
         if name.startswith("Blade Agent ") or name == session_id:
-            inferred_name = _infer_name_from_snapshot(downloaded_texts)
+            inferred_name = _infer_name_from_snapshot(downloaded_texts) or _extract_artifact_label_from_messages(
+                messages_raw
+            )
             if inferred_name:
                 name = inferred_name
 

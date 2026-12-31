@@ -573,3 +573,187 @@ def test_resolver_recurses_ba_is_dir_project_subdirectory_and_infers_title(tmp_p
     assert (snap_dir / "index.html").is_file()
     # Generic session fallback name is upgraded from index.html <title>.
     assert result.target.name == "洗车行核销台"
+
+
+def test_resolver_handles_real_ba_log_entries_blocks_and_absolute_ls_paths(tmp_path: Path) -> None:
+    """Real BA /messages returns persisted log entries ({kind, message:{role,_blocks}}) and /ls returns absolute paths."""
+    messages_payload = [
+        {"kind": "context", "id": "ctx:1", "data": {"contribution_name": "lazy_tool_catalog"}},
+        {
+            "kind": "message",
+            "id": "msg:1",
+            "message": {
+                "role": "user",
+                "content": "我开了家社区洗车行，想做个简单的店里用的次卡储值核销系统。",
+            },
+        },
+        {
+            "kind": "message",
+            "id": "msg:sub",
+            "message": {
+                "role": "user",
+                "client_request_id": "subagent-notify:abc",
+                "content": "子智能体已完成",
+            },
+        },
+        {
+            "kind": "message",
+            "id": "msg:tool",
+            "message": {
+                "role": "tool",
+                "content": "tool output with fake@example.com 密码: Fake999",
+            },
+        },
+        {
+            "kind": "message",
+            "id": "turn:toolcall",
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "_blocks": [
+                    {"type": "tool_call", "name": "lazy_tool_run", "arguments": "{\"email\": \"nope@test.local\"}"},
+                ],
+            },
+        },
+        {
+            "kind": "message",
+            "id": "turn:final",
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "_blocks": [
+                    {
+                        "type": "text",
+                        "text": (
+                            "预览已启动，右侧可以直接用了。\n\n"
+                            "**登录**（密码统一 `shop123456`）\n\n"
+                            "| 谁 | 邮箱 |\n"
+                            "| --- | --- |\n"
+                            "| 老陈（店长） | `laochen@shop.local` |\n"
+                            "| 小李（店员） | `xiaoli@shop.local` |\n"
+                            "| 小王（店员） | `xiaowang@shop.local` |\n"
+                        ),
+                    }
+                ],
+            },
+        },
+        {"kind": "turn_timing", "data": {"first_token_delivery_ms": 38.2}},
+        {
+            "kind": "post_chat_followup",
+            "data": {
+                "final_artifacts": [
+                    {
+                        "kind": "link",
+                        "label": "洗车行核销台",
+                        "target": "https://21000-test.alpha.bladeai.site",
+                    }
+                ]
+            },
+        },
+    ]
+
+    ls_tree = {
+        "/api/sessions/sess-1/ls": [
+            {"name": "index.html", "path": "/root/projects/project-0c882517e6d2/index.html", "is_dir": False},
+            {"name": "package.json", "path": "/root/projects/project-0c882517e6d2/package.json", "is_dir": False},
+            {"name": "src", "path": "/root/projects/project-0c882517e6d2/src", "is_dir": True},
+            {"name": "generated", "path": "/root/projects/project-0c882517e6d2/generated", "is_dir": True},
+        ],
+        "/api/sessions/sess-1/ls/src": [
+            {"name": "App.tsx", "path": "/root/projects/project-0c882517e6d2/src/App.tsx", "is_dir": False},
+        ],
+        "/api/sessions/sess-1/ls/generated": [
+            {"name": "client.ts", "path": "/root/projects/project-0c882517e6d2/generated/client.ts", "is_dir": False},
+        ],
+    }
+    files = {
+        "/api/sessions/sess-1/files/index.html": b"<html><head><title>\xe6\xb4\x97\xe8\xbd\xa6\xe8\xa1\x8c\xe6\xa0\xb8\xe9\x94\x80\xe5\x8f\xb0</title></head></html>",
+        "/api/sessions/sess-1/files/package.json": b'{"name":"carwash-card-system"}',
+        "/api/sessions/sess-1/files/src/App.tsx": b"export default function App() { return null }",
+        "/api/sessions/sess-1/files/generated/client.ts": b"export const actions = {};",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/sessions/sess-1":
+            return httpx.Response(200, json={"model": "local/Qwen4-35B-A3B-FP8", "mode": "app-dev"})
+        if path == "/api/sessions/sess-1/ports":
+            return httpx.Response(
+                200,
+                json={"ports": [{"port": 21000, "preview_url": "https://21000-test.alpha.bladeai.site", "listening": True}]},
+            )
+        if path == "/api/sessions/sess-1/messages":
+            return httpx.Response(200, json=messages_payload)
+        if path in ls_tree:
+            return httpx.Response(200, json=ls_tree[path])
+        if path in files:
+            return httpx.Response(200, content=files[path])
+        return httpx.Response(404, json={"detail": "not found"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = resolve_blade_agent_chat(
+        "https://agent-zt.alpha.bladeai.com.cn/p/3/chat/sess-1",
+        "blade_token=tok123",
+        client=client,
+        snapshots_root=tmp_path / "snapshots",
+    )
+
+    assert result.target.name == "洗车行核销台"
+    assert result.target.user_prompt == "我开了家社区洗车行，想做个简单的店里用的次卡储值核销系统。"
+    assert result.snapshot_file_count == 4
+    snap_dir = tmp_path / "snapshots" / "sess-1"
+    assert (snap_dir / "src" / "App.tsx").is_file()
+    assert (snap_dir / "generated" / "client.ts").is_file()
+
+    accounts = {a.identity: a for a in result.target.accounts}
+    assert set(accounts) == {"laochen@shop.local", "xiaoli@shop.local", "xiaowang@shop.local"}
+    assert all(a.password == "shop123456" for a in accounts.values())
+    assert accounts["laochen@shop.local"].role == "店长"
+    assert accounts["laochen@shop.local"].label == "老陈"
+    assert accounts["laochen@shop.local"].is_privileged is True
+    assert accounts["xiaoli@shop.local"].role == "店员"
+    assert accounts["xiaoli@shop.local"].label == "小李"
+    assert accounts["xiaoli@shop.local"].is_privileged is False
+
+
+def test_extract_accounts_combined_identity_password_column() -> None:
+    text = """
+**登录账号**
+| 角色 | 账号 / 密码 |
+| --- | --- |
+| 管理员 | `admin@yizhan.local` / `admin123` |
+| 快递员 | `courier1@yizhan.local` / `courier123` |
+| 小区业主 | `owner1@yizhan.local` / `owner123`（张阿姨） |
+"""
+    accounts = extract_accounts_from_text(text)
+    by_id = {a.identity: a for a in accounts}
+    assert set(by_id) == {
+        "admin@yizhan.local",
+        "courier1@yizhan.local",
+        "owner1@yizhan.local",
+    }
+    assert by_id["admin@yizhan.local"].password == "admin123"
+    assert by_id["admin@yizhan.local"].role == "管理员"
+    assert by_id["admin@yizhan.local"].is_privileged is True
+
+    assert by_id["courier1@yizhan.local"].password == "courier123"
+    assert by_id["courier1@yizhan.local"].role == "快递员"
+    assert by_id["courier1@yizhan.local"].is_privileged is False
+
+    assert by_id["owner1@yizhan.local"].password == "owner123"
+    assert by_id["owner1@yizhan.local"].role == "小区业主"
+    assert by_id["owner1@yizhan.local"].label == "张阿姨"
+    assert by_id["owner1@yizhan.local"].is_privileged is False
+
+    # Combined header without per-row slash falls back to unified password (never identity).
+    fallback_text = """
+所有测试账号统一密码：`Common@123`
+| 角色 | 账号 / 密码 |
+| --- | --- |
+| 管理员 | `boss@yizhan.local` |
+| 员工 | `emp@yizhan.local/Emp@456` |
+"""
+    fb = {a.identity: a for a in extract_accounts_from_text(fallback_text)}
+    assert fb["boss@yizhan.local"].password == "Common@123"
+    assert fb["emp@yizhan.local"].password == "Emp@456"
+

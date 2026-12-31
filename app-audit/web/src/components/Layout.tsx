@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "../lib/theme";
 
 /**
- * 全局顶栏：品牌 + 仅 2 个主导航 Tab（总览看板 / 发起新体检）+ 深浅色切换 + 新建体检按钮。
+ * 全局顶栏：品牌 + 3 个主导航 Tab（总览看板 / 发起新体检 / 执行节点）+ 深浅色切换 + 新建体检按钮。
  * 进入详情页（/audits/:id）时保持「总览看板」高亮，详情只能从看板下钻进入。
  */
 export default function Layout({ children }: { children: ReactNode }) {
@@ -11,6 +11,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const dashboardActive = pathname === "/" || pathname.startsWith("/audits/");
   const newActive = pathname === "/new";
+  const runnersActive = pathname === "/runners" || pathname.startsWith("/runners/");
 
   return (
     <div className="app-shell">
@@ -35,6 +36,13 @@ export default function Layout({ children }: { children: ReactNode }) {
             aria-current={newActive ? "page" : undefined}
           >
             发起新体检
+          </Link>
+          <Link
+            to="/runners"
+            className={`nav-tab${runnersActive ? " nav-tab-active" : ""}`}
+            aria-current={runnersActive ? "page" : undefined}
+          >
+            执行节点
           </Link>
         </nav>
 

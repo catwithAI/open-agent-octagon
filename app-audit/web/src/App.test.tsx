@@ -396,6 +396,92 @@ const resolverFixture = {
   warnings: [],
 };
 
+const layer2ConfigFixture = {
+  enabled: true,
+  runner_id: "runner-1",
+  leader_agent: "claude",
+  leader_model: "opus",
+  worker_agent: "agy",
+  worker_model: "flash",
+  worker_concurrency: 2,
+  max_steps_per_mission: 12,
+};
+
+const runnersFixture = {
+  runners: [
+    {
+      runner_id: "runner-1",
+      name: "老陈的 MacBook Pro",
+      hostname: "laochen-mbp.local",
+      os: "macOS",
+      arch: "arm64",
+      status: "online",
+      paused: false,
+      agents: [
+        { name: "claude", path: "/usr/local/bin/claude", version: "2.1.0", available: true },
+        { name: "codex", path: "/usr/local/bin/codex", version: "0.9.0", available: true },
+        { name: "agy", path: "/usr/local/bin/agy", version: "1.4.2", available: true },
+        { name: "opencode", path: "/usr/local/bin/opencode", version: "0.3.1", available: true },
+      ],
+      has_playwright: true,
+      max_concurrency: 3,
+      active_jobs: 0,
+      last_seen_at: new Date(Date.now() - 25_000).toISOString(),
+      created_at: "2026-12-29T09:00:00+08:00",
+    },
+  ],
+};
+
+const enrollFixture = {
+  enroll_code: "ENROLL-123456",
+  expires_at: "2026-12-30T10:15:00+08:00",
+  install_command:
+    "curl -fsSL https://audit.example.com/install-runner.sh | AUDIT_ENROLL_CODE=ENROLL-123456 sh",
+  hub_url: "https://audit.example.com",
+};
+
+const layer2JobFixture = {
+  job_id: "l2-job-1",
+  audit_id: "audit-wash",
+  phase: "executing",
+  config: layer2ConfigFixture,
+  assigned_runner_id: "runner-1",
+  missions: [
+    {
+      mission_id: "m1",
+      title: "储值卡余额边界与赠送余额核销",
+      role: "manager",
+      goal: "验证仅剩赠送余额时能否正常扣款",
+      boundary_checks: ["余额正好扣完归零"],
+      expected: "允许使用赠送余额核销并归零",
+      status: "running",
+      steps_taken: 4,
+      findings_count: 1,
+      error: "",
+    },
+    {
+      mission_id: "m2",
+      title: "今日对账汇总与明细核平",
+      role: "clerk",
+      goal: "核对散客明细与顶部汇总",
+      boundary_checks: [],
+      expected: "汇总等于明细之和",
+      status: "done",
+      steps_taken: 6,
+      findings_count: 1,
+      error: "",
+    },
+  ],
+  logs: [
+    { ts: "2026-12-30T10:00:00+08:00", level: "info", text: "Leader 已产出 2 张 TestMission 任务卡" },
+    { ts: "2026-12-30T10:00:20+08:00", level: "ok", text: "视觉 Worker 正在并发执行任务" },
+  ],
+  error: "",
+  findings_added: 2,
+  created_at: "2026-12-30T10:00:00+08:00",
+  updated_at: "2026-12-30T10:00:20+08:00",
+};
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -431,9 +517,9 @@ describe("总览看板（/）", () => {
       screen.getByText("平均生成消耗 124.5k Token（BA 口径）"),
     ).toBeInTheDocument();
 
-    // 顶栏：仅 2 个导航 Tab + 主题切换 + 新建按钮
+    // 顶栏：3 个导航 Tab + 主题切换 + 新建按钮
     const nav = screen.getByRole("navigation", { name: "主导航" });
-    expect(within(nav).getAllByRole("link")).toHaveLength(2);
+    expect(within(nav).getAllByRole("link")).toHaveLength(3);
     expect(within(nav).getByRole("link", { name: "总览看板" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -441,6 +527,10 @@ describe("总览看板（/）", () => {
     expect(within(nav).getByRole("link", { name: "发起新体检" })).toHaveAttribute(
       "href",
       "/new",
+    );
+    expect(within(nav).getByRole("link", { name: "执行节点" })).toHaveAttribute(
+      "href",
+      "/runners",
     );
     expect(screen.getByRole("link", { name: "+ 新建体检" })).toHaveAttribute("href", "/new");
     expect(screen.getByText("Octagon App Audit")).toBeInTheDocument();
@@ -1052,5 +1142,228 @@ describe("发起新体检（/new）", () => {
       mode: "agile",
       user_prompt: "餐厅前台取号叫号：按小桌/中桌/大桌分队列，过号顺延 3 桌。",
     });
+  });
+
+  it("开启 Layer 2 分布式深度试跑并随 POST /api/audits 提交 layer2 配置", async () => {
+    const calls = installFetch({
+      "GET /api/credentials": { body: { items: [] } },
+      "GET /api/runners": { body: runnersFixture },
+      "POST /api/audits": { body: createdReport },
+      "GET /api/audits/audit-new": { body: createdReport },
+    });
+
+    renderAt("/new");
+    fireEvent.click(screen.getByRole("tab", { name: "手动填写（通用外部 Web 制品）" }));
+    const manual = screen.getByTestId("manual-form");
+    fireEvent.change(within(manual).getByLabelText("制品名称 *"), {
+      target: { value: "社区洗车行次卡储值核销" },
+    });
+    fireEvent.change(within(manual).getByLabelText("活体访问地址 URL *"), {
+      target: { value: "https://21000-wash-test.alpha.bladeai.site" },
+    });
+
+    const layer2Toggle = screen.getByRole("checkbox", {
+      name: /Layer 2 · 分布式 AI 深度试跑/,
+    });
+    fireEvent.click(layer2Toggle);
+    expect(await screen.findByTestId("layer2-config")).toBeInTheDocument();
+    expect(
+      screen.getByText("请确保所选执行节点可直连被测制品地址，开跑前会先做 1 秒预检"),
+    ).toBeInTheDocument();
+
+    const runnerSelect = screen.getByLabelText("执行节点");
+    await waitFor(() => expect(runnerSelect).toHaveValue("runner-1"));
+    expect(
+      within(runnerSelect).getByRole("option", { name: /任意在线节点（自动分配）/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Leader CLI"), { target: { value: "codex" } });
+    fireEvent.change(screen.getByLabelText("Leader 模型（可选）"), {
+      target: { value: "opus" },
+    });
+    fireEvent.change(screen.getByLabelText("Worker CLI"), { target: { value: "opencode" } });
+    fireEvent.change(screen.getByLabelText("Worker 快速视觉模型（可选）"), {
+      target: { value: "deepseek-v4.1-flash" },
+    });
+    fireEvent.change(screen.getByLabelText("Worker 并发"), { target: { value: "3" } });
+    const stepsInput = screen.getByLabelText("单任务步数上限") as HTMLInputElement;
+    expect(stepsInput.value).toBe("25");
+    fireEvent.change(stepsInput, { target: { value: "30" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "▶ 立即开始黑盒体检" }));
+    await waitFor(() =>
+      expect(calls.some((call) => call.method === "POST" && call.path === "/api/audits")).toBe(true),
+    );
+    const startCall = calls.find((call) => call.method === "POST" && call.path === "/api/audits");
+    expect(startCall?.body).toMatchObject({
+      name: "社区洗车行次卡储值核销",
+      layer2: {
+        enabled: true,
+        runner_id: "runner-1",
+        leader_agent: "codex",
+        leader_model: "opus",
+        worker_agent: "opencode",
+        worker_model: "deepseek-v4.1-flash",
+        worker_concurrency: 3,
+        max_steps_per_mission: 30,
+      },
+    });
+  });
+});
+
+/* ==========================================================================
+   4. 执行节点控制台
+   ========================================================================== */
+
+describe("执行节点（/runners）", () => {
+  it("展示网络连通提示，生成并复制 Towery 风格配对命令，渲染 CLI 徽章并可暂停接单", async () => {
+    const calls = installFetch({
+      "GET /api/runners": { body: runnersFixture },
+      "POST /api/runners/enroll-codes": { body: enrollFixture },
+      "PATCH /api/runners/runner-1": { body: { ok: true } },
+    });
+
+    renderAt("/runners");
+
+    // 网络连通提示
+    const notice = await screen.findByText(/网络连通提示：/);
+    expect(notice).toHaveTextContent(
+      "接入的个人电脑（执行节点）需能同时访问本服务与被测制品地址",
+    );
+    expect(notice).toHaveTextContent("1 秒连通性预检");
+    expect(notice).toHaveTextContent("不消耗任何模型 Token");
+    expect(notice).toHaveTextContent("共享评测池");
+
+    // 节点卡片：名称、主机、OS/Arch、状态、四个 CLI 徽章 + Playwright
+    expect(await screen.findByText("老陈的 MacBook Pro")).toBeInTheDocument();
+    expect(screen.getByText("laochen-mbp.local")).toBeInTheDocument();
+    expect(screen.getByText("macOS / arm64")).toBeInTheDocument();
+    expect(screen.getByText("在线")).toBeInTheDocument();
+    for (const agent of ["claude", "codex", "agy", "opencode"]) {
+      expect(screen.getByText(agent)).toBeInTheDocument();
+    }
+    expect(screen.getByText("Playwright ✓")).toBeInTheDocument();
+    expect(screen.getByTestId("runner-concurrency-runner-1")).toHaveTextContent("0 / 3");
+    expect(screen.getByText(/(秒前|分钟前|刚刚)/)).toBeInTheDocument();
+
+    // 生成配对命令
+    fireEvent.click(screen.getByRole("button", { name: "+ 接入本机（生成配对命令）" }));
+    const panel = await screen.findByTestId("enroll-panel");
+    expect(
+      calls.some((call) => call.method === "POST" && call.path === "/api/runners/enroll-codes"),
+    ).toBe(true);
+    expect(screen.getByTestId("install-command")).toHaveTextContent(
+      "curl -fsSL https://audit.example.com/install-runner.sh | AUDIT_ENROLL_CODE=ENROLL-123456 sh",
+    );
+    expect(panel).toHaveTextContent("15 分钟内有效");
+    expect(panel).toHaveTextContent("自动探测本机");
+    expect(panel).toHaveTextContent("Playwright");
+    expect(panel).toHaveTextContent("本机持久凭证");
+    expect(panel).toHaveTextContent("纯出向");
+    expect(panel).toHaveTextContent("无需内网穿透");
+
+    // 暂停接单
+    fireEvent.click(screen.getByRole("button", { name: "暂停接单" }));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.method === "PATCH" &&
+            call.path === "/api/runners/runner-1" &&
+            (call.body as { paused?: boolean }).paused === true,
+        ),
+      ).toBe(true),
+    );
+    expect(await screen.findByRole("button", { name: "恢复接单" })).toBeInTheDocument();
+    expect(screen.getByText("已暂停")).toBeInTheDocument();
+
+    // 可见 UI 中不允许出现内部协议术语
+    expect(document.body.textContent ?? "").not.toMatch(/verdict/i);
+  });
+});
+
+/* ==========================================================================
+   5. 体检详情：Layer 2 进度与补充试跑
+   ========================================================================== */
+
+describe("制品体检详情 · Layer 2", () => {
+  it("展示 Layer 2 任务进度、四阶段指示、Mission 卡片与日志", async () => {
+    const calls = installFetch({
+      "GET /api/audits/audit-wash": { body: washReport },
+      "GET /api/audits/audit-wash/layer2": { body: layer2JobFixture },
+    });
+
+    renderAt("/audits/audit-wash");
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "社区洗车行次卡储值核销" }),
+    ).toBeInTheDocument();
+    const card = await screen.findByTestId("layer2-job-card");
+    expect(card).toHaveTextContent("Layer 2 深度试跑进度");
+    for (const stage of ["连通性预检", "Leader 规划", "视觉 Worker 并发试跑", "Leader 终审合并"]) {
+      expect(within(card).getByText(stage)).toBeInTheDocument();
+    }
+    expect(card).toHaveTextContent("储值卡余额边界与赠送余额核销");
+    expect(card).toHaveTextContent("今日对账汇总与明细核平");
+    expect(card).toHaveTextContent("manager");
+    expect(card).toHaveTextContent("clerk");
+    expect(card).toHaveTextContent("执行中");
+    expect(card).toHaveTextContent("已完成");
+    expect(card).toHaveTextContent("步骤 4");
+    expect(card).toHaveTextContent("发现 1");
+    expect(card).toHaveTextContent("Leader 已产出 2 张 TestMission 任务卡");
+    expect(card).toHaveTextContent("视觉 Worker 正在并发执行任务");
+    expect(
+      calls.some((call) => call.method === "GET" && call.path === "/api/audits/audit-wash/layer2"),
+    ).toBe(true);
+    expect(document.body.textContent ?? "").not.toMatch(/verdict/i);
+  });
+
+  it("无活跃任务且覆盖度不足时可补充触发 Layer 2 深度试跑", async () => {
+    const calls = installFetch({
+      "GET /api/audits/audit-wash": { body: washReport },
+      "GET /api/audits/audit-wash/layer2": { body: { job: null } },
+      "POST /api/audits/audit-wash/layer2": { body: layer2JobFixture },
+      "GET /api/runners": { body: runnersFixture },
+    });
+
+    renderAt("/audits/audit-wash");
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "社区洗车行次卡储值核销" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "⚡ 补充 Layer 2 深度试跑" }));
+    const panel = await screen.findByTestId("layer2-launch-panel");
+    const runnerSelect = within(panel).getByLabelText("执行节点");
+    await waitFor(() => expect(runnerSelect).toHaveValue("runner-1"));
+    fireEvent.change(within(panel).getByLabelText("Leader CLI"), { target: { value: "codex" } });
+    fireEvent.change(within(panel).getByLabelText("Worker CLI"), {
+      target: { value: "opencode" },
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: "开始" }));
+
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.method === "POST" && call.path === "/api/audits/audit-wash/layer2",
+        ),
+      ).toBe(true),
+    );
+    const triggerCall = calls.find(
+      (call) => call.method === "POST" && call.path === "/api/audits/audit-wash/layer2",
+    );
+    expect(triggerCall?.body).toMatchObject({
+      enabled: true,
+      runner_id: "runner-1",
+      leader_agent: "codex",
+      worker_agent: "opencode",
+      max_steps_per_mission: 25,
+    });
+
+    const jobCard = await screen.findByTestId("layer2-job-card");
+    expect(jobCard).toHaveTextContent("Layer 2 深度试跑进度");
+    expect(jobCard).toHaveTextContent("储值卡余额边界与赠送余额核销");
+    expect(document.body.textContent ?? "").not.toMatch(/verdict/i);
   });
 });

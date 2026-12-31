@@ -129,6 +129,98 @@ def _try_logout(page) -> None:
             pass
 
 
+def _capture_match_evidence_shot(
+    page,
+    needle: str,
+    screens_dir: Path,
+    slug: str,
+    fallback_shot: str,
+    badge_label: str = "异常位置",
+) -> str:
+    """Scroll to the deepest visible DOM node containing ``needle``, draw a red callout box, and capture a screenshot."""
+    if not needle:
+        return fallback_shot
+    evidence_shot = str(screens_dir / f"{slug}.png")
+    try:
+        found = page.evaluate(
+            """(opts) => {
+                const needle = opts.needle;
+                const badgeLabel = opts.badgeLabel || '异常位置';
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                let targetEl = null;
+                while (walker.nextNode()) {
+                    const node = walker.currentNode;
+                    if (!node.nodeValue || !node.nodeValue.includes(needle)) continue;
+                    const el = node.parentElement;
+                    if (!el) continue;
+                    const tag = (el.tagName || '').toUpperCase();
+                    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'OPTION') continue;
+                    const rect = el.getBoundingClientRect();
+                    if (rect.width === 0 && rect.height === 0) continue;
+                    targetEl = el;
+                    break;
+                }
+                if (!targetEl) return false;
+                targetEl.scrollIntoView({ block: 'center', inline: 'nearest' });
+                const r = targetEl.getBoundingClientRect();
+                const container = document.createElement('div');
+                container.id = '__audit_redbox_overlay';
+                container.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
+                const pad = 4;
+                const frame = document.createElement('div');
+                frame.style.cssText = [
+                    'position:fixed',
+                    `left:${Math.max(2, r.left - pad)}px`,
+                    `top:${Math.max(2, r.top - pad)}px`,
+                    `width:${Math.min(window.innerWidth - 4, r.width + pad * 2)}px`,
+                    `height:${Math.min(window.innerHeight - 4, r.height + pad * 2)}px`,
+                    'border:3px solid #ef4444',
+                    'border-radius:6px',
+                    'background:rgba(239,68,68,0.10)',
+                    'box-shadow:0 0 0 2px rgba(255,255,255,0.85), 0 4px 12px rgba(239,68,68,0.30)',
+                    'box-sizing:border-box',
+                ].join(';');
+                const badge = document.createElement('div');
+                badge.textContent = '▲ ' + badgeLabel;
+                badge.style.cssText = [
+                    'position:absolute',
+                    'left:-2px',
+                    r.top > 28 ? 'top:-24px' : 'bottom:-24px',
+                    'background:#ef4444',
+                    'color:#ffffff',
+                    'font:600 12px/1.2 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif',
+                    'padding:3px 7px',
+                    'border-radius:4px',
+                    'white-space:nowrap',
+                    'box-shadow:0 2px 6px rgba(0,0,0,0.25)',
+                ].join(';');
+                frame.appendChild(badge);
+                container.appendChild(frame);
+                document.body.appendChild(container);
+                return true;
+            }""",
+            {"needle": needle, "badgeLabel": badge_label},
+        )
+        if found:
+            page.wait_for_timeout(120)
+            page.screenshot(path=evidence_shot)
+            page.evaluate(
+                "() => { const n = document.getElementById('__audit_redbox_overlay'); if (n) n.remove(); }"
+            )
+            return evidence_shot
+        # Fallback: full-page capture so below-the-fold content is never clipped.
+        page.screenshot(path=evidence_shot, full_page=True)
+        return evidence_shot
+    except Exception:
+        try:
+            page.evaluate(
+                "() => { const n = document.getElementById('__audit_redbox_overlay'); if (n) n.remove(); }"
+            )
+        except Exception:
+            pass
+        return fallback_shot
+
+
 def _clone_steps(steps: list[ReproStep], extra: ReproStep | None = None) -> list[ReproStep]:
     out = [
         ReproStep(
@@ -327,9 +419,16 @@ def run_browser_crawl_probe(
 
             def inspect_current_screen(label: str, shot: str, trail: list[ReproStep]) -> None:
                 body_text = page.inner_text("body") or ""
+                base_stem = Path(shot).stem
                 for title, pat, rc in ERROR_BANNER_PATTERNS:
                     m = pat.search(body_text)
                     if m:
+                        ev_slug = re.sub(r"[^a-zA-Z0-9\u4e00-\u9fff_-]+", "_", f"{base_stem}-err-{title}")[:64]
+                        ev_shot = _capture_match_evidence_shot(
+                            page, m.group(0), screens_dir, ev_slug, shot, badge_label="异常报错"
+                        )
+                        if ev_shot != shot and ev_shot not in screenshots:
+                            screenshots.append(ev_shot)
                         add(
                             f"banner:{title}",
                             severity="P1",
@@ -342,18 +441,24 @@ def run_browser_crawl_probe(
                                 trail,
                                 ReproStep(
                                     step=0,
-                                    action=f"观察「{label}」页面内容",
+                                    action=f"观察「{label}」页面内容（滚动定位至报错处）",
                                     expected="无技术报错或异常英文提示",
                                     actual=f"页面直接展示异常文字：{m.group(0)}",
-                                    screenshot=shot,
+                                    screenshot=ev_shot,
                                 ),
                             ),
                             evidence=m.group(0),
-                            screenshot=shot,
+                            screenshot=ev_shot,
                             root_cause=rc,  # type: ignore[arg-type]
                         )
                 raw_ids = RAW_PB_ID_RE.findall(body_text)
                 if raw_ids:
+                    ev_slug = re.sub(r"[^a-zA-Z0-9\u4e00-\u9fff_-]+", "_", f"{base_stem}-raw-id")[:64]
+                    ev_shot = _capture_match_evidence_shot(
+                        page, raw_ids[0], screens_dir, ev_slug, shot, badge_label="原始 ID"
+                    )
+                    if ev_shot != shot and ev_shot not in screenshots:
+                        screenshots.append(ev_shot)
                     add(
                         "raw_pb_id",
                         severity="P2",
@@ -361,19 +466,19 @@ def run_browser_crawl_probe(
                         title="界面直接展示数据库原始 15 位记录 ID",
                         detail=f"在「{label}」界面直接渲染了未映射名称的原始记录 ID：{', '.join(raw_ids[:3])}",
                         deduction=3,
-                        repro=f"进入「{label}」查看列表或明细列",
+                        repro=f"进入「{label}」并向下滚动查看列表或明细列",
                         repro_steps=_clone_steps(
                             trail,
                             ReproStep(
                                 step=0,
-                                action=f"查看「{label}」中的列表/明细列",
+                                action=f"滚动查看「{label}」中的列表/明细列（已红框标注原始 ID 位置）",
                                 expected="显示人类可读的姓名或业务名称",
                                 actual=f"直接暴露原始记录 ID：{', '.join(raw_ids[:3])}",
-                                screenshot=shot,
+                                screenshot=ev_shot,
                             ),
                         ),
                         evidence=", ".join(raw_ids[:5]),
-                        screenshot=shot,
+                        screenshot=ev_shot,
                         root_cause="model_impl",
                     )
 
