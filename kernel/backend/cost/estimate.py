@@ -37,6 +37,9 @@ _DISJOINT_AGENTS = frozenset({
     # dsh 的 TokenUsage 注释明写 "Counts are DISJOINT: inputTokens
     # is uncached input only"（llm/src/types.ts:128-134）。
     "dsh",
+    # workbuddy 的 stream-json 沿用 Anthropic 形状（input_tokens 与
+    # cache_read_input_tokens 分列）；当由 OpenAI 兼容反代回填时走下方 inclusive 覆盖。
+    "workbuddy",
 })
 _INCLUSIVE_AGENTS = frozenset({"codex", "blade-agent"})
 _PROXY_USAGE_SOURCE_PREFIXES = ("wire", "http_exchange", "http_proxy", "proxy")
@@ -76,7 +79,7 @@ def resolve_input_semantics(
                 usage_source = raw_src
 
     src = usage_source.strip().lower() if isinstance(usage_source, str) else ""
-    if agent_name == "kimi-code" and src.startswith(_PROXY_USAGE_SOURCE_PREFIXES):
+    if agent_name in ("kimi-code", "workbuddy") and src.startswith(_PROXY_USAGE_SOURCE_PREFIXES):
         return "inclusive"
 
     if agent_name in _DISJOINT_AGENTS:

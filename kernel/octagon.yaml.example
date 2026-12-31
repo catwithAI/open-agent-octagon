@@ -21,6 +21,13 @@ octagon:
   # env: OCTAGON_PUBLIC_BASE_URL
   public_base_url: "http://127.0.0.1:8100"
 
+  # 桌面客户端（WorkBuddy Desktop GUI 等）本机实时跟采开关（默认 false，仅回环可访问）：
+  # 开启后可将 ~/.workbuddy/models.json 的 url 指向 http://127.0.0.1:8100/live-wire/<provider>/v1，
+  # apiKey 填下方 wire_live_tap_token，id 可用 `wire::<真实模型ID>` 与原条目无侵入并存。
+  # wire_live_tap_enabled: false
+  # wire_live_tap_token: ""
+  # wire_live_tap_policy: "full"
+
   # 全局 attempt 并发闸，旧 /runs 与 Experiment/RunGroup 共用。
   # env: OCTAGON_MAX_ACTIVE_ATTEMPTS（允许 1..32）
   max_active_attempts: 16
@@ -198,6 +205,13 @@ insights:
 #     base_url: "https://openrouter.ai/api/v1"
 #     api_key_env: "OPENROUTER_API_KEY"
 #     agent: dsh
+#   # workbuddy（WorkBuddy / CodeBuddy CLI）走隔离 HOME 下的 models.json 自定义端点，
+#   # adapter 自动补齐 /chat/completions 并接入 Octagon Wire 反向采集代理与 MCP tap。
+#   or-workbuddy:
+#     kind: openai-chat-completions
+#     base_url: "https://openrouter.ai/api/v1"
+#     api_key_env: "OPENROUTER_API_KEY"
+#     agent: workbuddy
 #
 # 模型选型提示（2026-07-27 在 49 实测）：kimi-code / opencode / mimo-code 三者
 # 搭配国产模型都正常——glm-5、kimi-k3、deepseek-v4-pro、qwen3.5-plus、

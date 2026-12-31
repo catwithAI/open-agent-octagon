@@ -502,7 +502,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
             if scope.get("type") == "http":
                 path = scope.get("path") or ""
-                if path.endswith("/stream") or path.endswith("/events/stream"):
+                if (
+                    path.endswith("/stream")
+                    or path.endswith("/events/stream")
+                    or path.startswith("/internal/wire-proxy/")
+                    or path.startswith("/live-wire/")
+                ):
                     await self._inner(scope, receive, send)
                     return
                 await self._gzip(scope, receive, send)

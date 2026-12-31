@@ -40,9 +40,9 @@ _VALID_PRODUCERS = frozenset({
     # normalizer 不产独立的 tool_result step，故 _check_tool_call_references
     # 的默认分支（不配对）对它们同样正确。
     "opencode", "mimo-code",
-    # dsh：有独立的 tool/result 事件且带 callId，与 CC 同构，
+    # dsh / workbuddy：有独立的 tool_result 事件且带 callId/tool_use_id，与 CC 同构，
     # 故走 _check_cc_tool_call_pairing（见 _check_tool_call_references）。
-    "dsh",
+    "dsh", "workbuddy",
 })
 
 
@@ -179,7 +179,7 @@ def _check_tool_call_references(
     codex 的 kind 集合里没有独立的 "tool_result"（一次 item.completed 既是
     发起也是结果），套 CC 的配对规则会产生假失败——天然跳过，不特判。
     """
-    if producer in ("claude-code", "dsh"):
+    if producer in ("claude-code", "dsh", "workbuddy"):
         # dsh 与 CC 同构：tool/result 是独立事件且带 callId，配得上对。
         # codex/opencode 把调用与结果打包在同一事件里，套这条会假失败。
         return _check_cc_tool_call_pairing(steps)

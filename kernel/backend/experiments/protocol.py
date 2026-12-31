@@ -29,7 +29,9 @@ _CLI_EXECUTABLES = {
 #: 所以既不能塞进 _CLI_EXECUTABLES，也不能用 shutil.which 判可用性。
 _IMPORT_PROBE_AGENTS = {"dsh": "deepseek_harness"}
 
-KNOWN_AGENTS = frozenset({"blade-agent", *_CLI_EXECUTABLES, *_IMPORT_PROBE_AGENTS})
+KNOWN_AGENTS = frozenset(
+    {"blade-agent", "workbuddy", *_CLI_EXECUTABLES, *_IMPORT_PROBE_AGENTS}
+)
 
 
 def _blade_availability(settings: Settings) -> str:
@@ -87,6 +89,13 @@ class CatalogSnapshotBuilder:
             availability[agent_name] = (
                 "available" if _module_installed(module) else "not_found"
             )
+        from backend.adapters.workbuddy import resolve_host_workbuddy_cli
+
+        availability["workbuddy"] = (
+            "available"
+            if resolve_host_workbuddy_cli(which=shutil.which)
+            else "not_found"
+        )
         providers = {
             name: {"kind": provider.kind, "agent": provider.agent}
             for name, provider in sorted(self.settings.model_providers.items())

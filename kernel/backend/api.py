@@ -156,6 +156,19 @@ def _list_agents(settings) -> list[dict[str, Any]]:
         ),
         **_locus("dsh"),
     })
+    from .adapters.workbuddy import resolve_host_workbuddy_cli
+
+    wb_cli_path = resolve_host_workbuddy_cli(which=shutil.which)
+    wb_available = bool(wb_cli_path) or (sandbox_ok and "workbuddy" in sandbox_agents)
+    agents.append({
+        "name": "workbuddy",
+        "status": "available" if wb_available else "not_found",
+        "detail": None if wb_available else (
+            "workbuddy / codebuddy CLI not found in PATH or WorkBuddy.app"
+        ),
+        "cli_path": wb_cli_path,
+        **_locus("workbuddy"),
+    })
     return agents
 
 
@@ -1211,6 +1224,8 @@ def _atif_source_fingerprint(attempt_dir: Path, agent_name: str | None) -> str:
         _feed_tree(home / marker, f"{home.name}/{marker}")
         if agent_name == "kimi-code":
             _feed_file(home / ".kimi" / "kimi.toml", ".kimi/kimi.toml")
+        elif agent_name == "workbuddy":
+            _feed_file(attempt_dir / "events.jsonl", "events.jsonl")
     else:
         # 未知或未传 agent_name 时扫描所有可能源路径
         _feed_file(attempt_dir / "events.jsonl", "events.jsonl")
@@ -2306,9 +2321,12 @@ def build_router() -> APIRouter:
 def register_routes(app: FastAPI, prefix: str = "") -> None:
     app.include_router(build_router(), prefix=prefix)
     from .wire.api import build_wire_router
+    from .wire.live_tap import build_live_tap_router
     from .wire.proxy_api import build_proxy_router
 
     app.include_router(build_wire_router(), prefix=prefix)
     # reverse HTTP capture proxy：内部路由，不加 /api 前缀——
     # adapter 注入的 base URL 直接是 /internal/wire-proxy/...。
     app.include_router(build_proxy_router())
+    # 本地桌面客户端被动实时跟采网关（默认关闭，需显式开启并配本机 token）。
+    app.include_router(build_live_tap_router())

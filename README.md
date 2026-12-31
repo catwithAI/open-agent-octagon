@@ -85,6 +85,7 @@ these agent harnesses:
 | `codex` | CLI subprocess | `codex` on PATH |
 | `kimi-code` | CLI subprocess | `kimi` on PATH |
 | `opencode` / `mimo-code` | CLI subprocess | the corresponding CLI on PATH |
+| `workbuddy` | CLI subprocess | `workbuddy` / `codebuddy` on PATH, `WORKBUDDY_CLI_PATH`, or macOS `WorkBuddy.app` |
 | `dsh` | Python SDK | `pip install open-agent-octagon[dsh]` |
 | `fake` | in-process | none — a deterministic example agent for credential-free smoke/CI |
 
@@ -297,6 +298,7 @@ make test-services  # 独立服务测试套件
 | `codex` | CLI 子进程 | 本机 PATH 有 `codex` |
 | `kimi-code` | CLI 子进程 | 本机 PATH 有 `kimi` |
 | `opencode` / `mimo-code` | CLI 子进程 | 本机 PATH 有对应 CLI |
+| `workbuddy` | CLI 子进程 | 本机 PATH 有 `workbuddy` / `codebuddy`、设 `WORKBUDDY_CLI_PATH` 或安装 macOS `WorkBuddy.app` |
 | `dsh` | Python SDK | 装 `open-agent-octagon[dsh]` |
 | `fake` | 进程内 | 无——确定性示例 agent，供无凭据的冒烟/CI |
 

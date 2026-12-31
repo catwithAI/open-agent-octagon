@@ -56,6 +56,12 @@ class OctagonSection(BaseModel):
     # LLM 通信、也不做模型完整性校验）。默认 true。需要反代故障时临时绕过、
     # 或部署方明确不想要 LLM 通信采集时关掉。
     wire_capture_enabled: bool = True
+    # 本地桌面客户端（如 WorkBuddy Desktop GUI）被动实时跟采开关（默认关闭）。
+    # 开启后暴露本机回环鉴权路由 `/live-wire/{provider}/{path}`，把桌面端手动发起的
+    # 对话按会话自动投影为 `__adhoc__` Run/Attempt 并复用同一套脱敏 Wire 管线落盘。
+    wire_live_tap_enabled: bool = False
+    wire_live_tap_token: SecretStr | None = None
+    wire_live_tap_policy: Literal["metadata", "parsed", "full"] = "full"
     # 单个 attempt 的评分硬上限。checklist judge 数量多时，整体评分可能长时间
     # 挂起，最终以 scorer_unavailable 结束且没有得分。
     # 到点即终止评分并记 timed_out（与设施缺失的 scorer_unavailable 区分），

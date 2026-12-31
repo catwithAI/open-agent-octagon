@@ -248,6 +248,31 @@ class _SpoolRegistry:
                 logger.exception("octagon-http spool close 失败 attempt=%s", attempt_id)
 
 
+    async def checkpoint(
+        self, data_path: Path, attempt_id: str, *, drain_timeout: float = 10.0
+    ) -> None:
+        """排空当前在途 hop 并落盘 `.jsonl`，但不封死 `_sealed`（供桌面端长会话增量跟采用）。"""
+        key = (str(data_path), attempt_id)
+        async with self._guard:
+            if key in self._sealed:
+                return
+            entry = self._entries.pop(key, None)
+        if entry is None:
+            return
+        with contextlib.suppress(asyncio.TimeoutError):
+            async with entry.cond:
+                await asyncio.wait_for(
+                    entry.cond.wait_for(lambda: entry.inflight <= 0),
+                    timeout=drain_timeout,
+                )
+        async with entry.lock:
+            entry.sealed = True
+            try:
+                entry.writer.close()
+            except Exception:
+                logger.exception("octagon-http checkpoint close 失败 attempt=%s", attempt_id)
+
+
 _REGISTRY = _SpoolRegistry()
 
 
@@ -257,6 +282,14 @@ async def close_attempt(data_path: Path, attempt_id: str) -> None:
         await _REGISTRY.close(data_path, attempt_id)
     except Exception:
         logger.exception("octagon-http close_attempt 失败 attempt=%s", attempt_id)
+
+
+async def checkpoint_attempt(data_path: Path, attempt_id: str) -> None:
+    """长会话增量跟采检查点：关闭当前 spool 供 finalize 读取，下跳到达时由 SpoolWriter 续写。"""
+    try:
+        await _REGISTRY.checkpoint(data_path, attempt_id)
+    except Exception:
+        logger.exception("octagon-http checkpoint_attempt 失败 attempt=%s", attempt_id)
 
 
 def reset() -> None:

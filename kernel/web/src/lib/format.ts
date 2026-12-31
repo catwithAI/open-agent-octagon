@@ -2,6 +2,7 @@ import type { ArtifactFile, AtifStep } from '../api/types';
 
 const RUNNING_STATUSES = new Set([
   'running',
+  'waiting_for_input',
   'pending',
   'queued',
   'starting',
@@ -47,6 +48,7 @@ export function isRunningStatus(status: string): boolean {
 
 export function statusTone(status: string): Tone {
   const normalized = normalizeStatus(status);
+  if (normalized === 'waiting_for_input') return 'warn';
   if (RUNNING_STATUSES.has(normalized)) return 'running';
   if (SUCCESS_STATUSES.has(normalized)) return 'ok';
   if (WARN_STATUSES.has(normalized)) return 'warn';
@@ -57,6 +59,7 @@ export function statusTone(status: string): Tone {
 const STATUS_LABELS: Record<string, string> = {
   running: '运行中',
   in_progress: '运行中',
+  waiting_for_input: '等待用户输入',
   pending: '排队中',
   queued: '排队中',
   dispatched: '排队中',
