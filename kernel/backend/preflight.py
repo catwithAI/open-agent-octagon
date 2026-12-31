@@ -218,7 +218,7 @@ def _check_agents_and_sandbox(
                 }
             continue
 
-        if agent in _SANDBOX_AGENT_SET:
+        if agent in _SANDBOX_AGENT_SET or agent == "workbuddy":
             if sandbox_enabled:
                 image = getattr(sandbox_status, "image", None) if sandbox_status is not None else None
                 image_agents = tuple(getattr(image, "agents", ()) or ()) if image is not None else ()
@@ -284,6 +284,28 @@ def _check_agents_and_sandbox(
                         }
                     else:
                         agent_details[agent] = {"status": "ok", "locus": "host"}
+                elif agent == "workbuddy":
+                    from .adapters.workbuddy import resolve_host_workbuddy_cli
+
+                    found = resolve_host_workbuddy_cli(which=shutil.which)
+                    if not found:
+                        warn = {
+                            "agent": agent,
+                            "code": "agent_cli_not_found",
+                            "message": "workbuddy / codebuddy CLI not found in PATH or WorkBuddy.app",
+                        }
+                        warnings.append(warn)
+                        agent_details[agent] = {
+                            "status": "warning",
+                            "code": "agent_cli_not_found",
+                            "locus": "host",
+                        }
+                    else:
+                        agent_details[agent] = {
+                            "status": "ok",
+                            "locus": "host",
+                            "cli_path": found,
+                        }
                 else:
                     executable = _LOCAL_CLI_EXECUTABLES[agent]
                     found = shutil.which(executable)

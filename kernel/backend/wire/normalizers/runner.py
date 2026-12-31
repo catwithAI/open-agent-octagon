@@ -41,6 +41,7 @@ from backend.wire.normalizers.codex import CodexNormalizer
 from backend.wire.normalizers.dsh import DshNormalizer
 from backend.wire.normalizers.kimi_code import KimiCodeNormalizer
 from backend.wire.normalizers.opencode_family import OpencodeFamilyNormalizer
+from backend.wire.normalizers.workbuddy import WorkBuddyNormalizer
 from backend.wire.trajectory_schema import TRAJECTORY_SCHEMA_VERSION
 
 _NORMALIZERS = {
@@ -49,6 +50,7 @@ _NORMALIZERS = {
     "blade-agent": BladeNormalizer,
     "dsh": DshNormalizer,
     "kimi-code": KimiCodeNormalizer,
+    "workbuddy": WorkBuddyNormalizer,
 }
 
 # opencode 与其 fork mimo 事件流逐字段同构，共用一个 normalizer 实现，

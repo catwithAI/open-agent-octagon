@@ -156,6 +156,19 @@ def _list_agents(settings) -> list[dict[str, Any]]:
         ),
         **_locus("dsh"),
     })
+    from .adapters.workbuddy import resolve_host_workbuddy_cli
+
+    wb_cli_path = resolve_host_workbuddy_cli(which=shutil.which)
+    wb_available = bool(wb_cli_path) or (sandbox_ok and "workbuddy" in sandbox_agents)
+    agents.append({
+        "name": "workbuddy",
+        "status": "available" if wb_available else "not_found",
+        "detail": None if wb_available else (
+            "workbuddy / codebuddy CLI not found in PATH or WorkBuddy.app"
+        ),
+        "cli_path": wb_cli_path,
+        **_locus("workbuddy"),
+    })
     return agents
 
 
@@ -1211,6 +1224,8 @@ def _atif_source_fingerprint(attempt_dir: Path, agent_name: str | None) -> str:
         _feed_tree(home / marker, f"{home.name}/{marker}")
         if agent_name == "kimi-code":
             _feed_file(home / ".kimi" / "kimi.toml", ".kimi/kimi.toml")
+        elif agent_name == "workbuddy":
+            _feed_file(attempt_dir / "events.jsonl", "events.jsonl")
     else:
         # 未知或未传 agent_name 时扫描所有可能源路径
         _feed_file(attempt_dir / "events.jsonl", "events.jsonl")

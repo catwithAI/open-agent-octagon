@@ -198,6 +198,13 @@ insights:
 #     base_url: "https://openrouter.ai/api/v1"
 #     api_key_env: "OPENROUTER_API_KEY"
 #     agent: dsh
+#   # workbuddy（WorkBuddy / CodeBuddy CLI）走隔离 HOME 下的 models.json 自定义端点，
+#   # adapter 自动补齐 /chat/completions 并接入 Octagon Wire 反向采集代理与 MCP tap。
+#   or-workbuddy:
+#     kind: openai-chat-completions
+#     base_url: "https://openrouter.ai/api/v1"
+#     api_key_env: "OPENROUTER_API_KEY"
+#     agent: workbuddy
 #
 # 模型选型提示（2026-07-27 在 49 实测）：kimi-code / opencode / mimo-code 三者
 # 搭配国产模型都正常——glm-5、kimi-k3、deepseek-v4-pro、qwen3.5-plus、

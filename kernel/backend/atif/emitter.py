@@ -28,11 +28,21 @@ from .converters import dsh as dsh_converter
 from .converters import blade_agent as blade_converter
 from .converters import kimi_code as kimi_converter
 from .converters import opencode as opencode_converter
+from .converters import workbuddy as workbuddy_converter
 
 PRODUCER_VERSION = "octagon-atif-v1"
 
 _SUPPORTED_AGENTS = frozenset(
-    {"blade-agent", "claude-code", "codex", "dsh", "kimi-code", "opencode", "mimo-code"}
+    {
+        "blade-agent",
+        "claude-code",
+        "codex",
+        "dsh",
+        "kimi-code",
+        "opencode",
+        "mimo-code",
+        "workbuddy",
+    }
 )
 
 #: 事件流型 agent：转换器读 attempt 目录 events.jsonl，不需 home 会话文件。
@@ -64,6 +74,7 @@ _HOST_HOMES = {
     # 宿主机模式下 host_home 就是 attempt 根，故 home 根是 "."。
     "dsh": Path("."),
     "kimi-code": Path(".kimi-iso-home"),
+    "workbuddy": Path(".wb-iso-home"),
 }
 
 #: 各 agent 在 home 根下的「存在即证明该 agent 跑过」的标记（沙箱/宿主机共用）。
@@ -74,6 +85,7 @@ _SANDBOX_MARKERS = {
     "codex": "sessions",
     "dsh": "dsh_sessions",
     "kimi-code": ".kimi/sessions",
+    "workbuddy": ".codebuddy/projects",
 }
 
 
@@ -189,6 +201,12 @@ def emit_attempt_atif(
         events = dsh_converter.find_session_events(home, aid)
         trajectory = dsh_converter.convert_events_to_trajectory(events, attempt_id=aid)
         source_hint = f"{home.name}/dsh_sessions"
+    elif agent == "workbuddy":
+        events = workbuddy_converter.find_session_events(attempt_dir, home)
+        trajectory = workbuddy_converter.convert_events_to_trajectory(
+            events, attempt_id=aid
+        )
+        source_hint = f"events.jsonl / {home.name}/.codebuddy/projects"
     else:
         events = codex_converter.find_session_events(home)
         trajectory = codex_converter.convert_events_to_trajectory(events, attempt_id=aid)
@@ -202,6 +220,8 @@ def emit_attempt_atif(
             detail = dsh_converter.describe_empty(events)
         elif agent == "kimi-code":
             detail = kimi_converter.describe_empty(events)
+        elif agent == "workbuddy":
+            detail = workbuddy_converter.describe_empty(events)
         else:
             detail = None
         if detail:

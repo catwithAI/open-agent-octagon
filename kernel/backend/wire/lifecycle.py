@@ -97,6 +97,15 @@ ADAPTER_CAPTURE_CAPABILITIES: dict[str, dict[str, Any]] = {
         "llm_headers": True,
         "mcp_rewrites": True,
     },
+    # workbuddy：base_url 与 capture_token 写入隔离 HOME 的 models.json，
+    # 自定义头通过 models.json + `-H` 下发，MCP 经 `--mcp-config --strict-mcp-config`
+    # 注入 mcp_tap 包装。
+    "workbuddy": {
+        "process_env": True,
+        "llm_base_url": True,
+        "llm_headers": True,
+        "mcp_rewrites": True,
+    },
     "blade-agent": {
         # session metadata 透传要等与 blade server 协商出 capability 声明；
         # 静态默认 False，运行时由 resolved adapter 的实际配置刷新（见

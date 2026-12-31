@@ -258,6 +258,16 @@ def tool_calls_from_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]
 
         if etype == "assistant":
             rows = _cc_calls(ev, line)
+        elif etype == "user" and isinstance(ev.get("message"), dict):
+            content = ev["message"].get("content")
+            if isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict) and block.get("type") == "tool_result":
+                        tuid = str(block.get("tool_use_id") or "")
+                        idx = by_call_id.get(tuid) if tuid else None
+                        if idx is not None and out[idx]["result"] in (None, ""):
+                            out[idx]["result"] = block.get("content")
+            continue
         elif etype in ("item.started", "item.completed") or (
             etype is None and isinstance(ev.get("item"), dict)
         ):

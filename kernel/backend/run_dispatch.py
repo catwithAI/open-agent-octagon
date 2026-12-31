@@ -51,6 +51,8 @@ _HTTP_PROXY_AGENTS = frozenset({
     # dsh 走 SDK stdio JSON-RPC，但模型调用是子进程内的普通 HTTP+SSE，
     # base_url 由 adapter 生成的 pi-ai route 决定 → 反代插得进去。
     "dsh",
+    # workbuddy 走 models.json 自定义模型端点（纯 HTTP+SSE）→ 反代直接承载。
+    "workbuddy",
 })
 # MCP stdio tap 覆盖走本机 stdio MCP server 的 agent：CC/Codex 及 kimi/opencode
 # 系。blade 的工具经 Env Attempt Server HTTP 回调（env-inbound source
@@ -59,6 +61,8 @@ _MCP_TAP_AGENTS = frozenset({
     "claude-code", "codex", "kimi-code", "opencode", "mimo-code",
     # dsh 的 MCP 同样是本机 stdio 子进程（dsh-mcp-client 的 transport: stdio）。
     "dsh",
+    # workbuddy 通过 `--mcp-config --strict-mcp-config` 拉起本机 stdio MCP 子进程。
+    "workbuddy",
 })
 
 # BA 的编程能力由内建软件工厂 solution 提供。编程环境不应回落到 Octagon
@@ -105,6 +109,7 @@ def _build_wire_sources(
 KNOWN_AGENTS = (
     "blade-agent", "claude-code", "codex", "kimi-code", "opencode", "mimo-code",
     "dsh",
+    "workbuddy",
     # 无凭据的确定性适配器，仅供 CI / 冒烟；不参与真实对比评测。
     "fake",
 )
@@ -149,6 +154,8 @@ _DEFAULT_MODELS = {
     # dsh 同理：模型必须落在为它声明的 provider 前缀下，adapter 才能拿到
     # base_url/key 并写进 pi-ai route。
     "dsh": "or-dsh/deepseek/deepseek-chat",
+    # workbuddy 的自定义模型通过 models.json 注入 provider URL。
+    "workbuddy": "or-workbuddy/anthropic/claude-sonnet-5",
 }
 
 
@@ -281,6 +288,16 @@ def build_adapter(
             launcher=launcher,
             octagon_project_path=Path(".").resolve(),
             model=model or _DEFAULT_MODELS[agent_name],
+            providers=settings.model_providers,
+        )
+
+    if agent_name == "workbuddy":
+        from .adapters.workbuddy import WorkBuddyAdapter
+
+        return WorkBuddyAdapter(
+            launcher=launcher,
+            octagon_project_path=Path(".").resolve(),
+            model=model or _DEFAULT_MODELS["workbuddy"],
             providers=settings.model_providers,
         )
 

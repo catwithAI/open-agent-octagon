@@ -18,6 +18,7 @@ from backend.adapters.claude_code import ClaudeCodeAdapter
 from backend.adapters.codex import CodexAdapter
 from backend.adapters.kimi_code import KimiCodeAdapter
 from backend.adapters.opencode_family import OpencodeFamilyAdapter
+from backend.adapters.workbuddy import WorkBuddyAdapter
 from backend.process.launcher import (
     AttemptSpec,
     ExecSpec,
@@ -177,6 +178,7 @@ def _task(turns: tuple[ConversationTurn, ...] = ()) -> AdapterRunInput:
         lambda launcher: KimiCodeAdapter(model="m", launcher=launcher),
         lambda launcher: OpencodeFamilyAdapter(agent_name="opencode", model="m", launcher=launcher),
         lambda launcher: OpencodeFamilyAdapter(agent_name="mimo-code", model="m", launcher=launcher),
+        lambda launcher: WorkBuddyAdapter(model="m", launcher=launcher),
     ],
 )
 def test_execution_locus_follows_launcher(tmp_path: Path, factory) -> None:

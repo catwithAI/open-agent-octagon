@@ -19,6 +19,7 @@ WebSearch、shell、Python、skills、subagent 等能力；能力差距是评测
 | **Kimi Code** | CLI 子进程：`kimi -p`（print 模式） | 原生工具 + 场景可选 MCP（`$KIMI_CODE_HOME/mcp.json`） | `role=thinking` 行 | 已接入 |
 | **opencode** | CLI 子进程：`opencode run --format json` | 原生工具 + 场景可选 MCP（config `mcp` 段） | `part.type=reasoning` | 已接入 |
 | **MiMo Code** | CLI 子进程：`mimo run --format json` | 同 opencode（fork，契约同构） | 同 opencode | 已接入 |
+| **WorkBuddy** | CLI 子进程：`workbuddy` / `codebuddy -p --output-format stream-json` | 原生工具 + `--mcp-config --strict-mcp-config` | stream-json 中的 thinking 块 | 已接入 |
 | **SSH Claude Code** | SSH 远程调用 `claude` CLI | 场景 MCP（单个），HTTP 回调本地 env server | 同 Claude Code | 代码保留，dispatch 不自动选用 |
 
 ## 统一 Adapter 协议
@@ -656,8 +657,26 @@ adapter 不感知执行场合：进程启动统一经 `backend/process/launcher.
 | kimi-code | `/home/agent`（KIMI_CODE_HOME），mcp.json 在其下 | 同左 | 未核实，记 unknown |
 | opencode / mimo-code | `/home/agent` + XDG_* | `/attempt/<cli>_config.json` | 未核实，记 unknown |
 | dsh | `/home/agent`（DSH_HOME / DSH_AGENTS_HOME / dsh_sessions） | `/attempt/dsh_cordis.yml` | 无（cordis 不挂 web 插件） |
+| workbuddy | `/home/agent`（`.workbuddy` / `.codebuddy` 双目录 `models.json`） | `/attempt/mcp_config.json`（`--strict-mcp-config`） | WebSearch/WebFetch，`server_side_tools: deny` 时经 settings + `--disallowedTools` 禁用 |
 
 执行场合快照落 `attempts/<id>/security_meta.json`（镜像 digest、容器 id、agent 版本、
 `egress_policy`、`server_side_network`），容器记录落 `sandbox_container.json`。
 blade-agent / ssh-claude-code 不在围栏内，只在 `security_meta` 记录
 （`sandbox_shared: true` / `sandbox: none`）。
+
+
+## WorkBuddy 接入与三段双向流量采集
+
+WorkBuddy 适配器（`backend/adapters/workbuddy.py`）采用免 TLS 劫持的配置层注入方案，同时采集三段双向通信：
+
+1. **可执行文件发现与精简 Bundle 兼容**：
+   - 按 `WORKBUDDY_CLI_PATH` → PATH 中的 `workbuddy` / `codebuddy` → macOS 桌面端内置 `/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy` 依次定位。
+   - 统一注入 `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1` 与 `CODEBUDDY_IS_SANDBOX=1`：既支持桌面端仅含 `codebuddy-lite-wb.mjs` 的精简包，也能在独立安装的 `@tencent-ai/codebuddy-code` 上自动按 `lite-wb → headless → full` 逐级回退。
+2. **Hop 2（Agent ⇄ LLM 反向采集代理）**：
+   - 在 attempt 专属隔离 `HOME`（`.wb-iso-home`）下同时写入 `.workbuddy/models.json` 与 `.codebuddy/models.json`，`url` 自动补齐 `/chat/completions` 并指向 Octagon `wire-proxy`（`/internal/wire-proxy/<attempt>/<provider>/chat/completions`）。
+   - `capture_token` 写入 `models.json` 的 `apiKey` 字段（客户端以 `Authorization: Bearer <capture_token>` 发出，由 `proxy_api` 校验并由 `http_proxy` 剥离后换上真实上游/run 核算 key），任何密钥与 token 均不出现在命令行 `argv` 上。
+   - 轮级关联头（`X-Octagon-Turn-Id` / `X-Octagon-Turn-Index`）通过 `models.json` 与 `-H` 同步下发，确保多轮请求与 `wire.jsonl` 的 `http_exchange` / `stream_chunk` 精确对齐。
+3. **Hop 3（Agent ⇄ MCP 双向字节泵）**：
+   - 场景 MCP Server 经 `backend.wire.mcp_tap` 包装后写入 `mcp_config.json`，并附带 `--strict-mcp-config` 彻底隔离宿主机或工作区残留的外部 MCP 配置。
+4. **Hop 1（CLI `stream-json` 与会话转录融合）**：
+   - 过滤 `lite-wb` 启动首行 `serve <port>` 引导回显，剥离自定义模型的 `custom-local:` 前缀，支持 `WorkBuddyNormalizer`（`backend/wire/normalizers/workbuddy.py`）与 `ATIF-v1.7` 轨迹还原（`backend/atif/converters/workbuddy.py`，自动融合 `.codebuddy/projects` 中的原始用户 Prompt）。
