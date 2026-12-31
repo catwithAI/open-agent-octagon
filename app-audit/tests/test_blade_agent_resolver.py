@@ -714,3 +714,46 @@ def test_resolver_handles_real_ba_log_entries_blocks_and_absolute_ls_paths(tmp_p
     assert accounts["xiaoli@shop.local"].role == "店员"
     assert accounts["xiaoli@shop.local"].label == "小李"
     assert accounts["xiaoli@shop.local"].is_privileged is False
+
+
+def test_extract_accounts_combined_identity_password_column() -> None:
+    text = """
+**登录账号**
+| 角色 | 账号 / 密码 |
+| --- | --- |
+| 管理员 | `admin@yizhan.local` / `admin123` |
+| 快递员 | `courier1@yizhan.local` / `courier123` |
+| 小区业主 | `owner1@yizhan.local` / `owner123`（张阿姨） |
+"""
+    accounts = extract_accounts_from_text(text)
+    by_id = {a.identity: a for a in accounts}
+    assert set(by_id) == {
+        "admin@yizhan.local",
+        "courier1@yizhan.local",
+        "owner1@yizhan.local",
+    }
+    assert by_id["admin@yizhan.local"].password == "admin123"
+    assert by_id["admin@yizhan.local"].role == "管理员"
+    assert by_id["admin@yizhan.local"].is_privileged is True
+
+    assert by_id["courier1@yizhan.local"].password == "courier123"
+    assert by_id["courier1@yizhan.local"].role == "快递员"
+    assert by_id["courier1@yizhan.local"].is_privileged is False
+
+    assert by_id["owner1@yizhan.local"].password == "owner123"
+    assert by_id["owner1@yizhan.local"].role == "小区业主"
+    assert by_id["owner1@yizhan.local"].label == "张阿姨"
+    assert by_id["owner1@yizhan.local"].is_privileged is False
+
+    # Combined header without per-row slash falls back to unified password (never identity).
+    fallback_text = """
+所有测试账号统一密码：`Common@123`
+| 角色 | 账号 / 密码 |
+| --- | --- |
+| 管理员 | `boss@yizhan.local` |
+| 员工 | `emp@yizhan.local/Emp@456` |
+"""
+    fb = {a.identity: a for a in extract_accounts_from_text(fallback_text)}
+    assert fb["boss@yizhan.local"].password == "Common@123"
+    assert fb["emp@yizhan.local"].password == "Emp@456"
+

@@ -362,6 +362,61 @@ def _infer_role_label(segment: str, identity: str, password: str = "") -> tuple[
     return role, label
 
 
+def _extract_identity_and_password_from_cell(cell: str) -> tuple[str, str, str]:
+    """Parse a table cell that may combine identity and password (e.g. ``user@a.com / pass123（张阿姨）``).
+
+    Returns ``(identity, password, note_label)``.
+    """
+    raw = _clean_cell(cell)
+    if not raw:
+        return "", "", ""
+
+    note_label = ""
+    for pm in re.finditer(r"[（(]([^()（）]{1,16})[)）]", raw):
+        candidate = _clean_cell(pm.group(1))
+        if candidate and candidate not in {
+            "高权",
+            "管理员",
+            "统一密码",
+            "默认密码",
+            "密码",
+            "测试账号",
+            "默认",
+            "必填",
+            "可选",
+        }:
+            note_label = candidate
+            break
+
+    # Strip parenthetical notes when splitting identity/password so notes never pollute password tokens.
+    stripped_notes = re.sub(r"[（(][^()（）]{1,32}[)）]", " ", raw).strip()
+
+    # Pattern 1: explicit keyword form in a single cell ("账号: foo 密码: bar").
+    kw_id = re.search(
+        r"(?:账号|邮箱|用户名|账户|登录名|email|username|account|identity)\s*[:：=]\s*"
+        r"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}|[A-Za-z0-9._\-]{2,64})",
+        stripped_notes,
+        re.IGNORECASE,
+    )
+    kw_pw = re.search(
+        rf"(?:密码|口令|password|pwd)\s*[:：=]\s*({PASSWORD_TOKEN})",
+        stripped_notes,
+        re.IGNORECASE,
+    )
+    if kw_id and kw_pw:
+        return kw_id.group(1).strip(), kw_pw.group(1).strip(), note_label
+
+    # Pattern 2: delimiter form ("`admin@yizhan.local` / `admin123`" or "admin/admin123").
+    parts = re.split(r"\s*[/｜]\s*|\s+[—–-]\s+", stripped_notes, maxsplit=1)
+    if len(parts) == 2:
+        left_id = _clean_identity(parts[0])
+        right_pw = _clean_password(parts[1])
+        if left_id and right_pw:
+            return left_id, right_pw, note_label
+
+    return _clean_identity(stripped_notes), "", note_label
+
+
 def _parse_markdown_tables(text: str, existing: list[AccountSpec], unified_pw: str) -> None:
     lines = text.splitlines()
     i = 0
@@ -396,24 +451,33 @@ def _parse_markdown_tables(text: str, existing: list[AccountSpec], unified_pw: s
             ["账号", "邮箱", "email", "username", "用户名", "账户", "登录名", "手机", "account", "identity"],
             exclude={i for i in (role_idx, label_idx) if i is not None},
         )
-        password_idx = _find_col(header, ["密码", "password", "口令", "pwd", "pass"])
         # If only the generic "用户" column exists, use it as identity fallback.
         if identity_idx is None:
             identity_idx = _find_col(header, ["用户", "user"])
         if identity_idx is None:
             continue
+        # Look for a dedicated password column first; combined "账号 / 密码" cells are split below.
+        password_idx = _find_col(
+            header,
+            ["密码", "password", "口令", "pwd", "pass"],
+            exclude={identity_idx},
+        )
 
         for cells in rows[header_idx + 1 :]:
             if _is_separator_row(cells):
                 continue
             if len(cells) <= identity_idx:
                 continue
-            identity = _clean_identity(cells[identity_idx])
+            identity, cell_pw, cell_note = _extract_identity_and_password_from_cell(
+                cells[identity_idx]
+            )
             if not identity:
                 continue
             password = ""
             if password_idx is not None and password_idx < len(cells):
                 password = _clean_password(cells[password_idx])
+            if not password and cell_pw:
+                password = cell_pw
             if not password:
                 password = unified_pw
             if not password:
@@ -424,6 +488,8 @@ def _parse_markdown_tables(text: str, existing: list[AccountSpec], unified_pw: s
                 role = _clean_cell(cells[role_idx])
             if label_idx is not None and label_idx < len(cells):
                 label = _clean_cell(cells[label_idx])
+            if not label and cell_note:
+                label = cell_note
             if not role and not label:
                 role, label = _infer_role_label(" | ".join(cells), identity, password)
             elif not label:
