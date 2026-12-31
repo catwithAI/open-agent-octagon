@@ -680,3 +680,6 @@ WorkBuddy 适配器（`backend/adapters/workbuddy.py`）采用免 TLS 劫持的�
    - 场景 MCP Server 经 `backend.wire.mcp_tap` 包装后写入 `mcp_config.json`，并附带 `--strict-mcp-config` 彻底隔离宿主机或工作区残留的外部 MCP 配置。
 4. **Hop 1（CLI `stream-json` 与会话转录融合）**：
    - 过滤 `lite-wb` 启动首行 `serve <port>` 引导回显，剥离自定义模型的 `custom-local:` 前缀，支持 `WorkBuddyNormalizer`（`backend/wire/normalizers/workbuddy.py`）与 `ATIF-v1.7` 轨迹还原（`backend/atif/converters/workbuddy.py`，自动融合 `.codebuddy/projects` 中的原始用户 Prompt）。
+5. **桌面客户端（WorkBuddy Desktop GUI）被动实时跟采（`/live-wire/{provider}/{path}`）**：
+   - 在 `octagon.yaml` 开启 `wire_live_tap_enabled: true` 并配置本机 `wire_live_tap_token` 后，可在 `~/.workbuddy/models.json` 新增一条 `id: "wire::<真实模型ID>"`、`url: "http://127.0.0.1:8100/live-wire/<provider>/v1"`、`apiKey: "<wire_live_tap_token>"` 的条目（与原模型条目并存互不干扰）。
+   - 用户在桌面客户端界面手动发起的对话按会话自动归并投影为 `__adhoc__` `Run` / `Attempt`，SSE 流零缓冲实时透传，每一跳双向请求/响应原文实时脱敏落盘并可在 Octagon Web 控制台直接查看。

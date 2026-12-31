@@ -2321,9 +2321,12 @@ def build_router() -> APIRouter:
 def register_routes(app: FastAPI, prefix: str = "") -> None:
     app.include_router(build_router(), prefix=prefix)
     from .wire.api import build_wire_router
+    from .wire.live_tap import build_live_tap_router
     from .wire.proxy_api import build_proxy_router
 
     app.include_router(build_wire_router(), prefix=prefix)
     # reverse HTTP capture proxy：内部路由，不加 /api 前缀——
     # adapter 注入的 base URL 直接是 /internal/wire-proxy/...。
     app.include_router(build_proxy_router())
+    # 本地桌面客户端被动实时跟采网关（默认关闭，需显式开启并配本机 token）。
+    app.include_router(build_live_tap_router())

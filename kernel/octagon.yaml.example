@@ -21,6 +21,13 @@ octagon:
   # env: OCTAGON_PUBLIC_BASE_URL
   public_base_url: "http://127.0.0.1:8100"
 
+  # 桌面客户端（WorkBuddy Desktop GUI 等）本机实时跟采开关（默认 false，仅回环可访问）：
+  # 开启后可将 ~/.workbuddy/models.json 的 url 指向 http://127.0.0.1:8100/live-wire/<provider>/v1，
+  # apiKey 填下方 wire_live_tap_token，id 可用 `wire::<真实模型ID>` 与原条目无侵入并存。
+  # wire_live_tap_enabled: false
+  # wire_live_tap_token: ""
+  # wire_live_tap_policy: "full"
+
   # 全局 attempt 并发闸，旧 /runs 与 Experiment/RunGroup 共用。
   # env: OCTAGON_MAX_ACTIVE_ATTEMPTS（允许 1..32）
   max_active_attempts: 16

@@ -37,6 +37,7 @@ from backend.wire import paths as wire_paths
 from backend.wire.lifecycle import WireCaptureSession, capture_capabilities_for
 from backend.wire.normalizers.runner import normalizer_for
 from backend.wire.policy import EffectivePolicy
+from backend.wire.live_tap import build_live_tap_router, reset_live_sessions
 from backend.wire.proxy_api import build_proxy_router
 from backend.wire.sources import http_proxy
 from backend.wire.turn_correlation import HEADER_TURN_ID, HEADER_TURN_INDEX
@@ -976,3 +977,239 @@ def test_workbuddy_registered_across_dispatch_api_preflight_and_protocol(
     )
     assert snap["selections"][0]["agent"] == "workbuddy"
     assert snap["selections"][0]["availability"] == "available"
+
+
+@pytest.mark.asyncio
+async def test_live_wire_tap_security_gates(tmp_path: Path) -> None:
+    reset_live_sessions()
+    disabled_app = FastAPI()
+    disabled_app.state.settings = Settings.model_validate({
+        "octagon": {"data_path": str(tmp_path), "wire_live_tap_enabled": False},
+    })
+    disabled_app.include_router(build_live_tap_router())
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=disabled_app),
+        base_url="http://127.0.0.1:8100",
+    ) as client:
+        r_off = await client.post("/live-wire/or-wb/v1/chat/completions", json={"model": "m"})
+        assert r_off.status_code == 404
+
+    enabled_app = FastAPI()
+    enabled_app.state.settings = Settings.model_validate({
+        "octagon": {
+            "data_path": str(tmp_path),
+            "wire_live_tap_enabled": True,
+            "wire_live_tap_token": "local-tap-secret-xyz",
+        },
+        "model_providers": {
+            "or-wb": {
+                "kind": "openai-chat-completions",
+                "base_url": "http://upstream.local/v1",
+                "api_key": "sk-up",
+            }
+        },
+    })
+    enabled_app.include_router(build_live_tap_router())
+
+    # 非回环来源被 403 拒绝
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=enabled_app, client=("192.168.1.88", 55111)),
+        base_url="http://127.0.0.1:8100",
+    ) as lan_client:
+        r_lan = await lan_client.post(
+            "/live-wire/or-wb/v1/chat/completions",
+            headers={"Authorization": "Bearer local-tap-secret-xyz"},
+            json={"model": "m"},
+        )
+        assert r_lan.status_code == 403
+
+    # token 错误或缺失被 401 拒绝，未知 provider 返回 404
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=enabled_app, client=("127.0.0.1", 55112)),
+        base_url="http://127.0.0.1:8100",
+    ) as local_client:
+        r_bad_tok = await local_client.post(
+            "/live-wire/or-wb/v1/chat/completions",
+            headers={"Authorization": "Bearer wrong-token"},
+            json={"model": "m"},
+        )
+        assert r_bad_tok.status_code == 401
+
+        r_unknown_prov = await local_client.post(
+            "/live-wire/unknown-prov/v1/chat/completions",
+            headers={"Authorization": "Bearer local-tap-secret-xyz"},
+            json={"model": "m"},
+        )
+        assert r_unknown_prov.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_live_wire_desktop_session_grouping_model_alias_and_console_projection(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 WorkBuddy 桌面客户端 GUI 实时跟采链路：
+    - `wire::<model>` 别名前缀在打向上游前自动剥离，`/v1/chat/completions` 不双拼 `/v1/v1`；
+    - 同一桌面端会话的多跳请求（含工具回传）自动归并到同一个 Run + Attempt；
+    - 新建桌面端对话（不同首条 user prompt）自动切分出新的 Run；
+    - 实时合成 `wire.jsonl`（含 full request/SSE response blobs）、`events.jsonl` 与 `ATIF-v1.7`。
+    """
+    http_proxy.reset()
+    reset_live_sessions()
+    data_path = tmp_path / "data"
+    data_path.mkdir(parents=True)
+    db_path = data_path / "octagon.db"
+    await init_db(db_path)
+
+    settings = Settings.model_validate({
+        "octagon": {
+            "data_path": str(data_path),
+            "wire_capture_enabled": True,
+            "wire_capture_max_policy": "full",
+            "wire_blob_api_enabled": True,
+            "wire_live_tap_enabled": True,
+            "wire_live_tap_token": "wb-desktop-tap-token",
+            "wire_live_tap_policy": "full",
+        },
+        "model_providers": {
+            "or-wb": {
+                "kind": "openai-chat-completions",
+                "base_url": "http://192.168.130.22:8888/v1",
+                "api_key": "sk-vllm-real",
+                "agent": "workbuddy",
+            }
+        },
+    })
+    monkeypatch.setattr(
+        runtime_state,
+        "get",
+        lambda: type("State", (), {"data_path": data_path, "db_path": db_path, "sandbox_status": None})(),
+    )
+
+    upstream_calls: list[dict[str, Any]] = []
+
+    async def _mock_vllm(request: httpx.Request) -> httpx.Response:
+        raw = await request.aread()
+        body = json.loads(raw.decode("utf-8"))
+        call_no = len(upstream_calls) + 1
+        upstream_calls.append({
+            "url": str(request.url),
+            "headers": dict(request.headers),
+            "body": body,
+        })
+        if call_no == 1:
+            sse = (
+                'data: {"id":"chatcmpl-live-1","object":"chat.completion.chunk","model":"Qwen4-35B-A3B-FP8",'
+                '"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"先查待办",'
+                '"tool_calls":[{"index":0,"id":"call_todo_1","type":"function","function":{"name":"list_todos","arguments":"{}"}}]},'
+                '"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":100,"completion_tokens":20}}\n\n'
+                "data: [DONE]\n\n"
+            ).encode("utf-8")
+        else:
+            sse = (
+                f'data: {{"id":"chatcmpl-live-{call_no}","object":"chat.completion.chunk","model":"Qwen4-35B-A3B-FP8",'
+                f'"choices":[{{"index":0,"delta":{{"role":"assistant","content":"今天待办是写周报"}},"finish_reason":"stop"}}],'
+                f'"usage":{{"prompt_tokens":140,"completion_tokens":15}}}}\n\n'
+                "data: [DONE]\n\n"
+            ).encode("utf-8")
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=httpx.ByteStream(sse),
+        )
+
+    app = FastAPI()
+    app.state.settings = settings
+    app.state.wire_proxy_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(_mock_vllm)
+    )
+    app.include_router(build_live_tap_router())
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 51234)),
+        base_url="http://127.0.0.1:8100",
+    ) as client:
+        # 会话 A 第 1 跳
+        r1 = await client.post(
+            "/live-wire/or-wb/v1/chat/completions",
+            headers={"Authorization": "Bearer wb-desktop-tap-token"},
+            json={
+                "model": "wire::Qwen4-35B-A3B-FP8",
+                "stream": True,
+                "messages": [
+                    {"role": "system", "content": "You are WorkBuddy Desktop."},
+                    {"role": "user", "content": "帮我查一下今天待办"},
+                ],
+            },
+        )
+        assert r1.status_code == 200
+        run_a = r1.headers["x-octagon-run-id"]
+        att_a = r1.headers["x-octagon-attempt-id"]
+
+        # 会话 A 第 2 跳（工具返回后继续请求，首条 user 不变）
+        r2 = await client.post(
+            "/live-wire/or-wb/v1/chat/completions",
+            headers={"Authorization": "Bearer wb-desktop-tap-token"},
+            json={
+                "model": "wire::Qwen4-35B-A3B-FP8",
+                "stream": True,
+                "messages": [
+                    {"role": "system", "content": "You are WorkBuddy Desktop."},
+                    {"role": "user", "content": "帮我查一下今天待办"},
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {"id": "call_todo_1", "type": "function", "function": {"name": "list_todos", "arguments": "{}"}}
+                        ],
+                    },
+                    {"role": "tool", "tool_call_id": "call_todo_1", "content": "1. 写周报"},
+                ],
+            },
+        )
+        assert r2.status_code == 200
+        assert r2.headers["x-octagon-run-id"] == run_a
+        assert r2.headers["x-octagon-attempt-id"] == att_a
+
+        # 会话 B（用户在桌面端新建了另一个对话）
+        r3 = await client.post(
+            "/live-wire/or-wb/chat/completions",
+            headers={"Authorization": "Bearer wb-desktop-tap-token"},
+            json={
+                "model": "wire::Qwen4-35B-A3B-FP8",
+                "stream": True,
+                "messages": [
+                    {"role": "system", "content": "You are WorkBuddy Desktop."},
+                    {"role": "user", "content": "写一份季度复盘提纲"},
+                ],
+            },
+        )
+        assert r3.status_code == 200
+        run_b = r3.headers["x-octagon-run-id"]
+        assert run_b != run_a
+
+    await app.state.wire_proxy_client.aclose()
+
+    # 上游收到的 URL 与 model 已规范化，且注入了真实 sk-vllm-real
+    assert upstream_calls[0]["url"] == "http://192.168.130.22:8888/v1/chat/completions"
+    assert upstream_calls[0]["body"]["model"] == "Qwen4-35B-A3B-FP8"
+    assert upstream_calls[0]["headers"]["authorization"] == "Bearer sk-vllm-real"
+
+    # 会话 A 的 Wire manifest 完整（2 次 http_exchange + 2 次 llm_call 归并，4 个落盘 blobs）
+    manifest_a = json.loads(wire_paths.manifest_file(data_path, att_a).read_text(encoding="utf-8"))
+    assert manifest_a["status"] == "complete"
+    assert manifest_a["totals"]["hops"] == 2
+    assert manifest_a["totals"]["blobs"] == 4
+
+    # 会话 A 的 ATIF-v1.7 轨迹可直接导出供控制台/分析消费
+    atif_a = emit_attempt_atif(data_path / "attempts" / att_a, agent_name="workbuddy", attempt_id=att_a)
+    assert atif_a.status == "ready"
+    assert atif_a.trajectory is not None
+    steps_a = atif_a.trajectory["steps"]
+    assert [s["source"] for s in steps_a] == ["user", "agent", "agent"]
+    assert steps_a[0]["message"] == "帮我查一下今天待办"
+    assert steps_a[1]["tool_calls"][0]["function_name"] == "list_todos"
+    assert steps_a[1]["observation"]["results"][0]["content"] == "1. 写周报"
+    assert steps_a[2]["message"] == "今天待办是写周报"
+
